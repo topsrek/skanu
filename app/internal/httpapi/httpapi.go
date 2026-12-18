@@ -811,13 +811,19 @@ func (a *API) web() http.Handler {
 			return
 		}
 		clean := filepath.Join(a.WebDir, filepath.FromSlash(strings.TrimPrefix(filepath.ToSlash(filepath.Clean("/"+r.URL.Path)), "/")))
-		if st, err := os.Stat(clean); err != nil || st.IsDir() && r.URL.Path != "/" {
-			w.Header().Set("Cache-Control", "no-cache")
-			http.ServeFile(w, r, index)
+		if strings.HasPrefix(r.URL.Path, "/assets/") {
+			if st, err := os.Stat(clean); err != nil || st.IsDir() {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			fs.ServeHTTP(w, r)
 			return
 		}
-		if strings.HasPrefix(r.URL.Path, "/assets/") {
-			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		if st, err := os.Stat(clean); err != nil || st.IsDir() || r.URL.Path == "/" || r.URL.Path == "/index.html" {
+			w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+			http.ServeFile(w, r, index)
+			return
 		}
 		fs.ServeHTTP(w, r)
 	})
