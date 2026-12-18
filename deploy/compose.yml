@@ -1,0 +1,63 @@
+# Vollständige Compose-Datei für das Deployment von skanu (z. B. in Coolify).
+# Pfade gelten ab dem Verzeichnis deploy/.
+#
+# kb hängt nur am internen Netz und veröffentlicht keine Ports.
+# app hängt am internen Netz und am äußeren Netz und stellt Port 8080 per
+# expose für den Reverse-Proxy von Coolify bereit.
+
+services:
+  kb:
+    build:
+      context: ../kb
+    restart: unless-stopped
+    read_only: true
+    user: "65532:65532"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      KB_ADDR: ":8081"
+      KB_DATA: /data
+      KB_TOKEN_READ: "${KB_TOKEN_READ:?KB_TOKEN_READ fehlt}"
+      KB_TOKEN_WRITE: "${KB_TOKEN_WRITE:?KB_TOKEN_WRITE fehlt}"
+    volumes: ["kb-data:/data"]
+    networks: [kb-intern]
+
+  app:
+    build:
+      context: ..
+      dockerfile: app/Dockerfile
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/tmp"]
+    user: "65532:65532"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    expose:
+      - "8080"
+    environment:
+      SKANU_ADDR: ":8080"
+      SKANU_DATA: /data
+      SKANU_WEB_DIR: /web
+      SKANU_KB_URL: http://kb:8081
+      SKANU_KB_TOKEN_READ: "${KB_TOKEN_READ:?KB_TOKEN_READ fehlt}"
+      SKANU_KB_TOKEN_WRITE: "${KB_TOKEN_WRITE:?KB_TOKEN_WRITE fehlt}"
+      SKANU_AUTH_USER: "${SKANU_AUTH_USER:-}"
+      SKANU_AUTH_PASS: "${SKANU_AUTH_PASS:-}"
+      LIQUID_API_KEY: "${LIQUID_API_KEY:-}"
+      LIQUID_BASE_URL: "${LIQUID_BASE_URL:-}"
+      SKANU_VISION_MODEL: "${SKANU_VISION_MODEL:-}"
+      SKANU_OCR_MODEL: "${SKANU_OCR_MODEL:-}"
+      SKANU_LLM_API_KEY: "${SKANU_LLM_API_KEY:-}"
+      SKANU_LLM_BASE_URL: "${SKANU_LLM_BASE_URL:-}"
+      SKANU_LLM_MODEL: "${SKANU_LLM_MODEL:-}"
+    volumes: ["app-data:/data"]
+    depends_on: [kb]
+    networks: [kb-intern, aussen]
+
+networks:
+  kb-intern: { internal: true }
+  aussen: {}
+
+volumes:
+  kb-data: {}
+  app-data: {}
