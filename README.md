@@ -28,9 +28,9 @@
 - **Document scan (`POST /api/scans`):** Handled in `app/internal/workflow/http_runs.go`. Accepts drag-and-drop uploads (JPEG, PNG, WebP, HEIC, PDF), normalizes the image, classifies the document type, selects the active workflow version for that type, and runs the graph node by node while streaming live status over SSE (`GET /api/events`, `app/internal/events/bus.go`).
 - **Human answer (`POST /api/runs/{id}/answers`):** Resumes a paused `rueckfrage` node asynchronously with the user's corrections or discard action (`app/internal/workflow/engine.go`).
 - **Agent triggers (`app/internal/agent/register.go`):**
-  - **Workflow-Analyst:** Manual button (`POST /api/agents/workflow-analyst/run`), automatically after every 5th run of a document type, or after an answered user question.
-  - **Schema-Curator:** Manual button (`POST /api/agents/schema-curator/run`) or when a document is stored with unknown fields (`details._unbekannt`).
-  - **Export-Advisor:** Manual button (`POST /api/agents/export-advisor/run`) or after new documents accumulate for a type.
+  - **Workflow-Analyst:** Manual run (`POST /api/agents/workflow-analyst/run`, e.g., from the Agents UI).
+  - **Schema-Curator:** Manual run (`POST /api/agents/schema-kurator/run`) inspecting stored documents and `details._unbekannt`.
+  - **Export-Advisor:** Manual run (`POST /api/agents/export-berater/run`) inspecting schemas and document counts to propose export templates.
   - **Document-Chat:** Streaming SSE endpoint (`POST /api/chat`).
 
 ### 2. Autonomous Decisions & Risk Guardrails
@@ -42,7 +42,7 @@ Every workflow modification must go through `POST /api/workflows/{id}/changes` (
 - **Low-risk changes** (e.g., tightening contrast/grayscale parameters, adding a non-destructive step, raising confidence thresholds): The **Workflow-Analyst** applies them directly as a new immutable workflow version, records a full before/after diff in the audit log, and emits `workflow.changed`.
 - **High-risk changes** (e.g., lowering confidence thresholds, removing `rueckfrage`/`schema_pruefen`/`ablegen`, changing schema/provider, creating a workflow, or restoring an older version): Blocked from immediate activation (`needs_confirmation`) and queued as an open proposal (`app/internal/agent/proposals.go`) requiring explicit human confirmation (`POST /api/proposals/{id}/accept`).
 - **Schema-Curator** and **Export-Advisor** never mutate live schemas or delete data directly — they only create proposals (`schema_aenderung_vorschlagen`, `export_vorlage_vorschlagen`) that a human accepts or rejects.
-- **Document-Chat** has strictly read-only KB access; arithmetic (`summe`, `anzahl`, `min`, `max`, `mittel`) runs in deterministic Go (`app/internal/agent/decimal.go`, `app/internal/agent/tools_kb.go`), and every citation `[Beleg …]` is verified server-side against actual KB documents (`app/internal/agent/citations.go`).
+- **Document-Chat** has strictly read-only KB access; arithmetic (`summe`, `anzahl`, `min`, `max`, `mittel`) runs in deterministic Go (`app/internal/agent/decimal.go`, `app/internal/agent/tools_kb.go`), and every citation (`[[doc:ID]]` / `[[doc:ID#feld]]`) is verified server-side against actual KB documents (`app/internal/agent/citations.go`).
 
 ### 3. Tools & Models
 
@@ -50,7 +50,7 @@ Every workflow modification must go through `POST /api/workflows/{id}/changes` (
 | --- | --- | --- |
 | Document outline, quality checks, type classification, typed field extraction & field bounding boxes | **Liquid AI `d1.3-ultra`** (`/decisions/v1/systemone`, classic Go fallback when no key is set) | `app/internal/vision/vision.go`, `app/internal/imaging/detect.go` |
 | Perspective rectification, grayscale/contrast cleanup, field-box annotation | Pure Go (`CGO_ENABLED=0`), homography warp + `disintegration/imaging`, WASM PDFium, HEIC | `app/internal/imaging/warp.go`, `clean.go`, `draw.go`, `formats.go` |
-| OCR full-text extraction | **Liquid AI `lfm3-vl-2b`** (and optional **xAI `grok-4.20-non-reasoning`** via block `provider` param) | `app/internal/vision/vision.go`, `app/internal/blocks/impl_data.go` |
+| OCR full-text extraction | **Liquid AI `lfm3-vl-2b`** (and optional **xAI `grok-4.20-non-reasoning`** via block `provider` param) | `app/internal/vision/vision.go`, `app/internal/vision/grok.go`, `app/internal/blocks/impl_data.go` |
 | Four App Agents (Workflow-Analyst, Schema-Curator, Export-Advisor, Document-Chat) | **xAI `grok-4.7`** (OpenAI-compatible `/v1/chat/completions` with strict tool whitelists) | `app/internal/llm/client.go`, `app/internal/agent/agents.go`, `tools_*.go` |
 | External Agent Read Interface | **MCP Server** (`/kb/mcp`, 6 read-only tools: `kb_list_types`, `kb_get_schema`, `kb_search`, `kb_get_document`, `kb_list_documents`, `kb_audit_verify`) | `kb/internal/kb/mcp.go`, `.cursor/mcp.json` |
 
