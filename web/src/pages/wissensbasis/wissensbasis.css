@@ -316,8 +316,9 @@
   overflow: auto;
   padding: var(--abstand-6);
   display: flex;
-  justify-content: center;
-  align-items: flex-start;
+  flex-direction: column;
+  gap: var(--abstand-4);
+  align-items: center;
 }
 .kb-bild > .hinweis {
   align-self: flex-start;
@@ -820,4 +821,7 @@
   .kb {
     grid-template-columns: 9.5rem minmax(11rem, 14rem) minmax(0, 1fr);
   }
+}
+.kb-blatt.pdf-seite {
+  line-height: normal;
 }

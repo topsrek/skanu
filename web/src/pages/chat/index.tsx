@@ -585,12 +585,14 @@ export default function Chat() {
                   kbBildUrl(belegDok, "cleaned") ??
                   kbBildUrl(belegDok, "original");
                 return bild ? (
-                  <Link to={belegZiel(belegOffen)} className="ch-detail-bild" title="Markiertes Dokument in der Wissensbasis öffnen">
-                    <img src={bild} alt={belegDok?.title ?? belegOffen.docId} />
-                  </Link>
+                  <div className="ch-detail-bild">
+                    <Link to={belegZiel(belegOffen)} title="Markiertes Dokument in der Wissensbasis öffnen">
+                      <img src={bild} alt={belegDok?.title ?? belegOffen.docId} />
+                    </Link>
+                    <PdfSeiten details={belegDok?.fields?.details as Record<string, unknown> | undefined} />
+                  </div>
                 ) : null;
               })()}
-              <PdfSeiten details={belegDok?.fields?.details as Record<string, unknown> | undefined} />
 
               {belegDok ? (
                 <>

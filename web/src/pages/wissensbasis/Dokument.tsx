@@ -526,6 +526,9 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
                 <Passermarken />
               </div>
             )}
+            {bildAdresse && !bildFehler ? (
+              <PdfSeiten details={aktuell?.details as Record<string, unknown> | undefined} klasse="kb-blatt" />
+            ) : null}
           </div>
           {bild ? (
             <div className="kb-bildfuss">
@@ -539,7 +542,6 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
               {rahmen ? <span className="kb-rahmenhinweis">Rahmen: {zeilen.find((z) => z.key === rahmenFeld)?.label ?? rahmenFeld}</span> : null}
             </div>
           ) : null}
-          <PdfSeiten details={aktuell?.details as Record<string, unknown> | undefined} />
         </div>
 
         <div className="kb-feldspalte">

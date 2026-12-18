@@ -13,7 +13,7 @@ export function pdfHash(details: Details): string | undefined {
   return String(q?.mime ?? "").startsWith("application/pdf") && /^[0-9a-f]{64}$/.test(hash) ? hash : undefined;
 }
 
-export function PdfSeiten({ details, ab = 2 }: { details: Details; ab?: number }) {
+export function PdfSeiten({ details, ab = 2, klasse }: { details: Details; ab?: number; klasse?: string }) {
   const { t } = useLang();
   const hash = pdfHash(details);
   const [seiten, setSeiten] = useState(0);
@@ -35,17 +35,15 @@ export function PdfSeiten({ details, ab = 2 }: { details: Details; ab?: number }
 
   if (!hash || seiten < ab) return null;
   const nummern = Array.from({ length: seiten - ab + 1 }, (_, i) => i + ab);
+  // Die Seiten stehen direkt unter Seite 1 im selben Bildfenster.
   return (
-    <section className="pdf-seiten">
-      <h3>{t(`Weitere Seiten der PDF (${nummern.length})`, `More PDF pages (${nummern.length})`)}</h3>
+    <>
       {nummern.map((n) => (
-        <figure key={n}>
-          <a href={`/api/blobs/${hash}/seiten/${n}`} target="_blank" rel="noreferrer">
-            <img src={`/api/blobs/${hash}/seiten/${n}`} alt={t(`Seite ${n}`, `Page ${n}`)} loading="lazy" />
-          </a>
+        <figure key={n} className={`pdf-seite ${klasse ?? ""}`}>
           <figcaption>{t(`Seite ${n} von ${seiten}`, `Page ${n} of ${seiten}`)}</figcaption>
+          <img src={`/api/blobs/${hash}/seiten/${n}`} alt={t(`Seite ${n}`, `Page ${n}`)} loading="lazy" />
         </figure>
       ))}
-    </section>
+    </>
   );
 }

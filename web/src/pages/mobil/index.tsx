@@ -1,7 +1,7 @@
 // Handy-Scanner unter /mobil. Live-Rückkamera, Stabilität im Browser, Upload an POST /api/scans.
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Link } from "react-router-dom";
-import { Camera, ChevronDown } from "lucide-react";
+import { ArrowLeft, Camera, ChevronDown } from "lucide-react";
 import { alsListe, anfrage, api } from "@/api/client";
 import type { Ereignis, Run, RunStatus, RunSummary } from "@/api/types";
 import { Initialen, Passermarken } from "@/components/bausteine";
@@ -527,6 +527,10 @@ export default function Mobil() {
   return (
     <div className="mobil">
       <header className="mobil-kopf">
+        <Link className="mobil-zurueck" to="/" aria-label="Zurück zur Übersicht">
+          <ArrowLeft aria-hidden="true" />
+          <span>Zurück</span>
+        </Link>
         <span className="mobil-marke">
           <img src={mark} alt="" />
           <span className="mobil-wort">skanu</span>
@@ -548,9 +552,6 @@ export default function Mobil() {
         >
           {`Rahmen stabil: ${auto ? "AN" : "AUS"}`}
         </button>
-        <Link className="mobil-desktop" to="/">
-          Desktop
-        </Link>
       </header>
 
       <section className="mobil-sucher" aria-label="Kamerasucher">

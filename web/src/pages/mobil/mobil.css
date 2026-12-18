@@ -71,15 +71,27 @@
   border-color: var(--farbe-umrandung);
   color: #fff;
 }
-.mobil-desktop {
+.mobil-zurueck {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 2.5rem;
+  padding: 0.35rem 0.75rem 0.35rem 0.5rem;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 999px;
   color: var(--papier-50);
   font-size: var(--schrift-groesse-sm);
   font-weight: var(--schrift-staerke-mittel);
   text-decoration: none;
-  padding: 0.3rem 0.15rem;
   white-space: nowrap;
 }
-.mobil-desktop:hover {
+.mobil-zurueck svg {
+  width: 1.15rem;
+  height: 1.15rem;
+}
+.mobil-zurueck:hover,
+.mobil-zurueck:focus-visible {
+  border-color: var(--zinnober-300);
   color: var(--zinnober-300);
 }
 
