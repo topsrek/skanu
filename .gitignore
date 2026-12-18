@@ -17,8 +17,9 @@ build/
 .venv/
 __pycache__/
 
-# local data (scans, knowledge base)
+# local data (scans, knowledge base, demo sample images)
 data/
+app/demodata/samples/
 
 # go
 *.exe

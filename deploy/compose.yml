@@ -20,6 +20,8 @@ services:
       KB_DATA: /data
       KB_TOKEN_READ: "${KB_TOKEN_READ:?KB_TOKEN_READ fehlt}"
       KB_TOKEN_WRITE: "${KB_TOKEN_WRITE:?KB_TOKEN_WRITE fehlt}"
+      KB_MCP_SCOPE: "${KB_MCP_SCOPE:-review}"
+      KB_MCP_ALLOW_WRITE: "${KB_MCP_ALLOW_WRITE:-}"
     volumes: ["kb-data:/data"]
     healthcheck:
       test: ["CMD", "/kb", "-healthcheck"]
@@ -57,6 +59,7 @@ services:
       SKANU_LLM_API_KEY: "${SKANU_LLM_API_KEY:-}"
       SKANU_LLM_BASE_URL: "${SKANU_LLM_BASE_URL:-}"
       SKANU_LLM_MODEL: "${SKANU_LLM_MODEL:-}"
+      SKANU_SAMPLES_DIR: "${SKANU_SAMPLES_DIR:-/data/samples}"
     volumes: ["app-data:/data"]
     healthcheck:
       test: ["CMD", "/skanu", "-healthcheck"]

@@ -1,100 +1,158 @@
 # skanu
 
-**The document scanner that learns from usage and discloses every change.**
+![skanu](brand/logo.svg)
 
-`skanu` is a modular, agent-driven document scanning and extraction system built for German-speaking small businesses (receipts, invoices, letters → structured Excel/CSV exports). Documents flow through a declarative node-based workflow of predefined Go blocks, land in a sandboxed knowledge base (`kb`) accessible only via REST and MCP, and are continuously improved by four auditable Grok agents.
+**Sieh nach.** Der Scanner, der dazulernt und jede Änderung offenlegt.
 
----
+skanu liest Belege, Rechnungen und Briefe für deutschsprachige Kleinbetriebe. Eine Datei läuft durch einen Graphen aus fest verdrahteten Go-Bausteinen, die Felder landen in einer abgeschotteten Wissensbasis, und vier Agenten dürfen den Ablauf nur über eine typgeprüfte Änderungs-API anfassen. Jede Fassung bleibt erhalten, mit Urheber, Begründung und Vorher/Nachher.
 
-## Architecture
+Leitsatz, Farben und Logo: [`brand/BRAND.md`](brand/BRAND.md).
 
-`skanu` runs as two isolated Go services plus a TypeScript/React frontend:
+## Was skanu ausmacht
 
-| Component | Path | Responsibility |
+### Änderungen nur über Bausteine und die API
+
+Ein Workflow ist ein deklarativer Graph. Er enthält keinen frei ausführbaren Code. Die 20 Bausteine stehen in [`app/internal/blocks/specs.go`](app/internal/blocks/specs.go), die Implementierung daneben in `impl_image.go`, `impl_data.go` und `impl_checks.go`.
+
+Jede Änderung geht über `POST /api/workflows/{id}/changes` ([`app/internal/workflow/changes.go`](app/internal/workflow/changes.go)): Urheber, Begründung, Basis-Fassung, eine Liste erlaubter Befehle (`add_node`, `remove_node`, `set_params`, `connect`, `disconnect`, `insert_between`). Unbekannte Bausteine, falsche Port-Typen und unbekannte Parameter lehnt die Prüfung ab. Niedriges Risiko eines Agenten wird sofort eine neue Fassung. Hohes Risiko eines Agenten wartet auf Bestätigung (`needs_confirmation`, `POST /api/proposals/{id}/accept`). Ein Mensch darf dieselbe Änderung sofort schreiben. Der Graph zeigt den Unterschied der beiden Fassungen. Zurück geht es mit einem Aufruf auf `POST /api/workflows/{id}/restore` ([`app/internal/workflow/http_workflows.go`](app/internal/workflow/http_workflows.go)); die Oberfläche legt dafür den Knopf „Wiederherstellen“ auf die Fassung ([`web/src/pages/workflows/index.tsx`](web/src/pages/workflows/index.tsx)).
+
+### Eine Kette, vier Workflows, Prüf-Äste daneben
+
+Rechnung, Kassenbon, Brief und Sonstiges teilen dieselbe Verarbeitungskette und unterscheiden sich in Parametern und Ästen. Die Startgraphen baut [`app/internal/workflow/seed.go`](app/internal/workflow/seed.go).
+
+Der Typ wird vor der Wahl des Workflows bestimmt (`preStage` in [`app/internal/workflow/engine.go`](app/internal/workflow/engine.go), Baustein `typ_bestimmen`). Liegt die Sicherheit unter der Schwelle oder fehlt der Liquid-Schlüssel, fragt der Lauf nach dem Typ, bevor eine Fassung festliegt. Ein genannter Typ, den die Wissensbasis nicht kennt, fällt auf `sonstiges` (`resolveDocType`).
+
+Die Prüfungen hängen parallel am Schema-Abgleich und münden nur über den Ausgang `ok` in die Hinweise der Ablage. Eine Abweichung, die anhalten soll, pausiert im Ast selbst.
+
+| Ast | Startgraph | Was er tut |
 | --- | --- | --- |
-| **App Backend** | `app/` (`app/cmd/skanu/main.go`) | REST + SSE API, declarative workflow engine, 12+ predefined processing blocks, 4 Grok agents, audit log with hash chain, XLSX/CSV export, static web serving |
-| **Knowledge Base (`kb`)** | `kb/` (`kb/cmd/kb/main.go`) | Sandboxed Go service (own container, internal network only, SQLite + FTS5 + content-addressed `sha256` blobs, separate read/write tokens, own hash-chained audit log, read-only MCP server) |
-| **Web UI** | `web/` (`web/src/App.tsx`) | German-language React + TypeScript interface: Scan & live questions, Workflows graph (React Flow + version diff), Agents console, Finder-style Knowledge Base (3 image renditions + versioned fields), Audit Log with hash verification, Document Chat with verified citations, Export builder, raw Database view, Settings |
-| **Deployment** | `deploy/compose.yml`, `app/Dockerfile`, `kb/Dockerfile` | Two-container Coolify / Docker Compose setup (`kb` on internal-only network `kb-intern`, non-root read-only filesystems, HTTP Basic Auth via `SKANU_AUTH_USER`/`SKANU_AUTH_PASS`) |
+| `betrag_pruefen` | nur Rechnung | Netto + USt gegen Brutto, Steuersatz, IBAN-Prüfziffer (ISO 7064 Mod 97), UID-Muster |
+| `duplikat_pruefen` | Rechnung und Kassenbon | gleicher Datei-Hash, gleiche Rechnungsnummer beim selben Lieferanten, oder gleicher Lieferant mit Datum und Brutto |
+| `preis_pruefen` | Rechnung und Kassenbon | IBAN oder UID weicht von einem früheren Beleg desselben Lieferanten ab; Brutto gegen den Mittelwert dieser Belege |
+| `regel_weiche` | im Verzeichnis, nicht im Startgraph | feste Schwelle, zum Beispiel Brutto über 500 |
 
-`app` and `web` never access the knowledge base SQLite database or blob directory directly — all access goes through `kb`'s authenticated HTTP API (`app/internal/kbclient/kbclient.go`) or read-only MCP endpoint (`/kb/mcp`).
+Rundung in [`app/internal/blocks/impl_checks.go`](app/internal/blocks/impl_checks.go): eine Differenz, die **sowohl** 5 Cent **als auch** 0,5 % übersteigt, ist kritisch. Darunter bleibt sie ein Hinweis. Vorgabe `blockieren: gross` hält bei Warnung und kritisch an, Hinweise laufen durch. `immer` hält bei jedem Hinweis an, `nie` nie. Preisanstieg: Hinweis ab +5 %, Anhalten ab +25 % gegenüber dem Mittel früherer Belege (`warn_prozent`, `block_prozent`). Das ist kein amtlicher Inflationsindex.
 
----
+Ob ein Ast anhält, ist der Parameter `blockieren` mit den Werten `gross`, `immer`, `nie`. Eine Umschaltung ist ein `set_params` über die Änderungs-API und damit eine neue Fassung. Der Schalter in der Knotenansicht schickt heute den Namen `blockierend` ([`web/src/pages/workflows/index.tsx`](web/src/pages/workflows/index.tsx)). Die Engine kennt diesen Namen nicht und antwortet mit `unknown_param` ([`app/internal/workflow/format.go`](app/internal/workflow/format.go)). Wirksam ist `blockieren`.
 
-## How the Agentic System Works
+Einen Ast „Seite 1 von 3“ gibt es in `specs.go` nicht. Die Oberfläche führt den Namen `seiten_pruefen` in [`web/src/lib/format.ts`](web/src/lib/format.ts); ausgeführt wird er nicht. Der Eingang rendert die erste PDF-Seite. Die Textebene der Seiten 1 bis 3 liest `PDFText` in [`app/internal/imaging/formats.go`](app/internal/imaging/formats.go). Ob alle vier Ränder im Bild liegen, prüft `segmentieren` (`vollstaendig`); unter 0,25 folgt die Rückfrage „abgeschnitten“.
 
-### 1. Triggers
+### Auf dem eigenen Server, Wissensbasis abgeschottet
 
-- **Document scan (`POST /api/scans`):** Handled in `app/internal/workflow/http_runs.go`. Accepts drag-and-drop uploads (JPEG, PNG, WebP, HEIC, PDF), normalizes the image, classifies the document type, selects the active workflow version for that type, and runs the graph node by node while streaming live status over SSE (`GET /api/events`, `app/internal/events/bus.go`).
-- **Human answer (`POST /api/runs/{id}/answers`):** Resumes a paused `rueckfrage` node asynchronously with the user's corrections or discard action (`app/internal/workflow/engine.go`).
-- **Agent triggers (`app/internal/agent/register.go`):**
-  - **Workflow-Analyst:** Manual run (`POST /api/agents/workflow-analyst/run`, e.g., from the Agents UI).
-  - **Schema-Curator:** Manual run (`POST /api/agents/schema-kurator/run`) inspecting stored documents and `details._unbekannt`.
-  - **Export-Advisor:** Manual run (`POST /api/agents/export-berater/run`) inspecting schemas and document counts to propose export templates.
-  - **Document-Chat:** Streaming SSE endpoint (`POST /api/chat`).
-
-### 2. Autonomous Decisions & Risk Guardrails
-
-Workflows are declarative JSON graphs (`app/internal/workflow/format.go`) composed exclusively of predefined blocks (`app/internal/blocks/specs.go`) — no arbitrary code is ever stored or executed in a workflow.
-
-Every workflow modification must go through `POST /api/workflows/{id}/changes` (`app/internal/workflow/changes.go`), carrying server-enforced actor headers (`X-Skanu-Internal` + `X-Skanu-Actor`, `app/internal/workflow/actor.go`) and a mandatory reason:
-
-- **Low-risk changes** (e.g., tightening contrast/grayscale parameters, adding a non-destructive step, raising confidence thresholds): The **Workflow-Analyst** applies them directly as a new immutable workflow version, records a full before/after diff in the audit log, and emits `workflow.changed`.
-- **High-risk changes** (e.g., lowering confidence thresholds, removing `rueckfrage`/`schema_pruefen`/`ablegen`, changing schema/provider, creating a workflow, or restoring an older version): Blocked from immediate activation (`needs_confirmation`) and queued as an open proposal (`app/internal/agent/proposals.go`) requiring explicit human confirmation (`POST /api/proposals/{id}/accept`).
-- **Schema-Curator** and **Export-Advisor** never mutate live schemas or delete data directly — they only create proposals (`schema_aenderung_vorschlagen`, `export_vorlage_vorschlagen`) that a human accepts or rejects.
-- **Document-Chat** has strictly read-only KB access; arithmetic (`summe`, `anzahl`, `min`, `max`, `mittel`) runs in deterministic Go (`app/internal/agent/decimal.go`, `app/internal/agent/tools_kb.go`), and every citation (`[[doc:ID]]` / `[[doc:ID#feld]]`) is verified server-side against actual KB documents (`app/internal/agent/citations.go`).
-
-### 3. Tools & Models
-
-| Purpose | Model / Implementation | Code Path |
+| Teil | Pfad | Aufgabe |
 | --- | --- | --- |
-| Document outline, quality checks, type classification, typed field extraction & field bounding boxes | **Liquid AI `d1.3-ultra`** (`/decisions/v1/systemone`, classic Go fallback when no key is set) | `app/internal/vision/vision.go`, `app/internal/imaging/detect.go` |
-| Perspective rectification, grayscale/contrast cleanup, field-box annotation | Pure Go (`CGO_ENABLED=0`), homography warp + `disintegration/imaging`, WASM PDFium, HEIC | `app/internal/imaging/warp.go`, `clean.go`, `draw.go`, `formats.go` |
-| OCR full-text extraction | **Liquid AI `lfm3-vl-2b`** (and optional **xAI `grok-4.20-non-reasoning`** via block `provider` param) | `app/internal/vision/vision.go`, `app/internal/vision/grok.go`, `app/internal/blocks/impl_data.go` |
-| Four App Agents (Workflow-Analyst, Schema-Curator, Export-Advisor, Document-Chat) | **xAI `grok-4.7`** (OpenAI-compatible `/v1/chat/completions` with strict tool whitelists) | `app/internal/llm/client.go`, `app/internal/agent/agents.go`, `tools_*.go` |
-| External Agent Read Interface | **MCP Server** (`/kb/mcp`, 6 read-only tools: `kb_list_types`, `kb_get_schema`, `kb_search`, `kb_get_document`, `kb_list_documents`, `kb_audit_verify`) | `kb/internal/kb/mcp.go`, `.cursor/mcp.json` |
+| App | [`app/cmd/skanu/main.go`](app/cmd/skanu/main.go) | REST, SSE (`GET /api/events`), Workflow-Engine, Agenten, Protokoll, Export, Auslieferung der Oberfläche |
+| Wissensbasis | [`kb/cmd/kb/main.go`](kb/cmd/kb/main.go) | eigener Container, eigenes Volume, SQLite ohne CGO, Blobs nach SHA-256 |
+| Oberfläche | [`web/src/App.tsx`](web/src/App.tsx) | Scannen, Workflows, Agenten, Wissensbasis, Datenbank, Protokoll, Chat, Export, Einstellungen |
+| Betrieb | [`deploy/compose.yml`](deploy/compose.yml) | `kb` nur im Netz `kb-intern`, `app` mit `expose` 8080 für den Proxy |
 
-### 4. Error Handling, Security & Auditability
+`app` und `web` öffnen weder die Datenbank noch das Blob-Verzeichnis der Wissensbasis. Der Client liegt in [`app/internal/kbclient/kbclient.go`](app/internal/kbclient/kbclient.go). Es gibt zwei Token: Lesen und Schreiben ([`kb/internal/kb/http.go`](kb/internal/kb/http.go)). Eine Stufe `review` gibt es nicht. `/mcp` nimmt nur den Lese-Token. Die App reicht ihn unter `/kb/mcp` durch ([`app/internal/httpapi/httpapi.go`](app/internal/httpapi/httpapi.go), Eintrag in [`.cursor/mcp.json`](.cursor/mcp.json)).
 
-- **Dual cryptographic hash chains:** Both `kb` (`kb/internal/kb/audit.go`) and `app` (`app/internal/audit/audit.go`) chain every audit entry via SHA-256 over the previous hash; `app` also pins `kb`'s head hash (`kb.head`). `GET /api/log/verify` verifies both chains live.
-- **Prompt-injection mitigation:** `rueckfragen_lesen` (`app/internal/agent/tools_workflow.go`) strips raw document field values, filenames, and free text before passing statistics to the Workflow-Analyst; parameter validators in `app/internal/workflow/changes.go` cap string lengths and reject markup/injection patterns.
-- **Concurrency & idempotency:** Proposal accept/reject uses atomic SQLite state transitions (`in_arbeit` lock, `app/internal/agent/store.go`); `ablegen` persists `docId` immediately to prevent duplicate storage on restart (`app/internal/blocks/impl_data.go`); `DrawMarks` isolates font faces per call (`app/internal/imaging/draw.go`).
-- **Input & proxy hardening:** Image/PDF decoding enforces pixel caps before full allocation (`app/internal/imaging/imaging.go`, `formats.go`); blob endpoints serve `Content-Security-Policy: sandbox` and force `attachment` for non-raster MIME types (`kb/internal/kb/http.go`, `app/internal/httpapi/httpapi.go`); `PUT /api/settings` validates atomically, ignores masked keys, and wipes stored keys if a base URL changes.
+Beide Protokolle sind SHA-256-Ketten. `UPDATE` und `DELETE` brechen an einem SQLite-Trigger ab: `audit_log` in [`kb/internal/kb/store.go`](kb/internal/kb/store.go), `app_log` in [`app/internal/audit/audit.go`](app/internal/audit/audit.go). `GET /api/log/verify` prüft beide Ketten; die App hält zusätzlich den Kopf der Wissensbasis fest (`kb.head`).
 
-### 5. Human-in-the-Loop Checkpoints
+Bilder liegen dreifach: `original`, `cleaned`, `annotated`. Blob-Antworten setzen `Content-Security-Policy: sandbox`. Go baut mit `CGO_ENABLED=0` ([`app/Dockerfile`](app/Dockerfile), [`kb` analog](kb/Dockerfile)). Sprachmodell-Adresse und Name stehen in den Einstellungen und zeigen von Haus aus auf eine OpenAI-kompatible API (`https://api.x.ai/v1`). Die Liquid-Adresse ist getrennt (`https://api.liquid.ai`).
 
-1. **Low-confidence / missing required field (`rueckfrage` node):** Only triggers when the decision model reports confidence below the workflow threshold, a required field is missing, or image quality fails (`unscharf`/`abgeschnitten`/`kein_dokument`). Confident scans complete end-to-end with zero prompts.
-2. **High-risk agent proposals (`/agenten`, `/workflows`, `/export`):** Humans inspect the exact diff and reason before accepting or rejecting high-risk workflow changes, schema additions, or export templates.
-3. **Versioned field corrections (`/wissensbasis`):** Clicking any extracted field creates a new immutable field version with a recorded reason (`X-Skanu-Reason`) and feeds correction statistics (`document.corrected`) back to the Workflow-Analyst.
+### Felder, Rechnung, Export
 
----
+Eine Rechnung hat 21 Felder, darunter `positionen` ([`kb/internal/kb/types.go`](kb/internal/kb/types.go)): Lieferant und Adresse, Empfänger, Rechnungsnummer, Datum, Fälligkeit, Leistungszeitraum, Netto, Umsatzsteuer, Steuersatz, Brutto, Währung, Zahlungsart, Skonto, IBAN, BIC, UID, Bestellnummer, Kundennummer, Kategorie, Positionen. Kassenbon 15, Brief 10, Sonstiges 10. Gespeichert wird maschinenlesbar (`2026-12-11`, `148.80`). Die Oberfläche zeigt Dezimalkomma und TT.MM.JJJJ.
 
-## Local Development & Deployment
+Der Dokumenten-Chat rechnet in Go mit `big.Rat` (`anzahl`, `summe`, `min`, `max`, `mittel` in [`app/internal/agent/decimal.go`](app/internal/agent/decimal.go) und [`app/internal/agent/tools_kb.go`](app/internal/agent/tools_kb.go)). Belege der Form `[[doc:…]]` und `[[doc:…#feld]]` prüft [`app/internal/agent/citations.go`](app/internal/agent/citations.go) gegen die Dokumente, die das Werkzeug in diesem Lauf wirklich geliefert hat. Unbekannte Quellen fallen aus der Antwort.
 
-### Local Run (Go 1.27+, Bun, no CGO required)
+CSV-Export: Semikolon, UTF-8 mit BOM, Dezimalkomma, Datum TT.MM.JJJJ, Zeilenende CRLF ([`app/internal/export/render.go`](app/internal/export/render.go)). Dasselbe Feldformat schreibt XLSX. Einen direkten DATEV- oder Bank-Versand gibt es nicht.
 
-Create `.env` in the repo root (never committed):
+## Vergleich
+
+Die Spalten beschreiben die Produktgattung, nicht einen einzelnen Mandanten.
+
+| | skanu | DMS / OCR (z. B. Paperless-ngx) | Cloud-Buchhaltung (z. B. sevDesk, Dext) | Freie Automation (z. B. n8n, Make) |
+| --- | --- | --- | --- | --- |
+| Workflow lernt mit, Fassung und Diff | Ja. Änderungs-API, jede Fassung bleibt, Diff im Graphen | Ablauf fest. Tags und Regeln von Hand | Regeln beim Anbieter, kein Graph mit Vorher/Nachher | Flows sind editierbar. Ein typgeprüfter Baustein-Diff ist nicht der Ausgangspunkt |
+| Nur vordefinierte Bausteine | Ja. 20 Bausteine, kein freier Code im Graphen | Kein Agent schreibt den Ablauf | Kein offener Baustein-Graph | Code-, HTTP- und Prompt-Knoten sind der Normalfall |
+| On-Premise, KB nur per API | Ja. Container `kb`, Volume `kb-data`, Netz `kb-intern` | Paperless selbst betreibbar, eine Anwendung | Beleg und Buch liegen beim Anbieter | Selbst betreibbar. Abschottung muss man selbst bauen |
+| SHA-256-Kette, nur anfügbar | Ja, App und Wissensbasis, Trigger gegen UPDATE und DELETE | Historie je nach Produkt, keine solche Kette | Protokoll beim Anbieter | Nicht mitgeliefert |
+| Prüf-Äste neben dem Hauptlauf | Duplikat, Rundung, IBAN/UID, Preisanstieg. Parameter `blockieren` | Consume und Tag. Keine solchen Äste | Dubletten oft ja. Rundung und IBAN-Historie je Produkt, nicht als umschaltbarer Ast | Nur was der Flow selbst enthält |
+| MCP | Sechs lesende Werkzeuge, nur Lese-Token, Pfad `/kb/mcp`. Bildprüfung macht die App, nicht der MCP-Server | Kein MCP dieser Art | API-Schlüssel des Anbieters | Connector nach Bedarf |
+| Rechnen im Dokumenten-Chat | Summe und Mittel in Go, Beleg serverseitig geprüft | Kein Chat über die abgelegten Felder | Chat je nach Produkt, die Rechnung liegt meist im Modell | Liegt im Prompt des Knotens |
+| Export für die DACH-Buchhaltung | XLSX und CSV (Semikolon, BOM, Dezimalkomma, TT.MM.JJJJ). Kein DATEV-Live-Push | Export vorhanden, Format je Einrichtung | Oft direkt in die Buchhaltung oder als DATEV des Anbieters | Selbst bauen |
+
+## Rückfragen, mit Dateipfaden
+
+### 1. Auslöser
+
+- **Upload.** `POST /api/scans` in [`app/internal/workflow/http_runs.go`](app/internal/workflow/http_runs.go). JPEG, PNG, WebP, HEIC, PDF, höchstens 40 MB. Der Lauf startet sofort, der Stand kommt über `GET /api/events` ([`app/internal/events/bus.go`](app/internal/events/bus.go)). Die Seite dafür ist `/` ([`web/src/pages/scannen/index.tsx`](web/src/pages/scannen/index.tsx)).
+- **Antwort des Menschen.** `POST /api/runs/{id}/answers` setzt einen pausierten Knoten fort ([`app/internal/workflow/engine.go`](app/internal/workflow/engine.go)).
+- **Kamera-Feed und Ordner / Webhook.** Die Bausteine `eingang_kamera` und `eingang_ordner` stehen im Verzeichnis und in jedem Startgraphen, Parameter `aktiv: false` ([`app/internal/blocks/specs.go`](app/internal/blocks/specs.go), [`app/internal/workflow/seed.go`](app/internal/workflow/seed.go)). `runPassiverEingang` in [`app/internal/blocks/impl_image.go`](app/internal/blocks/impl_image.go) liefert bei einem Datei-Upload kein Bild. Ein laufender Kamera- oder Ordner-Dienst ist nicht angeschlossen.
+- **Agenten.** Auslöser stehen an den vier Definitionen in [`app/internal/agent/agents.go`](app/internal/agent/agents.go): Knopf, jeder 5. Lauf eines Typs und beantwortete Rückfrage (Workflow-Analyst), unbekannte Felder (Schema-Kurator), Öffnen der Export-Seite und 10 neue Dokumente (Export-Berater), Nachricht im Chat. Die HTTP-Einstiege registriert [`app/internal/agent/register.go`](app/internal/agent/register.go).
+
+### 2. Eigenständige Entscheidungen
+
+Vier Agenten, Werkzeugliste fest in Go, andere Namen lehnt die Schleife ab ([`app/internal/agent/agent.go`](app/internal/agent/agent.go), [`app/internal/agent/agents.go`](app/internal/agent/agents.go)):
+
+| Agent | Entscheidet | Werkzeuge | Schreibt? |
+| --- | --- | --- | --- |
+| Workflow-Analyst | Fassung eines Workflows | `laeufe_statistik`, `rueckfragen_lesen`, `workflow_lesen`, `bausteine_auflisten`, `workflow_aenderung_beantragen` | Ja, über die Änderungs-API. Hohes Risiko nur mit Bestätigung |
+| Schema-Kurator | Vorschlag für Felder und Typen | `kb_schema`, `kb_unbekannte_felder`, `kb_dokument_lesen`, `schema_aenderung_vorschlagen` | Nein. Nur Vorschlag |
+| Export-Berater | Vorschlag einer Exportvorlage | `kb_schema`, `kb_auswerten`, `export_vorlagen_lesen`, `export_vorlage_vorschlagen` | Nein. Legt einen Entwurf an, erzeugt keine Datei |
+| Dokumenten-Chat | Antwort mit Belegen | `kb_schema`, `kb_suchen`, `kb_dokument_lesen`, `kb_auswerten` | Nein. Nur lesen |
+
+Die Engine entscheidet ohne Agenten: Typ in der Vorstufe, Workflow des Typs, Ausgang `sicher` oder `unsicher` bei den Feldern, Pause in `rueckfrage` und in den Prüf-Ästen, Fallback `sonstiges`.
+
+Risiko einer Workflow-Änderung: [`assessRisk`](app/internal/workflow/changes.go). Senken einer Schwelle, Wechsel von `schema`, `provider` oder `modell`, Entfernen eines Knotens und fast jeder neue Knoten außer Rückfrage, Kontrast, Schärfen und Bereinigen gelten als hoch. Ein Agent mit hohem Risiko bekommt `needs_confirmation` und einen Vorschlag ([`app/internal/agent/proposals.go`](app/internal/agent/proposals.go)).
+
+### 3. Werkzeuge und Modelle
+
+| Aufgabe | Modell | Pfad |
+| --- | --- | --- |
+| Rahmen, Qualität, Typ, Felder, Feldrahmen | Liquid `d1.3-ultra`, Endpunkt `/decisions/v1/systemone`. Ohne Schlüssel sucht `segmentieren` die Ecken klassisch | [`app/internal/vision/vision.go`](app/internal/vision/vision.go), [`app/internal/blocks/impl_image.go`](app/internal/blocks/impl_image.go), [`app/internal/imaging/detect.go`](app/internal/imaging/detect.go) |
+| Text | Liquid `lfm3-vl-2b`, oder xAI `grok-4.20-non-reasoning`, wenn der Baustein `provider: grok` trägt und das OCR-Modell nicht selbst mit `grok-` beginnt | [`app/internal/vision/vision.go`](app/internal/vision/vision.go), [`app/internal/vision/grok.go`](app/internal/vision/grok.go), [`app/internal/blocks/impl_image.go`](app/internal/blocks/impl_image.go) |
+| Die vier Agenten | OpenAI-kompatibles `/v1/chat/completions`. Platzhalter in den Einstellungen: `grok-4.7`. Ist kein Modell gesetzt, wählt [`app/internal/llm/models.go`](app/internal/llm/models.go) einmalig eines von `GET {base}/models` | [`app/internal/llm/client.go`](app/internal/llm/client.go), [`app/internal/settings/settings.go`](app/internal/settings/settings.go) |
+| Entzerren, Kontrast, Umrandung | Go, Homographie, `disintegration/imaging` | [`app/internal/imaging/warp.go`](app/internal/imaging/warp.go), [`clean.go`](app/internal/imaging/clean.go), [`draw.go`](app/internal/imaging/draw.go) |
+| PDF und HEIC | pdfium als WebAssembly, ohne CGO. HEIC über `gen2brain/heic` | [`app/internal/imaging/formats.go`](app/internal/imaging/formats.go) |
+| MCP der Wissensbasis | sechs Werkzeuge: `search_documents`, `get_document`, `list_documents`, `list_document_types`, `get_schema`, `get_audit_log` | [`kb/internal/kb/mcp.go`](kb/internal/kb/mcp.go), von außen `POST /kb/mcp` |
+
+Vorgaben der Umgebung: `SKANU_VISION_MODEL=d1.3-ultra`, `SKANU_OCR_MODEL=lfm3-vl-2b`, `LIQUID_BASE_URL=https://api.liquid.ai`, `SKANU_LLM_BASE_URL=https://api.x.ai/v1`. Ein Wert aus den Einstellungen der App gewinnt vor der Umgebung.
+
+### 4. Fehler, Grenzen, Notbetrieb
+
+- **Zeit.** Ein Scan-Lauf hat 3 Minuten ([`defaultRunLimit`](app/internal/workflow/engine.go)). Ein Agentenlauf hat 180 Sekunden ([`app/internal/agent/agent.go`](app/internal/agent/agent.go)). Der HTTP-Client zu Liquid hat 60 Sekunden ([`app/internal/vision/vision.go`](app/internal/vision/vision.go)). Danach endet der Lauf mit einer deutschen Fehlermeldung, nicht mit einem stillen Hänger.
+- **Typ.** Unbekannter Typ wird `sonstiges`. Unsicherer oder fehlender Typ führt zur Rückfrage, bevor der Workflow festliegt.
+- **Ohne Schlüssel.** `segmentieren` sucht die Ecken klassisch. `text_erkennen` liefert leeren Text. `typ_bestimmen` liefert keinen Typ, der Lauf fragt. Felder und die vier Agenten brauchen den jeweiligen Schlüssel. Die Ablage, das Protokoll und der Export laufen ohne Modellanbieter.
+- **Dateien.** Höchstens 40 MB, höchstens 64 Megapixel ([`app/internal/imaging/imaging.go`](app/internal/imaging/imaging.go)). PDF-Rendering höchstens 200 DPI und gedeckelt über die Seitenfläche; gerendert wird Seite 1. Text aus der Textebene: Seiten 1 bis 3.
+- **Was fehlt.** Kein DATEV-Live-Push, kein Bankabgleich, kein laufender Kamera- oder Ordner-Dienst, keine Mehrseitenerkennung „Seite 1 von 3“, ein Nutzer (`user:peter`). Solange die Schlüssel auf Liquid und xAI zeigen, verlassen Bild und Text den Server in Richtung dieser APIs. Die Wissensbasis selbst hat keinen Port nach außen.
+
+### 5. Mensch im Loop
+
+1. **Rückfrage** (`rueckfrage`, [`app/internal/blocks/impl_data.go`](app/internal/blocks/impl_data.go)): fehlendes Pflichtfeld, Sicherheit unter der Schwelle, oder Bildqualität (`unscharf` über 0,85, `kein_dokument` unter 0,30, `abgeschnitten` unter 0,25 in [`impl_image.go`](app/internal/blocks/impl_image.go)). Ein sicherer Lauf fragt nicht.
+2. **Prüf-Ast.** Bei `blockieren: gross` halten Warnung und kritisch an. Der Mensch bestätigt, korrigiert oder verwirft (`action: verwerfen`).
+3. **Vorschlag.** Hohes Risiko des Workflow-Analysten, jede Schema-Änderung, jede Exportvorlage: annehmen oder ablehnen unter `/agenten` und an den Fassungen unter `/workflows`.
+4. **Wiederherstellen.** `POST /api/workflows/{id}/restore` legt die gewählte alte Fassung als neue Fassung an. Knopf in der Workflow-Ansicht.
+5. **Korrektur eines Feldes.** In der Wissensbasis entsteht eine neue Feld-Fassung mit Begründung. Der Urheber ist fest `user:peter` ([`app/internal/core/core.go`](app/internal/core/core.go)); das Protokoll zeigt ihn als „Peter“ ([`web/src/pages/protokoll/index.tsx`](web/src/pages/protokoll/index.tsx)). Frei wählbare Initialen gibt es nicht.
+
+## Schnellstart
+
+Go 1.27, Bun, kein C-Compiler. Schlüssel nur in `.env` im Repo-Root, nie einchecken.
 
 ```env
-LIQUID_API_KEY=...
+LIQUID_API_KEY=
 SKANU_VISION_MODEL=d1.3-ultra
+SKANU_OCR_MODEL=lfm3-vl-2b
 SKANU_LLM_BASE_URL=https://api.x.ai/v1
-SKANU_LLM_API_KEY=...
+SKANU_LLM_API_KEY=
 SKANU_LLM_MODEL=grok-4.7
 KB_TOKEN_READ=local-read-token
 KB_TOKEN_WRITE=local-write-token
 ```
 
-Build the frontend and run both Go services:
+Oberfläche bauen und beide Dienste starten. Das Skript ist Bash und ruft unter Windows `taskkill` auf, also Git Bash oder WSL:
 
 ```bash
 cd web && bun install && bun run build && cd ..
 bash scripts/dev.sh start
-# App + UI: http://localhost:8080
-# Sandboxed KB: http://127.0.0.1:8081 (internal only)
 ```
 
-Run tests:
+App und Oberfläche: <http://localhost:8080>. Wissensbasis nur lokal: <http://127.0.0.1:8081> (`/healthz` ohne Token).
+
+Prüfen:
 
 ```bash
 cd kb && CGO_ENABLED=0 go test ./...
@@ -102,19 +160,28 @@ cd app && CGO_ENABLED=0 go test ./...
 cd web && bun run typecheck && bun run test:e2e
 ```
 
-### Docker Compose / Coolify
+### Docker Compose
 
-See [`deploy/compose.yml`](deploy/compose.yml) and [`deploy/README.md`](deploy/README.md). Always set `SKANU_AUTH_USER` and `SKANU_AUTH_PASS` for internet-facing deployments.
+[`deploy/compose.yml`](deploy/compose.yml) und [`deploy/README.md`](deploy/README.md). Pflicht sind `KB_TOKEN_READ` und `KB_TOKEN_WRITE`. Für einen Rechner im Netz zusätzlich `SKANU_AUTH_USER` und `SKANU_AUTH_PASS` (HTTP Basic Auth).
 
----
+```bash
+docker compose -f deploy/compose.yml up --build
+```
 
-## How We Built It
+`kb` veröffentlicht keinen Port. `app` hört intern auf 8080 (`expose`, kein `ports`). Coolify routet darauf, Base Directory `/`, Compose-Datei `/deploy/compose.yml`. Wer ohne Proxy auf dem Laptop prüft, muss 8080 selbst veröffentlichen. Die Container laufen mit Nutzer 65532, nur-lesendem Dateisystem und ohne Capabilities.
 
-- **Grok Build (`grok-4.7`) + Project Rules & MCP:** Built with `.cursor/rules/` (`go-backend.mdc`, `skanu-principles.mdc`, `web.mdc`), `.cursor/mcp.json` (connecting the sandboxed `kb` MCP server), and `AGENTS.md`. Grok Build implemented and hardened the backend, workflow engine, imaging/vision blocks, frontend pages, and Playwright E2E suite in direct commits on `main`.
-- **Multi-Agent Coordination & Independent Cross-Reviews:** Parallel coordinator, research (`docs/research/R1–R7`), branding (`brand/`), implementation, and independent security/contract code reviews by **Gemini 4 Neon** (`docs/reviews/N1-vertrag.md`, `N2-backend.md`, `N3-workflow.md`, `N4-web.md`), whose findings were turned directly into regression tests and fixes.
+## Messung
 
-## Honest Limitations
+Vorläufig, Stand 18.12.2026, festgehalten in [`docs/reviews/B1-kaltstart.md`](docs/reviews/B1-kaltstart.md). 16 echte Dokumente, kein Typ vorgegeben, lokal, `d1.3-ultra` und `lfm3-vl-2b`. Die Bilder liegen nicht in diesem Repo.
 
-- **Single-user scope:** Built for one operator; multi-user roles and per-user permissions are out of scope for the hackathon build.
-- **No mobile companion video-feed app yet:** Peripheral camera/folder trigger input nodes are modeled in the workflow format, while live scanning currently runs through web upload/drag-and-drop.
-- **Cloud inference today, local-ready architecture:** Uses hosted Liquid AI (`d1.3-ultra`, `lfm3-vl-2b`) and xAI (`grok-4.7`, `grok-4.20-non-reasoning`) APIs; swapping to local OpenAI-compatible or local Liquid models requires only changing base URLs and model names in Settings.
+| Kennzahl | Wert |
+| --- | --- |
+| Typ richtig | 15 von 16 (93,8 %) |
+| fertig / wartet auf Antwort / Fehler | 6 / 10 / 0 |
+| mittlere Dauer | 5,18 s |
+
+[Abschluss-Holdout: wird nach dem finalen Lauf eingetragen]
+
+## Grenzen
+
+Ein Nutzer. Keine Handy-App, der Kamera-Knoten ist vorbereitet und passiv. Modelle sind gehostet, die Adressen sind austauschbar. PDF-Seite 1 wird zum Bild, die Textebene reicht bis Seite 3. Export ist eine Datei, kein Buchungssatz im Zielsystem.
