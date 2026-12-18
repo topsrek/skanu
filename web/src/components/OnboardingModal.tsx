@@ -159,20 +159,35 @@ export function OnboardingModal() {
           <img className="ob-logo" src={mark} alt="" width={36} height={36} />
           <div className="ob-kopf-text">
             <h2 id="ob-titel">{t("Willkommen bei skanu", "Welcome to skanu")}</h2>
-            <p id="ob-untertitel">{t("Kurz einrichten — Steuerrecht und dein Kürzel fürs Protokoll.", "Quick setup — tax rules and your initials for the audit log.")}</p>
-          </div>
-          <div className="ob-sprachen" role="group" aria-label={t("Sprache", "Language")}>
-            {SPRACHEN.map((s) => (
-              <button key={s.id} type="button" className="ob-pille" aria-pressed={lang === s.id} title={s.name} onClick={() => setLang(s.id)}>
-                {s.kurz}
-              </button>
-            ))}
+            <p id="ob-untertitel">{t("Kurz einrichten — Sprache, Steuerrecht und dein Kürzel fürs Protokoll.", "Quick setup — language, tax rules and your initials for the audit log.")}</p>
           </div>
         </header>
 
+        <section className="ob-karte" aria-labelledby="ob-sprache-titel">
+          <h3 id="ob-sprache-titel">
+            <span className="ob-nummer">1</span>
+            {t("Sprache", "Language")}
+          </h3>
+          <div className="ob-regionen" role="radiogroup" aria-label={t("Sprache", "Language")}>
+            {SPRACHEN.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                role="radio"
+                aria-checked={lang === s.id}
+                className="ob-region"
+                title={s.name}
+                onClick={() => setLang(s.id)}
+              >
+                {s.kurz} · {s.name}
+              </button>
+            ))}
+          </div>
+        </section>
+
         <section className="ob-karte" aria-labelledby="ob-region-titel">
           <h3 id="ob-region-titel">
-            <span className="ob-nummer">1</span>
+            <span className="ob-nummer">2</span>
             {t("Steuerrecht & Rechnungsregion", "Tax rules & invoice region")}
             <span className="ob-hinweis">{t("einmalig", "once")}</span>
           </h3>
@@ -198,7 +213,7 @@ export function OnboardingModal() {
 
         <section className="ob-karte" aria-labelledby="ob-name-titel">
           <h3 id="ob-name-titel">
-            <span className="ob-nummer">2</span>
+            <span className="ob-nummer">3</span>
             {t("Dein Name & Kürzel fürs Audit-Protokoll", "Your name & initials for the audit log")}
           </h3>
           <div className="ob-name-zeile">
