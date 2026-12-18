@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"skanu/app/internal/core"
@@ -36,11 +37,54 @@ func readText(v Value) TextData {
 
 func readFields(v Value) Fields {
 	var f Fields
-	_ = json.Unmarshal(v.Data, &f)
+	_ = json.Unmarshal(loosenFieldValues(v.Data), &f)
 	if f.Fields == nil {
 		f.Fields = map[string]Field{}
 	}
 	return f
+}
+
+// absent ist wahr, wenn nichts extrahiert wurde.
+// "0", "0.00" und "0,00" sind Werte, null und "" nicht.
+func absent(v string) bool {
+	return strings.TrimSpace(v) == ""
+}
+
+// loosenFieldValues macht aus einer JSON-Zahl im Feldwert eine Zeichenkette.
+// So bleibt 0 erhalten und wird nicht als leeres Pflichtfeld verworfen.
+func loosenFieldValues(raw json.RawMessage) json.RawMessage {
+	if len(raw) == 0 {
+		return raw
+	}
+	var root map[string]any
+	if json.Unmarshal(raw, &root) != nil {
+		return raw
+	}
+	fields, ok := root["fields"].(map[string]any)
+	if !ok {
+		return raw
+	}
+	changed := false
+	for _, item := range fields {
+		obj, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		n, ok := obj["value"].(float64)
+		if !ok {
+			continue
+		}
+		obj["value"] = strconv.FormatFloat(n, 'f', -1, 64)
+		changed = true
+	}
+	if !changed {
+		return raw
+	}
+	b, err := json.Marshal(root)
+	if err != nil {
+		return raw
+	}
+	return b
 }
 
 // text_erkennen: PDF text layer if there is one, else Liquid (default), Grok,
@@ -373,7 +417,7 @@ func runFelder(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 				continue
 			}
 			fld := f.Fields[s.Key]
-			if fld.Value == "" || fld.Confidence < 0.5 {
+			if absent(fld.Value) {
 				missing = append(missing, s)
 			}
 		}
@@ -385,10 +429,10 @@ func runFelder(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 						continue
 					}
 					val := tidyValue(k, a.Value)
-					if val != "" && (old.Value == "" || a.Confidence > old.Confidence) {
+					if !absent(val) && (absent(old.Value) || a.Confidence > old.Confidence) {
 						f.Fields[k] = Field{Value: val, Confidence: a.Confidence, Source: "liquid", Box: old.Box}
 						delete(f.NotPresent, k)
-					} else if val == "" {
+					} else if absent(val) {
 						noteAbsence(&f, k, required[k], val, a)
 					}
 				}
@@ -398,7 +442,7 @@ func runFelder(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 	if jpg != nil {
 		var found []vision.FieldSpec
 		for _, s := range specs {
-			if f.Fields[s.Key].Value != "" {
+			if !absent(f.Fields[s.Key].Value) {
 				found = append(found, s)
 			}
 		}
@@ -429,7 +473,8 @@ func runFelder(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 			if fld.Confidence < conf {
 				conf = fld.Confidence
 			}
-			if fld.Value == "" || fld.Confidence < 0.5 {
+			// Leer, null oder nicht extrahiert: fehlt. "0" und "0.00" sind vorhanden.
+			if absent(fld.Value) {
 				reason = "feld_fehlt"
 				f.Missing = append(f.Missing, sf.Key)
 			} else if fld.Confidence < schwelle {
@@ -440,7 +485,7 @@ func runFelder(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 			}
 			continue
 		}
-		if fld.Value != "" && fld.Confidence >= 0.5 {
+		if !absent(fld.Value) && fld.Confidence >= 0.5 {
 			foundSum += fld.Confidence
 			foundN++
 		}
@@ -704,6 +749,12 @@ func normalize(datatype, v string) string {
 			s = strings.ReplaceAll(s, ".", "")
 		}
 		if reAmount.MatchString(s) {
+			if f, err := strconv.ParseFloat(s, 64); err == nil && f == 0 {
+				if datatype == "zahl" {
+					return "0"
+				}
+				return "0.00"
+			}
 			return s
 		}
 	}
@@ -751,7 +802,7 @@ func runPruefen(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 			fld.Value = normalize(sf.Datatype, fld.Value)
 			out.Fields[sf.Key] = fld
 		}
-		if sf.Required && fld.Value == "" {
+		if sf.Required && absent(fld.Value) {
 			out.Missing = append(out.Missing, sf.Key)
 		}
 	}
@@ -771,7 +822,7 @@ func runPruefen(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 		out.Unknown[k] = v
 	}
 	for k, on := range f.NotPresent {
-		if !on || !known[k] || required[k] || strings.TrimSpace(out.Fields[k].Value) != "" {
+		if !on || !known[k] || required[k] || !absent(out.Fields[k].Value) {
 			continue
 		}
 		if out.NotPresent == nil {

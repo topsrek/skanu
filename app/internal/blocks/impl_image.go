@@ -24,6 +24,22 @@ func init() {
 	impls["kontrast"] = runKontrast
 	impls["schaerfen"] = runSchaerfen
 	impls["umrandung_einzeichnen"] = runUmrandung
+	impls["auto_drehen"] = runAutoDrehen
+}
+
+// orientCriteria: Kennung → wie der Text im Bild liegt und welche Drehung ihn aufrecht stellt.
+var orientCriteria = map[string]string{
+	"aufrecht":          "Der Text steht aufrecht, die Zeilen laufen von links nach rechts, der Kopf des Dokuments ist oben. Nicht drehen.",
+	"gedreht_90_links":  "Der Text liegt auf der linken Seite, das Dokument ist um 90° gegen den Uhrzeigersinn gedreht und muss 90° im Uhrzeigersinn gedreht werden.",
+	"gedreht_180":       "Der Text steht auf dem Kopf, der Kopf des Dokuments ist unten. Um 180° drehen.",
+	"gedreht_90_rechts": "Der Text liegt auf der rechten Seite, das Dokument ist um 90° im Uhrzeigersinn gedreht und muss 270° im Uhrzeigersinn gedreht werden.",
+}
+
+var orientDegrees = map[string]int{
+	"aufrecht":          0,
+	"gedreht_90_links":  90,
+	"gedreht_180":       180,
+	"gedreht_90_rechts": 270,
 }
 
 // liquid returns the client for the Liquid API, nil without a key. The key
@@ -386,6 +402,107 @@ func runSchaerfen(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 		note = "Bild unverändert weitergegeben."
 	}
 	return RunOutput{Outputs: map[string]Value{"bild": v}, Note: note}, nil
+}
+
+// classifier liefert den Vision-Client für die Ausrichtung.
+// Ein gesetztes env.Vision geht vor, sonst der Liquid-Client aus den Einstellungen.
+func (e *Env) classifier() Classifier {
+	if e != nil && e.Vision != nil {
+		return e.Vision
+	}
+	if e == nil {
+		return nil
+	}
+	c := e.liquid()
+	if c == nil {
+		return nil
+	}
+	return c
+}
+
+func (e *Env) orientModel(hasVision bool) string {
+	if !hasVision {
+		return "klassisch"
+	}
+	if e != nil && e.Deps.Settings != nil {
+		if m := strings.TrimSpace(e.Deps.Settings.Get(core.SettingVisionModel)); m != "" {
+			return m
+		}
+	}
+	return "d1.3-ultra"
+}
+
+func withOrient(src Value, grad int, ausrichtung string, sicherheit float64, model string) Value {
+	meta := map[string]any{}
+	if len(src.Data) > 0 {
+		_ = json.Unmarshal(src.Data, &meta)
+	}
+	if meta == nil {
+		meta = map[string]any{}
+	}
+	meta["gedreht_grad"] = grad
+	meta["ausrichtung"] = ausrichtung
+	meta["sicherheit"] = sicherheit
+	meta["model"] = model
+	src.Data = JSON(meta)
+	return src
+}
+
+// auto_drehen richtet ein um 90°, 180° oder 270° gedrehtes Dokument auf.
+// Ohne Vision-Client, bei Fehler oder unter min_sicherheit bleibt das Bild liegen.
+func runAutoDrehen(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
+	src := in.Inputs["bild"]
+	minConf := num(in.Params, "min_sicherheit", 0.70)
+	c := e.classifier()
+	if c == nil {
+		v := withOrient(src, 0, "aufrecht", 0, "klassisch")
+		return RunOutput{Outputs: map[string]Value{"bild": v}, Note: "Kein Bildmodell, Ausrichtung unverändert."}, nil
+	}
+	model := e.orientModel(true)
+	img, err := e.loadImage(ctx, src.Ref)
+	if err != nil {
+		return RunOutput{}, err
+	}
+	jpg, err := modelJPEG(img)
+	if err != nil {
+		v := withOrient(src, 0, "aufrecht", 0, model)
+		return RunOutput{Outputs: map[string]Value{"bild": v}, Note: "Bild für die Ausrichtung nicht lesbar, unverändert weitergegeben."}, nil
+	}
+	typ, conf, _, err := c.Classify(ctx, "Ausrichtung eines Papierdokuments. 0 und 0,00 sind hier keine Klassen.", jpg, orientCriteria)
+	if err != nil {
+		v := withOrient(src, 0, "", 0, model)
+		return RunOutput{Outputs: map[string]Value{"bild": v}, Note: "Ausrichtung nicht erkannt (" + err.Error() + "), Bild unverändert weitergegeben."}, nil
+	}
+	grad, known := orientDegrees[typ]
+	if !known || conf < minConf || grad == 0 {
+		if !known {
+			typ = ""
+		}
+		v := withOrient(src, 0, typ, conf, model)
+		note := "Bild steht aufrecht, keine Drehung."
+		if grad != 0 && conf < minConf {
+			note = fmt.Sprintf("Ausrichtung %s nur mit Sicherheit %.2f, unter %.2f, Bild unverändert.", typ, conf, minConf)
+		} else if !known {
+			note = "Ausrichtung nicht eindeutig, Bild unverändert weitergegeben."
+		}
+		return RunOutput{Outputs: map[string]Value{"bild": v}, Note: note}, nil
+	}
+	out := imaging.Rotate90(img, grad)
+	v, err := e.storeJPEG(ctx, out, 92)
+	if err != nil {
+		return RunOutput{}, err
+	}
+	b := out.Bounds()
+	var meta map[string]any
+	_ = json.Unmarshal(v.Data, &meta)
+	if meta == nil {
+		meta = map[string]any{}
+	}
+	meta["width"] = b.Dx()
+	meta["height"] = b.Dy()
+	v.Data = JSON(meta)
+	v = withOrient(v, grad, typ, conf, model)
+	return RunOutput{Outputs: map[string]Value{"bild": v}, Note: fmt.Sprintf("Um %d° im Uhrzeigersinn gedreht (%s, Sicherheit %.2f).", grad, typ, conf)}, nil
 }
 
 // umrandung_einzeichnen: with an outline the document quad is drawn; with

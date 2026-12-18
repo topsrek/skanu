@@ -64,6 +64,14 @@ func TestNormalizeAmountAndDate(t *testing.T) {
 		{"betrag", "1.234.567,89", "1234567.89"},
 		{"betrag", "148,80", "148.80"},
 		{"betrag", "148.80", "148.80"},
+		{"betrag", "0", "0.00"},
+		{"betrag", "0,00", "0.00"},
+		{"betrag", "0.00", "0.00"},
+		{"betrag", "0.0", "0.00"},
+		{"zahl", "0", "0"},
+		{"zahl", "0,00", "0"},
+		{"zahl", "0.00", "0"},
+		{"betrag", "", ""},
 		{"betrag", "-42,50 €", "-42.50"},
 		{"betrag", "1,234,567", "1234567"},
 		{"betrag", "1.234.567", "1234567"},
@@ -116,6 +124,7 @@ type stubKB struct {
 	docs       map[string]core.KBDocument
 	lastTitle  string
 	lastFields core.KBFieldsWrite
+	schemas    map[string]core.KBSchema
 }
 
 func (k *stubKB) CreateDocument(_ context.Context, typeID *string, title, sourceName string) (core.KBDocument, error) {
@@ -162,6 +171,9 @@ func (k *stubKB) CreateType(context.Context, string, string, []core.KBSchemaFiel
 	return nil
 }
 func (k *stubKB) GetSchema(_ context.Context, typeID string, _ int) (core.KBSchema, error) {
+	if sc, ok := k.schemas[typeID]; ok {
+		return sc, nil
+	}
 	switch typeID {
 	case "rechnung":
 		return core.KBSchema{TypeID: "rechnung", Version: 1, Fields: []core.KBSchemaField{
@@ -1047,5 +1059,181 @@ func TestTypeHintsMehrsprachig(t *testing.T) {
 		if !strings.Contains(typeHints[key], needle) {
 			t.Fatalf("%s: %s", key, typeHints[key])
 		}
+	}
+}
+
+func TestSchemaPruefenNullIstGefunden(t *testing.T) {
+	env := &Env{Deps: core.Deps{KB: &stubKB{schemas: map[string]core.KBSchema{
+		"rechnung": {TypeID: "rechnung", Version: 1, Fields: []core.KBSchemaField{
+			{Key: "lieferant", Label: "Lieferant", Datatype: "text", Required: true},
+			{Key: "brutto", Label: "Brutto", Datatype: "betrag", Required: true},
+			{Key: "anzahl", Label: "Anzahl", Datatype: "zahl"},
+			{Key: "trinkgeld", Label: "Trinkgeld", Datatype: "betrag"},
+		}},
+	}}}}
+	run := func(raw string) Fields {
+		t.Helper()
+		out, err := runPruefen(context.Background(), env, RunInput{
+			Meta:   RunMeta{DocType: "rechnung"},
+			Inputs: map[string]Value{"felder": {Type: TFelder, Data: json.RawMessage(raw)}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return readFields(out.Outputs["felder"])
+	}
+	contains := func(list []string, want string) bool {
+		for _, s := range list {
+			if s == want {
+				return true
+			}
+		}
+		return false
+	}
+	got := run(`{"docType":"rechnung","fields":{"lieferant":{"value":"ACME","confidence":1},"brutto":{"value":"0.00","confidence":0.95},"anzahl":{"value":"0","confidence":0.9},"trinkgeld":{"value":"0,00","confidence":0.8}},"notPresent":{"brutto":true,"trinkgeld":true,"anzahl":true}}`)
+	if contains(got.Missing, "brutto") || got.Fields["brutto"].Value != "0.00" || got.Fields["anzahl"].Value != "0" || got.Fields["trinkgeld"].Value != "0.00" {
+		t.Fatalf("Null als Wert: fehlt %v felder %+v", got.Missing, got.Fields)
+	}
+	if got.NotPresent["brutto"] || got.NotPresent["trinkgeld"] || got.NotPresent["anzahl"] {
+		t.Fatalf("Null darf nicht als nicht vorhanden gelten: %v", got.NotPresent)
+	}
+	got = run(`{"docType":"rechnung","fields":{"lieferant":{"value":"ACME","confidence":1},"brutto":{"value":0,"confidence":1}}}`)
+	if contains(got.Missing, "brutto") || got.Fields["brutto"].Value != "0.00" {
+		t.Fatalf("JSON-Zahl 0: fehlt %v wert %q", got.Missing, got.Fields["brutto"].Value)
+	}
+	for _, raw := range []string{
+		`{"docType":"rechnung","fields":{"lieferant":{"value":"ACME","confidence":1},"brutto":{"value":"","confidence":1}}}`,
+		`{"docType":"rechnung","fields":{"lieferant":{"value":"ACME","confidence":1},"brutto":{"value":null,"confidence":1}}}`,
+		`{"docType":"rechnung","fields":{"lieferant":{"value":"ACME","confidence":1}}}`,
+	} {
+		got = run(raw)
+		if !contains(got.Missing, "brutto") {
+			t.Fatalf("echtes Fehlen von brutto nicht gemeldet: %s → %v", raw, got.Missing)
+		}
+	}
+}
+
+type fakeOrient struct {
+	typ  string
+	conf float64
+	err  error
+	got  map[string]string
+}
+
+func (f *fakeOrient) Classify(_ context.Context, _ string, jpg []byte, types map[string]string) (string, float64, map[string]float64, error) {
+	f.got = types
+	if len(jpg) == 0 {
+		return "", 0, nil, errors.New("kein Bild")
+	}
+	if f.err != nil {
+		return "", 0, nil, f.err
+	}
+	return f.typ, f.conf, map[string]float64{f.typ: f.conf}, nil
+}
+
+func TestAutoDrehen(t *testing.T) {
+	spec := Specs["auto_drehen"]
+	if spec.Category != "bild" || spec.Label != "Auto-Drehen" || spec.Inputs[0].Name != "bild" || spec.Outputs[0].Name != "bild" {
+		t.Fatalf("Spec: %+v", spec)
+	}
+	if spec.Param("min_sicherheit").Default != 0.70 {
+		t.Fatalf("min_sicherheit: %v", spec.Param("min_sicherheit").Default)
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 60, 30))
+	for y := 0; y < 30; y++ {
+		for x := 0; x < 60; x++ {
+			if x < 30 {
+				img.SetRGBA(x, y, color.RGBA{220, 20, 20, 255})
+			} else {
+				img.SetRGBA(x, y, color.RGBA{20, 20, 220, 255})
+			}
+		}
+	}
+	raw, err := imaging.EncodeJPEG(img, 95)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blobs := &memBlobs{}
+	ref, _ := blobs.Put(context.Background(), raw, "image/jpeg")
+	src := Value{Type: TBild, Ref: ref, Data: JSON(map[string]any{"width": 60, "height": 30})}
+	readMeta := func(v Value) (grad int, ausrichtung, model string, sicherheit float64, w, h int) {
+		t.Helper()
+		var meta struct {
+			Grad        int     `json:"gedreht_grad"`
+			Ausrichtung string  `json:"ausrichtung"`
+			Sicherheit  float64 `json:"sicherheit"`
+			Model       string  `json:"model"`
+			Width       int     `json:"width"`
+			Height      int     `json:"height"`
+		}
+		if err := json.Unmarshal(v.Data, &meta); err != nil {
+			t.Fatal(err)
+		}
+		return meta.Grad, meta.Ausrichtung, meta.Model, meta.Sicherheit, meta.Width, meta.Height
+	}
+	run := func(env *Env, params map[string]any) RunOutput {
+		t.Helper()
+		out, err := runAutoDrehen(context.Background(), env, RunInput{
+			Inputs: map[string]Value{"bild": src},
+			Params: params,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+
+	plain := run(&Env{Deps: core.Deps{Blobs: blobs}}, nil)
+	v := plain.Outputs["bild"]
+	if v.Ref != ref {
+		t.Fatal("ohne Vision muss dasselbe Bild weitergehen")
+	}
+	grad, aus, model, conf, w, h := readMeta(v)
+	if grad != 0 || aus != "aufrecht" || model != "klassisch" || conf != 0 || w != 60 || h != 30 {
+		t.Fatalf("ohne Vision: %d %s %s %.2f %dx%d", grad, aus, model, conf, w, h)
+	}
+
+	vis := &fakeOrient{typ: "gedreht_90_links", conf: 0.91}
+	turned := run(&Env{Deps: core.Deps{Blobs: blobs}, Vision: vis}, nil)
+	v = turned.Outputs["bild"]
+	if v.Ref == ref {
+		t.Fatal("Drehung muss ein neues Bild schreiben")
+	}
+	grad, aus, model, conf, w, h = readMeta(v)
+	if grad != 90 || aus != "gedreht_90_links" || model != "d1.3-ultra" || conf != 0.91 || w != 30 || h != 60 {
+		t.Fatalf("90°: %d %s %s %.2f %dx%d", grad, aus, model, conf, w, h)
+	}
+	if !strings.Contains(vis.got["aufrecht"], "aufrecht") || !strings.Contains(vis.got["gedreht_90_links"], "gegen den Uhrzeigersinn") || !strings.Contains(vis.got["gedreht_180"], "unten") || !strings.Contains(vis.got["gedreht_90_rechts"], "rechten") {
+		t.Fatalf("Beschreibungen: %#v", vis.got)
+	}
+	jpg, _, err := blobs.Get(context.Background(), v.Ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := imaging.Decode(jpg, "image/jpeg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, _, _, _ := got.At(4, 4).RGBA()
+	_, _, b, _ := got.At(4, 50).RGBA()
+	if r>>8 < 150 || b>>8 < 150 {
+		t.Fatalf("Pixel nach 90°: oben links R=%d, unten B=%d", r>>8, b>>8)
+	}
+
+	low := run(&Env{Deps: core.Deps{Blobs: blobs}, Vision: &fakeOrient{typ: "gedreht_180", conf: 0.4}}, nil)
+	v = low.Outputs["bild"]
+	grad, aus, model, conf, _, _ = readMeta(v)
+	if v.Ref != ref || grad != 0 || aus != "gedreht_180" || model != "d1.3-ultra" || conf != 0.4 {
+		t.Fatalf("geringe Sicherheit: ref %s %d %s %s %.2f", v.Ref, grad, aus, model, conf)
+	}
+	up := run(&Env{Deps: core.Deps{Blobs: blobs}, Vision: &fakeOrient{typ: "aufrecht", conf: 0.99}}, nil)
+	grad, aus, _, _, _, _ = readMeta(up.Outputs["bild"])
+	if up.Outputs["bild"].Ref != ref || grad != 0 || aus != "aufrecht" {
+		t.Fatalf("aufrecht: %+v", up.Outputs["bild"])
+	}
+	bad := run(&Env{Deps: core.Deps{Blobs: blobs}, Vision: &fakeOrient{err: errors.New("nicht erreichbar")}}, nil)
+	grad, aus, model, conf, _, _ = readMeta(bad.Outputs["bild"])
+	if bad.Outputs["bild"].Ref != ref || grad != 0 || aus != "" || model != "d1.3-ultra" || conf != 0 {
+		t.Fatalf("Fehler: %d %q %s %.2f", grad, aus, model, conf)
 	}
 }

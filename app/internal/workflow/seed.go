@@ -76,6 +76,7 @@ func standardWorkflow() Workflow {
 		{ID: "eingang", Type: "eingang", Params: map[string]any{}},
 		{ID: "eingang_kamera", Type: "eingang_kamera", Params: map[string]any{"aktiv": false}},
 		{ID: "eingang_ordner", Type: "eingang_ordner", Params: map[string]any{"aktiv": false}},
+		{ID: "auto_drehen", Type: "auto_drehen", Params: map[string]any{"min_sicherheit": 0.70}},
 		{ID: "segmentieren", Type: "segmentieren", Params: map[string]any{"modell": "auto"}},
 		{ID: "entzerren", Type: "entzerren", Group: "nachbearbeitung", Params: map[string]any{}},
 		{ID: "kontrast", Type: "kontrast", Group: "nachbearbeitung", Params: map[string]any{"kontrast": 1.3, "graustufen": true, "schwarzweiss": false}},
@@ -96,12 +97,13 @@ func standardWorkflow() Workflow {
 		{ID: "ablegen", Type: "ablegen", Params: map[string]any{}},
 	}
 	e := func(from, to string) { w.Edges = append(w.Edges, Edge{From: from, To: to}) }
-	e("eingang.bild", "segmentieren.bild")
-	e("eingang_kamera.bild", "segmentieren.bild")
-	e("eingang_ordner.bild", "segmentieren.bild")
-	e("eingang.bild", "entzerren.bild")
+	e("eingang.bild", "auto_drehen.bild")
+	e("eingang_kamera.bild", "auto_drehen.bild")
+	e("eingang_ordner.bild", "auto_drehen.bild")
+	e("auto_drehen.bild", "segmentieren.bild")
+	e("auto_drehen.bild", "entzerren.bild")
 	e("segmentieren.umriss", "entzerren.umriss")
-	e("eingang.bild", "umrandung.bild")
+	e("auto_drehen.bild", "umrandung.bild")
 	e("segmentieren.umriss", "umrandung.umriss")
 	e("entzerren.bild", "kontrast.bild")
 	e("kontrast.bild", "schaerfen.bild")

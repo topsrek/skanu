@@ -19,7 +19,7 @@ func TestStandardWorkflow(t *testing.T) {
 	if g.ID != "standard" || g.DocType != "*" || g.Name != "Dokumenten-Pipeline" {
 		t.Fatalf("kopf: %+v", g)
 	}
-	for _, id := range []string{"typ_weiche", "felder_rechnung", "felder_kassenbon", "felder_brief", "felder_sonstiges", "duplikat", "betrag", "seiten", "aenderung", "ablegen"} {
+	for _, id := range []string{"auto_drehen", "typ_weiche", "felder_rechnung", "felder_kassenbon", "felder_brief", "felder_sonstiges", "duplikat", "betrag", "seiten", "aenderung", "ablegen"} {
 		if g.node(id) == nil {
 			t.Fatalf("Knoten %s fehlt", id)
 		}
@@ -36,6 +36,20 @@ func TestStandardWorkflow(t *testing.T) {
 	}
 	if vs := Validate(startGraph("rechnung", "Rechnung", 1.3, 0.8, false, "Bitte prüfen."), reg, nil); len(vs) != 0 {
 		t.Fatalf("Altgraph ungültig: %+v", vs)
+	}
+	has := func(from, to string) bool {
+		for _, ed := range g.Edges {
+			if ed.From == from && ed.To == to {
+				return true
+			}
+		}
+		return false
+	}
+	if !has("eingang.bild", "auto_drehen.bild") || !has("auto_drehen.bild", "segmentieren.bild") || !has("auto_drehen.bild", "entzerren.bild") {
+		t.Fatal("Pipeline eingang → auto_drehen → segmentieren fehlt")
+	}
+	if has("eingang.bild", "segmentieren.bild") {
+		t.Fatal("eingang hängt noch direkt an segmentieren")
 	}
 }
 

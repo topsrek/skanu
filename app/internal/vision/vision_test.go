@@ -231,6 +231,9 @@ func TestExtract(t *testing.T) {
 	if qs["betrag"].(map[string]any)["type"] != "number" || qs["absender"].(map[string]any)["type"] != "text" {
 		t.Errorf("Fragen: %v", qs)
 	}
+	if instr, _ := qs["betrag"].(map[string]any)["instructions"].(string); !strings.Contains(instr, "0.00") || !strings.Contains(instr, "null") {
+		t.Errorf("Betragsanweisung muss 0.00 und null nennen: %q", instr)
+	}
 	if _, err := f.client(t).Extract(context.Background(), "x", nil, []FieldSpec{{Key: "a"}, {Key: "a"}}); err == nil {
 		t.Error("doppeltes Feld ohne Fehler")
 	}
@@ -240,6 +243,50 @@ func TestExtract(t *testing.T) {
 	}
 	if fEmpty.calls.Load() != 0 {
 		t.Errorf("Extract ohne Text und Bild darf Liquid nicht aufrufen (Aufrufe: %d)", fEmpty.calls.Load())
+	}
+}
+
+func TestExtractZero(t *testing.T) {
+	f := &fake{answers: map[string]string{
+		"brutto": `{"type":"number","number":0,"text":"0,00","found":0.93}`,
+		"netto":  `{"type":"number","number":0,"text":"0,00","found":0.1}`,
+		"ust":    `{"type":"number","number":null,"text":"0.00 EUR","found":0.2}`,
+		"anzahl": `{"type":"number","number":"0","text":"0","found":0.8}`,
+		"leer":   `{"type":"number","number":null,"text":null,"found":0.9}`,
+		"nichts": `{"type":"number","number":null,"text":"","found":0.4}`,
+		"fremd":  `{"type":"number","number":12.5,"text":"12,50","found":0.2}`,
+	}}
+	fields := []FieldSpec{
+		{Key: "brutto", Label: "Brutto", Datatype: "betrag"},
+		{Key: "netto", Label: "Netto", Datatype: "betrag"},
+		{Key: "ust", Label: "Umsatzsteuer", Datatype: "betrag"},
+		{Key: "anzahl", Label: "Anzahl", Datatype: "zahl"},
+		{Key: "leer", Label: "Leer", Datatype: "betrag"},
+		{Key: "nichts", Label: "Nichts", Datatype: "zahl"},
+		{Key: "fremd", Label: "Fremd", Datatype: "betrag"},
+	}
+	got, err := f.client(t).Extract(context.Background(), "Brutto 0,00", nil, fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"brutto": "0.00", "netto": "0.00", "ust": "0.00", "anzahl": "0",
+		"leer": "", "nichts": "", "fremd": "",
+	}
+	for k, v := range want {
+		if got[k].Value != v {
+			t.Errorf("%s: %q statt %q (Sicherheit %.2f)", k, got[k].Value, v, got[k].Confidence)
+		}
+	}
+	if got["brutto"].SureAbsent() || got["netto"].SureAbsent() || (FieldAnswer{Value: "0.00", Confidence: 0.93}).SureAbsent() {
+		t.Fatal("0.00 darf nicht als nicht vorhanden gelten")
+	}
+	if !got["leer"].SureAbsent() {
+		t.Fatalf("null bei hoher Sicherheit muss fehlen: %+v", got["leer"])
+	}
+	instr, _ := f.lastReq["questions"].(map[string]any)["brutto"].(map[string]any)["instructions"].(string)
+	if !strings.Contains(instr, "0.00") || !strings.Contains(instr, "null") {
+		t.Fatalf("Anweisung: %q", instr)
 	}
 }
 

@@ -141,6 +141,47 @@ func EncodePNG(img image.Image) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// Rotate90 dreht img um genau 90, 180 oder 270 Grad im Uhrzeigersinn.
+// Die Pixel werden versetzt, nicht interpoliert, damit keine Unschärfe entsteht.
+// 0 und jeder andere Winkel liefern dasselbe Bild zurück.
+func Rotate90(img image.Image, degrees int) image.Image {
+	switch degrees {
+	case 90, 180, 270:
+	default:
+		return img
+	}
+	if img == nil {
+		return nil
+	}
+	src := toRGBA(img)
+	w, h := src.Bounds().Dx(), src.Bounds().Dy()
+	var dst *image.RGBA
+	switch degrees {
+	case 90:
+		dst = image.NewRGBA(image.Rect(0, 0, h, w))
+		for y := 0; y < h; y++ {
+			for x := 0; x < w; x++ {
+				dst.SetRGBA(h-1-y, x, src.RGBAAt(x, y))
+			}
+		}
+	case 180:
+		dst = image.NewRGBA(image.Rect(0, 0, w, h))
+		for y := 0; y < h; y++ {
+			for x := 0; x < w; x++ {
+				dst.SetRGBA(w-1-x, h-1-y, src.RGBAAt(x, y))
+			}
+		}
+	default: // 270
+		dst = image.NewRGBA(image.Rect(0, 0, h, w))
+		for y := 0; y < h; y++ {
+			for x := 0; x < w; x++ {
+				dst.SetRGBA(y, w-1-x, src.RGBAAt(x, y))
+			}
+		}
+	}
+	return dst
+}
+
 // Resize verkleinert auf höchstens maxSide an der längsten Seite; vergrößert nie.
 func Resize(img image.Image, maxSide int) image.Image {
 	b := img.Bounds()

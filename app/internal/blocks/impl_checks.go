@@ -728,6 +728,7 @@ func amountWarning(f Fields, params map[string]any) (Warning, bool) {
 	diff := math.Abs(brutto - soll)
 	pct := 0.0
 	if brutto == 0 {
+		// 0,00 ist ein echter Betrag. Die Abweichung in Prozent braucht keinen Divisor.
 		if diff > 0 {
 			pct = 100
 		}
@@ -754,6 +755,8 @@ func taxWarning(f Fields, region string) (Warning, bool) {
 	}
 	netto, okN := parseMoney(nettoS)
 	ust, okU := parseMoney(ustS)
+	// 0,00 und 0 % sind gültige Beträge. Eine leere Zeichenkette ist „nicht gefunden“.
+	// netto == 0 darf nicht geteilt werden.
 	if !okN || !okU || netto <= 0 || ust <= 0 {
 		return Warning{}, false
 	}

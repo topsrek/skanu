@@ -2,7 +2,7 @@ package blocks
 
 // Order is the display order of the blocks.
 var Order = []string{
-	"eingang", "eingang_kamera", "eingang_ordner",
+	"eingang", "eingang_kamera", "eingang_ordner", "auto_drehen",
 	"segmentieren", "entzerren", "bereinigen", "kontrast", "schaerfen", "umrandung_einzeichnen",
 	"text_erkennen", "typ_bestimmen", "typ_weiche", "felder_auslesen", "rueckfrage",
 	"schema_pruefen",
@@ -44,6 +44,15 @@ var Specs = map[string]BlockSpec{
 			{Name: "trigger", Label: "Auslöser", Kind: "enum", Default: "neue_datei", Enum: []string{"neue_datei", "webhook"}},
 			{Name: "pfad", Label: "Pfad", Kind: "string", Default: "/inbox"},
 			{Name: "aktiv", Label: "Aktiv", Kind: "bool", Default: false},
+		},
+	},
+	"auto_drehen": {
+		Type: "auto_drehen", Label: "Auto-Drehen", Category: "bild",
+		Description: "Erkennt um 90°, 180° oder 270° gedrehte Dokumente und richtet sie aufrecht aus.",
+		Inputs:      []Port{{Name: "bild", Type: TBild, Required: true}},
+		Outputs:     []Port{{Name: "bild", Type: TBild, Label: "Aufrecht"}},
+		Params: []ParamSpec{
+			{Name: "min_sicherheit", Label: "Mindestsicherheit für die Drehung", Kind: "number", Default: 0.70, Min: f(0), Max: f(1)},
 		},
 	},
 	"segmentieren": {

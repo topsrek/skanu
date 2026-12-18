@@ -76,7 +76,7 @@ type d1A struct {
 	Answer        *bool              `json:"answer"`
 	Box           *d1Box             `json:"box"`
 	Text          *string            `json:"text"`
-	Number        *float64           `json:"number"`
+	Number        d1Number           `json:"number"`
 	Date          *string            `json:"date"`
 	Unit          *string            `json:"unit"`
 	Span          []int              `json:"span"`
@@ -84,6 +84,87 @@ type d1A struct {
 
 type d1Resp struct {
 	Answers map[string]d1A `json:"answers"`
+}
+
+// d1Number unterscheidet eine gelieferte Zahl, auch 0, von null und einem fehlenden Feld.
+type d1Number struct {
+	set bool
+	v   float64
+}
+
+func (n *d1Number) UnmarshalJSON(b []byte) error {
+	n.set, n.v = false, 0
+	b = bytes.TrimSpace(b)
+	if len(b) == 0 || string(b) == "null" {
+		return nil
+	}
+	if b[0] == '"' {
+		var s string
+		if err := json.Unmarshal(b, &s); err != nil {
+			return nil
+		}
+		if f, ok := parseLooseNumber(s); ok {
+			n.set, n.v = true, f
+		}
+		return nil
+	}
+	var f float64
+	if err := json.Unmarshal(b, &f); err != nil {
+		return nil
+	}
+	n.set, n.v = true, f
+	return nil
+}
+
+func (n d1Number) MarshalJSON() ([]byte, error) {
+	if !n.set {
+		return []byte("null"), nil
+	}
+	return json.Marshal(n.v)
+}
+
+// parseLooseNumber liest "0", "0.00", "0,00" und "0,00 EUR".
+// Leerer Text und null sind kein Wert. Ein Wort ohne Ziffern auch nicht.
+func parseLooseNumber(s string) (float64, bool) {
+	s = strings.TrimSpace(s)
+	s = strings.Trim(s, "€$£ \t\u00a0")
+	s = strings.TrimSpace(strings.NewReplacer("EUR", "", "USD", "", "CHF", "", "GBP", "").Replace(s))
+	s = strings.ReplaceAll(strings.ReplaceAll(s, " ", ""), "\u00a0", "")
+	if s == "" || strings.ContainsAny(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZäöüÄÖÜß") {
+		return 0, false
+	}
+	if strings.Count(s, ",") > 1 || strings.Count(s, ".") > 1 {
+		return 0, false
+	}
+	if strings.Contains(s, ",") && strings.Contains(s, ".") {
+		return 0, false
+	}
+	s = strings.ReplaceAll(s, ",", ".")
+	if !rePlainNumber.MatchString(s) {
+		return 0, false
+	}
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return 0, false
+	}
+	return f, true
+}
+
+var rePlainNumber = regexp.MustCompile(`^-?\d+(\.\d+)?$`)
+
+func formatExtractedNumber(datatype string, n float64) string {
+	if strings.EqualFold(datatype, "betrag") {
+		return strconv.FormatFloat(n, 'f', 2, 64)
+	}
+	if n == 0 {
+		return "0"
+	}
+	return strconv.FormatFloat(n, 'f', -1, 64)
+}
+
+func zeroNumber(s string) bool {
+	f, err := strconv.ParseFloat(s, 64)
+	return err == nil && f == 0
 }
 
 func val(p *float64, def float64) float64 {
@@ -493,7 +574,9 @@ func (c *Client) Classify(ctx context.Context, text string, jpg []byte, types ma
 // FieldSpec beschreibt ein gesuchtes Feld. Datatype: "text", "zahl", "datum" oder "betrag".
 type FieldSpec struct{ Key, Label, Datatype, Hint string }
 
-// FieldAnswer: Value maschinenlesbar ("2026-12-11", "148.80"), leer wenn found < 0,5.
+// FieldAnswer: Value maschinenlesbar ("2026-12-11", "148.80", "0.00").
+// Leer nur bei null, fehlendem Feld oder found < 0,5 ohne gelieferte Zahl.
+// Eine gelieferte 0 bleibt ein Wert, auch wenn found niedrig ist.
 // Confidence ist das found des Modells. Raw ist die Fundstelle im Wortlaut, Span ihre Lage im Text
 // (Code-Punkte, Ende ausgeschlossen), beides soweit geliefert.
 type FieldAnswer struct {
@@ -530,6 +613,10 @@ func (f FieldSpec) instructions() string {
 	}
 	if h := strings.TrimSpace(f.Hint); h != "" {
 		s += " (" + h + ")"
+	}
+	switch strings.ToLower(strings.TrimSpace(f.Datatype)) {
+	case "zahl", "betrag", "number":
+		s += ". 0 und 0.00 sind echte Werte und müssen als Zahl 0.00 zurückgegeben werden. Nur ein wirklich fehlendes Feld darf null sein."
 	}
 	return s
 }
@@ -586,10 +673,22 @@ func (c *Client) Extract(ctx context.Context, text string, jpg []byte, fields []
 			fa.HasAnswerConfidence = true
 			fa.AnswerConfidence = *a.Confidence
 		}
-		if a.Found == nil && a.Confidence == nil && (a.Text != nil || a.Number != nil || a.Date != nil) {
+		if a.Found == nil && a.Confidence == nil && (a.Text != nil || a.Number.set || a.Date != nil) {
 			fa.Confidence = 1 // Wert ohne Wahrscheinlichkeit: als gefunden werten
 		}
-		if fa.Confidence >= 0.5 {
+		numText, hasNum := "", false
+		if qs[f.Key].Type == "number" {
+			if a.Number.set {
+				numText, hasNum = formatExtractedNumber(f.Datatype, a.Number.v), true
+			} else if a.Text != nil {
+				if n, ok := parseLooseNumber(*a.Text); ok {
+					numText, hasNum = formatExtractedNumber(f.Datatype, n), true
+				}
+			}
+		}
+		// Eine echte 0 ist gefunden, auch wenn das Modell found unter 0,5 setzt.
+		keep := fa.Confidence >= 0.5 || (hasNum && zeroNumber(numText))
+		if keep {
 			if a.Text != nil {
 				fa.Raw = *a.Text
 			}
@@ -598,12 +697,8 @@ func (c *Client) Extract(ctx context.Context, text string, jpg []byte, fields []
 			}
 			switch qs[f.Key].Type {
 			case "number":
-				if a.Number != nil {
-					if strings.EqualFold(f.Datatype, "betrag") {
-						fa.Value = strconv.FormatFloat(*a.Number, 'f', 2, 64)
-					} else {
-						fa.Value = strconv.FormatFloat(*a.Number, 'f', -1, 64)
-					}
+				if hasNum {
+					fa.Value = numText
 				}
 			case "date":
 				if a.Date != nil && strings.TrimSpace(*a.Date) != "" {

@@ -100,6 +100,16 @@ func TestBetragPruefen(t *testing.T) {
 	if _, ok := out.Outputs["ok"]; !ok || len(out.Warnings) != 0 {
 		t.Fatalf("passende Beträge: %+v", out)
 	}
+	nullBetrag := flds("rechnung", "netto", "0.00", "ust", "0.00", "brutto", "0.00")
+	out = runChk(t, runBetragPruefen, nil, nullBetrag, nil, nil, RunMeta{}, nil)
+	if _, ok := out.Outputs["ok"]; !ok || len(out.Warnings) != 0 || out.Wait != nil {
+		t.Fatalf("0,00 + 0,00 = 0,00 darf nicht warnen: %+v", out)
+	}
+	nullSatz := flds("rechnung", "netto", "100.00", "ust", "0,00", "brutto", "100")
+	out = runChk(t, runBetragPruefen, nil, nullSatz, nil, nil, RunMeta{}, nil)
+	if _, ok := out.Outputs["ok"]; !ok || len(out.Warnings) != 0 || out.Wait != nil {
+		t.Fatalf("0 %% Umsatzsteuer darf nicht warnen: %+v", out)
+	}
 
 	out = runChk(t, runBetragPruefen, nil, base("120.01", "", ""), nil, nil, RunMeta{}, nil)
 	if out.Wait != nil || !hasCode(out.Warnings, "rundung_abweichung", sevWarnung) {

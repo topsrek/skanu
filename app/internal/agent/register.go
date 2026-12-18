@@ -151,13 +151,13 @@ func (s *Service) handleAgentRun(w http.ResponseWriter, r *http.Request) {
 		}
 		input = fmt.Sprintf("Analysiere den Workflow für den Dokumententyp „%s“ anhand der letzten Läufe und Rückfragen.", docType)
 	case agentKurator:
-		input = "Prüfe das Schema: Gibt es unbekannte Felder, die aufgenommen oder umbenannt werden sollten?"
-		if docType != "" {
+		input = "Prüfe das Schema: Gibt es unbekannte Felder oder neue Dokumenttypen (z. B. im Sammeltyp „sonstiges“), die aufgenommen oder umbenannt werden sollten?"
+		if docType != "" && docType != "standard" && docType != "*" {
 			input += fmt.Sprintf(" Beschränke dich auf den Dokumententyp „%s“.", docType)
 		}
 	case agentExport:
 		input = "Schlage sinnvolle Exportvorlagen vor."
-		if docType != "" {
+		if docType != "" && docType != "standard" && docType != "*" {
 			input += fmt.Sprintf(" Beschränke dich auf den Dokumententyp „%s“.", docType)
 		}
 	default:

@@ -133,11 +133,11 @@ func PDFPages(data []byte) (int, error) {
 	return n, err
 }
 
-// PDFText liefert die Textebene der ersten bis dritten Seite (Seiten durch Leerzeile getrennt), "" wenn keine.
+// PDFText liefert die Textebene aller Seiten (Seiten durch Leerzeile getrennt), "" wenn keine.
 func PDFText(data []byte) (string, error) {
 	var parts []string
 	err := withPDF(data, func(inst pdfium.Pdfium, p *requests.PageByIndex, pages int) error {
-		for i := 0; i < min(pages, 3); i++ {
+		for i := 0; i < pages; i++ {
 			pg := *p
 			pg.Index = i
 			t, err := inst.GetPageText(&requests.GetPageText{Page: requests.Page{ByIndex: &pg}})

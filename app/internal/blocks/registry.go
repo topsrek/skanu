@@ -24,9 +24,17 @@ func (b *block) Run(ctx context.Context, in RunInput) (RunOutput, error) {
 	return b.run(ctx, b.env, in)
 }
 
+// Classifier klassifiziert Text und Bild. *vision.Client erfüllt das.
+type Classifier interface {
+	Classify(ctx context.Context, text string, jpg []byte, types map[string]string) (typ string, confidence float64, probs map[string]float64, err error)
+}
+
 // Env is what the blocks need from the app.
+// Vision ist gesetzt, wenn ein Test oder die App die Ausrichtung selbst klassifizieren lässt.
+// Sonst nimmt auto_drehen den Liquid-Client aus den Einstellungen.
 type Env struct {
-	Deps core.Deps
+	Deps   core.Deps
+	Vision Classifier
 }
 
 // impls is filled by the implementation files in this package.

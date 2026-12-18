@@ -36,7 +36,7 @@ func TestSeedAndRead(t *testing.T) {
 		t.Fatalf("workflows: %d %v", st, body)
 	}
 	st, body = e.do("GET", "/api/blocks", nil)
-	if st != 200 || len(body["blocks"].([]any)) != 22 {
+	if st != 200 || len(body["blocks"].([]any)) != 23 {
 		t.Fatalf("blocks: %d %v", st, len(body["blocks"].([]any)))
 	}
 	st, body = e.do("GET", "/api/workflows/standard", nil)
