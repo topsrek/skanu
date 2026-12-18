@@ -2,7 +2,7 @@
 // Eingänge stehen in einer Reihe oben. Gruppen mit `collapsed` werden zu einem Supernode.
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Background, BackgroundVariant, Handle, Position, ReactFlow, ReactFlowProvider, useReactFlow,
+  Background, BackgroundVariant, Handle, Position, ReactFlow, ReactFlowProvider, useNodesInitialized, useReactFlow,
   type Edge, type Node, type NodeProps,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
@@ -255,49 +255,52 @@ const KNOTENARTEN = { baustein: Baustein, supernode: Supernode, rahmen: Gruppenr
 
 function Zoomknoepfe({ schluessel, brennpunkt }: { schluessel: string; brennpunkt: string[] }) {
   const rf = useReactFlow();
+  const bereit = useNodesInitialized();
   const ziel = useRef(brennpunkt);
   ziel.current = brennpunkt;
   // In einer verdeckten Registerkarte laufen keine Animationen, dort ohne Übergang einpassen.
   const dauer = () => (document.hidden ? 0 : 320);
 
-  /** Passt den Graphen lesbar ein (mind. ~185 px Knotenbreite) und richtet hohe Graphen oben am Eingang aus. */
-  const obenEinpassen = (minZoom = 0.82) => {
+  /** Zeigt den ganzen Graphen. Passt er auch bei der Untergrenze nicht, bleibt der Eingang oben. */
+  const obenEinpassen = (untergrenze = 0.35) => {
     const knoten = rf.getNodes();
     const flaeche = document.querySelector(".wf-leinwand .react-flow");
     if (!knoten.length || !flaeche) {
-      void rf.fitView({ padding: 0.08, duration: dauer(), minZoom, maxZoom: 1.05 });
+      void rf.fitView({ padding: 28, duration: dauer(), minZoom: untergrenze, maxZoom: 1.05 });
       return;
     }
     const { width: vw, height: vh } = flaeche.getBoundingClientRect();
     const bounds = rf.getNodesBounds(knoten);
     if (!vw || !vh || !bounds.width || !bounds.height) {
-      void rf.fitView({ padding: 0.08, duration: dauer(), minZoom, maxZoom: 1.05 });
+      void rf.fitView({ padding: 28, duration: dauer(), minZoom: untergrenze, maxZoom: 1.05 });
       return;
     }
     const fitW = (vw - 48) / bounds.width;
     const fitH = (vh - 48) / bounds.height;
-    let zoom = Math.min(1.0, Math.max(minZoom, Math.min(fitW, fitH)));
-    if (bounds.width * zoom > vw - 24) zoom = Math.max(0.6, (vw - 24) / bounds.width);
+    let zoom = Math.min(1.05, fitW, fitH);
+    if (!Number.isFinite(zoom) || zoom <= 0) zoom = untergrenze;
+    const beschnitten = zoom < untergrenze;
+    if (beschnitten) zoom = untergrenze;
     const x = Math.round((vw - bounds.width * zoom) / 2 - bounds.x * zoom);
-    const y =
-      bounds.height * zoom > vh - 48
-        ? Math.round(24 - bounds.y * zoom)
-        : Math.round((vh - bounds.height * zoom) / 2 - bounds.y * zoom);
+    const y = beschnitten
+      ? Math.round(24 - bounds.y * zoom)
+      : Math.round((vh - bounds.height * zoom) / 2 - bounds.y * zoom);
     void rf.setViewport({ x, y, zoom }, { duration: dauer() });
   };
 
-  const allesZeigen = () => void rf.fitView({ padding: 0.06, duration: dauer(), minZoom: 0.6, maxZoom: 1.05 });
+  const allesZeigen = () => obenEinpassen(0.28);
 
-  // Neu einpassen, wenn sich die Menge der Knoten ändert. Gibt es einen Unterschied, rückt er in die Mitte.
+  // Neu einpassen, sobald die Knoten gemessen sind. Gibt es einen Unterschied, rückt er in die Mitte.
   useEffect(() => {
+    if (!bereit) return;
     const uhr = setTimeout(() => {
       const b = ziel.current;
-      if (b.length) void rf.fitView({ nodes: b.map((id) => ({ id })), padding: 0.25, duration: dauer(), maxZoom: 1.0, minZoom: 0.8 });
-      else obenEinpassen(0.82);
-    }, 80);
+      if (b.length) void rf.fitView({ nodes: b.map((id) => ({ id })), padding: 0.25, duration: dauer(), maxZoom: 1.0, minZoom: 0.45 });
+      else obenEinpassen(0.35);
+    }, 40);
     return () => clearTimeout(uhr);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [schluessel, rf]);
+  }, [schluessel, rf, bereit]);
   return (
     <div className="wf-zoom" role="group" aria-label="Ansicht">
       <button type="button" onClick={() => void rf.zoomIn({ duration: dauer() / 2 })} title="Größer" aria-label="Größer">
@@ -541,10 +544,10 @@ function Leinwand(p: GraphProps) {
       edgesFocusable={false}
       zoomOnDoubleClick={false}
       panOnScroll
-      minZoom={0.4}
+      minZoom={0.28}
       maxZoom={1.75}
       fitView
-      fitViewOptions={{ padding: 0.08, minZoom: 0.82, maxZoom: 1.05 }}
+      fitViewOptions={{ padding: 28, minZoom: 0.35, maxZoom: 1.05 }}
       proOptions={{ hideAttribution: true }}
       onNodeClick={(e, n) => {
         if ((e.target as HTMLElement | null)?.closest("button")) return;

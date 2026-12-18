@@ -150,6 +150,13 @@ export function useLaeufe(anzahl = 12) {
     api
       .runs({ limit: anzahl })
       .then(async (liste) => {
+        const offen = await api.fragen({ status: "offen" }).catch(() => []);
+        const bekannt = new Set(liste.map((k) => k.id));
+        for (const f of offen) {
+          if (!f.runId || bekannt.has(f.runId)) continue;
+          bekannt.add(f.runId);
+          liste.push({ id: f.runId, fileName: f.fileName, docType: f.docType, status: "wartet_auf_antwort" });
+        }
         const voll = await Promise.all(
           liste.map((k) => api.run(k.id).then((l) => ({ ...k, ...l, nodes: l.nodes ?? {} }) as Run, () => ({ ...k, nodes: {} }) as Run)),
         );
