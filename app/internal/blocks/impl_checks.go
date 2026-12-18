@@ -108,6 +108,9 @@ func mergeUserFields(f Fields, a Answer) Fields {
 			f.Corrected = append(f.Corrected, k)
 		}
 		f.Fields[k] = Field{Value: v, Confidence: 1, Source: "user", Box: old.Box}
+		if v != "" && f.NotPresent != nil {
+			delete(f.NotPresent, k)
+		}
 	}
 	sort.Strings(f.Corrected)
 	return f
@@ -541,6 +544,9 @@ func betragWarnings(f Fields, params map[string]any, region, docType string) []W
 			warns = append(warns, w)
 		}
 	}
+	if w, ok := changeWarning(f); ok {
+		warns = append(warns, w)
+	}
 	if w, ok := positionWarning(f, params); ok {
 		warns = append(warns, w)
 	}
@@ -752,12 +758,66 @@ func taxWarning(f Fields, region string) (Warning, bool) {
 		return Warning{}, false
 	}
 	rate := ust / netto * 100
-	if taxPlausible(rate, region) {
+	if taxPlausible(rate, region) || mixedRateOK(rate, region, f) {
 		return Warning{}, false
 	}
 	return Warning{
 		Severity: sevWarnung, Code: "ust_unplausibel", Title: "Umsatzsteuer unplausibel",
 		Detail: fmt.Sprintf("Der Satz aus Umsatzsteuer und Netto liegt bei %s und passt zu keinem üblichen Satz der Region %s.", signedPct(rate), region),
+	}, true
+}
+
+// mixedRateOK accepts a blended rate between the lowest and highest positive
+// rate of the region when net + tax still matches the gross amount
+// (AT 10..20, DE 7..19, CH 2.6..8.1).
+func mixedRateOK(rate float64, region string, f Fields) bool {
+	if region == "US" || region == "EU" {
+		return false
+	}
+	var pos []float64
+	for _, r := range ratesFor(region) {
+		if r > 0 {
+			pos = append(pos, r)
+		}
+	}
+	if len(pos) < 2 {
+		return false
+	}
+	min, max := pos[0], pos[len(pos)-1]
+	if rate < min-1e-9 || rate > max+1e-9 {
+		return false
+	}
+	return amountsClose(f)
+}
+
+func amountsClose(f Fields) bool {
+	netto, okN := parseMoney(fieldValue(f, "netto"))
+	ust, okU := parseMoney(fieldValue(f, "ust"))
+	brutto, okB := parseMoney(fieldValue(f, "brutto"))
+	if !okN || !okU || !okB {
+		return false
+	}
+	return math.Abs(roundCommercial(netto+ust)-roundCommercial(brutto)) <= 0.05+1e-9
+}
+
+func changeWarning(f Fields) (Warning, bool) {
+	gS, rS, bS := fieldValue(f, "gegeben"), fieldValue(f, "rueckgeld"), fieldValue(f, "brutto")
+	if gS == "" || rS == "" || bS == "" {
+		return Warning{}, false
+	}
+	gegeben, okG := parseMoney(gS)
+	rueck, okR := parseMoney(rS)
+	brutto, okB := parseMoney(bS)
+	if !okG || !okR || !okB {
+		return Warning{}, false
+	}
+	soll := roundCommercial(gegeben - brutto)
+	if math.Abs(soll-roundCommercial(rueck)) <= 0.05+1e-9 {
+		return Warning{}, false
+	}
+	return Warning{
+		Severity: sevWarnung, Code: "wechselgeld_abweichung", Title: "Wechselgeld abweichend",
+		Detail: fmt.Sprintf("Gegeben minus Brutto ergibt %s, auf dem Beleg steht %s.", formatEuro(soll), formatEuro(rueck)),
 	}, true
 }
 

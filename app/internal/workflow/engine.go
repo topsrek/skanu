@@ -11,6 +11,7 @@ import (
 	"image"
 	"net/http"
 	"runtime/debug"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -67,31 +68,36 @@ type NodeState struct {
 // Run is the stored state of one document going through one pinned workflow
 // version. Nothing waits in memory: a paused run is just this record.
 type Run struct {
-	ID          string                `json:"id"`
-	WorkflowID  string                `json:"workflowId"`
-	Version     int                   `json:"version"`
-	Status      string                `json:"status"`
-	Nodes       map[string]*NodeState `json:"nodes"`
-	DocType     string                `json:"docType"`
-	FileName    string                `json:"fileName"`
-	FileRef     string                `json:"fileRef"`
-	FileMime    string                `json:"fileMime,omitempty"`
-	PreviewRef  string                `json:"previewRef,omitempty"`
-	DocID       string                `json:"docId"`
-	Confidence  *float64              `json:"confidence"`
-	StartedAt   time.Time             `json:"startedAt"`
-	EndedAt     *time.Time            `json:"endedAt"`
-	Error       string                `json:"error,omitempty"`
-	TypeGiven   bool                  `json:"typeGiven"` // the uploader named the type
-	Warnings    []blocks.Warning      `json:"warnings,omitempty"`
-	Abteilung   string                `json:"abteilung,omitempty"`
-	Mitarbeiter string                `json:"mitarbeiter,omitempty"`
+	ID             string                `json:"id"`
+	WorkflowID     string                `json:"workflowId"`
+	Version        int                   `json:"version"`
+	Status         string                `json:"status"`
+	Nodes          map[string]*NodeState `json:"nodes"`
+	DocType        string                `json:"docType"`
+	FileName       string                `json:"fileName"`
+	FileRef        string                `json:"fileRef"`
+	FileMime       string                `json:"fileMime,omitempty"`
+	PreviewRef     string                `json:"previewRef,omitempty"`
+	DocID          string                `json:"docId"`
+	Confidence     *float64              `json:"confidence"`
+	StartedAt      time.Time             `json:"startedAt"`
+	EndedAt        *time.Time            `json:"endedAt"`
+	Error          string                `json:"error,omitempty"`
+	TypeGiven      bool                  `json:"typeGiven"` // the uploader named the type
+	Warnings       []blocks.Warning      `json:"warnings,omitempty"`
+	Abteilung      string                `json:"abteilung,omitempty"`
+	Mitarbeiter    string                `json:"mitarbeiter,omitempty"`
+	Quelle         string                `json:"quelle,omitempty"`
+	OriginalPfad   string                `json:"originalPfad,omitempty"`
+	GeraetOS       string                `json:"geraetOs,omitempty"`
+	DateiGeaendert string                `json:"dateiGeaendert,omitempty"`
 }
 
 func (r *Run) meta() blocks.RunMeta {
 	return blocks.RunMeta{RunID: r.ID, WorkflowID: r.WorkflowID, Version: r.Version, DocType: r.DocType,
 		FileName: r.FileName, FileRef: r.FileRef, FileMime: r.FileMime, DocID: r.DocID, Warnings: r.Warnings,
-		Abteilung: r.Abteilung, Mitarbeiter: r.Mitarbeiter}
+		Abteilung: r.Abteilung, Mitarbeiter: r.Mitarbeiter,
+		Quelle: r.Quelle, OriginalPfad: r.OriginalPfad, GeraetOS: r.GeraetOS, DateiGeaendert: r.DateiGeaendert}
 }
 
 func (e *engine) metaFor(r *Run) blocks.RunMeta {
@@ -193,14 +199,21 @@ func (s *Service) StartScan(ctx context.Context, fileRef, mime, fileName, docTyp
 	if s == nil || s.eng == nil {
 		return nil, errors.New("Die Workflow-Engine fehlt.")
 	}
-	return s.eng.start(ctx, fileRef, mime, fileName, docType, abteilung, mitarbeiter)
+	return s.eng.start(ctx, fileRef, mime, fileName, docType, abteilung, mitarbeiter, scanOrigin{})
+}
+
+// scanOrigin carries optional upload metadata from the browser or a folder drop.
+type scanOrigin struct {
+	Quelle, OriginalPfad, GeraetOS, DateiGeaendert string
 }
 
 // start creates the run record and works on it in the background.
-func (e *engine) start(ctx context.Context, fileRef, mime, fileName, docType, abteilung, mitarbeiter string) (*Run, error) {
+func (e *engine) start(ctx context.Context, fileRef, mime, fileName, docType, abteilung, mitarbeiter string, origin scanOrigin) (*Run, error) {
 	r := &Run{ID: newID("run_"), Status: RLaeuft, Nodes: map[string]*NodeState{}, DocType: docType, TypeGiven: docType != "",
 		FileName: fileName, FileRef: fileRef, FileMime: mime, StartedAt: time.Now().UTC(),
-		Abteilung: strings.TrimSpace(abteilung), Mitarbeiter: strings.TrimSpace(mitarbeiter)}
+		Abteilung: strings.TrimSpace(abteilung), Mitarbeiter: strings.TrimSpace(mitarbeiter),
+		Quelle: strings.TrimSpace(origin.Quelle), OriginalPfad: strings.TrimSpace(origin.OriginalPfad),
+		GeraetOS: strings.TrimSpace(origin.GeraetOS), DateiGeaendert: strings.TrimSpace(origin.DateiGeaendert)}
 	if err := e.save(ctx, r); err != nil {
 		return nil, err
 	}
@@ -920,8 +933,91 @@ func (e *engine) finish(ctx context.Context, r *Run, status, errMsg string) {
 	if errMsg != "" {
 		data["error"] = errMsg
 	}
+	if status == RFertig {
+		data["gate"] = e.gatePayload(ctx, r)
+	}
 	e.s.log(ctx, core.LogEntry{Actor: actorOf(r), Action: "run.finish", EntityType: "run", EntityID: r.ID, RunID: r.ID, Data: blocks.JSON(data)})
 	e.s.publish(core.Event{Type: "run.finished", RunID: r.ID, Status: status, Data: data})
+}
+
+// gatePayload is the compact summary the decision gate reads after a finished scan.
+func (e *engine) gatePayload(ctx context.Context, r *Run) map[string]any {
+	f, ocr, hadQuestion := briefFromRun(r)
+	warns := make([]string, 0, len(r.Warnings))
+	seen := map[string]bool{}
+	for _, w := range r.Warnings {
+		if w.Code == "" || seen[w.Code] {
+			continue
+		}
+		seen[w.Code] = true
+		warns = append(warns, w.Code)
+	}
+	sort.Strings(warns)
+	missing := append([]string{}, f.Missing...)
+	sort.Strings(missing)
+	unknown := make([]string, 0, len(f.Unknown))
+	for k := range f.Unknown {
+		if k != "" {
+			unknown = append(unknown, k)
+		}
+	}
+	sort.Strings(unknown)
+	n := 0
+	if r.DocType != "" && e.s != nil && e.s.st != nil && e.s.st.db != nil {
+		_ = e.s.st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM wf_runs WHERE doc_type = ? AND status = ?`, r.DocType, RFertig).Scan(&n)
+	}
+	return map[string]any{
+		"runId": r.ID, "docType": r.DocType, "confidence": r.Confidence,
+		"warnings": warns, "missing": missing, "unknown": unknown,
+		"ocr": clipRunes(ocr, 400), "hadQuestion": hadQuestion, "ordinal": n,
+	}
+}
+
+func briefFromRun(r *Run) (fields blocks.Fields, ocr string, hadQuestion bool) {
+	have := false
+	for _, st := range r.Nodes {
+		if st == nil {
+			continue
+		}
+		if st.Question != nil || len(st.Answer) > 0 {
+			hadQuestion = true
+		}
+		for _, v := range st.Outputs {
+			if v.Type == blocks.TText {
+				var t blocks.TextData
+				if json.Unmarshal(v.Data, &t) == nil && len(t.Text) > len(ocr) {
+					ocr = t.Text
+				}
+			}
+			if v.Type == blocks.TFelder {
+				var f blocks.Fields
+				if json.Unmarshal(v.Data, &f) != nil {
+					continue
+				}
+				if !have || betterFields(fields, f) {
+					fields = f
+					have = true
+				}
+			}
+		}
+	}
+	return fields, ocr, hadQuestion
+}
+
+func betterFields(cur, next blocks.Fields) bool {
+	if next.SchemaVersion != cur.SchemaVersion {
+		return next.SchemaVersion > cur.SchemaVersion
+	}
+	return len(next.Unknown)+len(next.Missing)+len(next.Fields) > len(cur.Unknown)+len(cur.Missing)+len(cur.Fields)
+}
+
+func clipRunes(s string, n int) string {
+	s = strings.TrimSpace(s)
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "…"
 }
 
 // ---------------------------------------------------------------------------

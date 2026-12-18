@@ -51,7 +51,7 @@ type d1Req struct {
 }
 
 type d1Q struct {
-	Type         string            `json:"type"` // noul|choice|box|boxes|text|number|date
+	Type         string            `json:"type"` // binary|noul|choice|box|boxes|text|number|date
 	Instructions string            `json:"instructions"`
 	Criteria     map[string]string `json:"criteria,omitempty"`
 	Max          int               `json:"max,omitempty"`
@@ -71,6 +71,9 @@ type d1A struct {
 	Probabilities map[string]float64 `json:"probabilities"`
 	Confidence    *float64           `json:"confidence"`
 	Found         *float64           `json:"found"`
+	Probability   *float64           `json:"probability"`
+	Binary        *float64           `json:"binary"`
+	Answer        *bool              `json:"answer"`
 	Box           *d1Box             `json:"box"`
 	Text          *string            `json:"text"`
 	Number        *float64           `json:"number"`
@@ -231,6 +234,72 @@ func (c *Client) askD1(ctx context.Context, kind, state string, jpg []byte, qs m
 		return nil, err
 	}
 	return out.Answers, nil
+}
+
+// Decide stellt binäre Fragen an d1 (type "binary") und liefert je Kennung die
+// Wahrscheinlichkeit 0..1. text ist der Zustand (Zusammenfassung), ohne Bild.
+func (c *Client) Decide(ctx context.Context, text string, questions map[string]string) (map[string]float64, error) {
+	if strings.TrimSpace(c.Key) == "" {
+		return nil, ErrNoKey
+	}
+	if len(questions) == 0 {
+		return map[string]float64{}, nil
+	}
+	qs := make(map[string]d1Q, len(questions))
+	for name, instr := range questions {
+		name = strings.TrimSpace(name)
+		instr = strings.TrimSpace(instr)
+		if name == "" || instr == "" {
+			return nil, errors.New("binäre Frage ohne Kennung oder Text")
+		}
+		qs[name] = d1Q{Type: "noul", Instructions: instr}
+	}
+	ans, err := c.askD1(ctx, "decide", text, nil, qs)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]float64, len(qs))
+	for name := range qs {
+		out[name] = binaryScore(ans[name])
+	}
+	return out, nil
+}
+
+func binaryScore(a d1A) float64 {
+	switch {
+	case a.Probability != nil:
+		return clamp01(*a.Probability)
+	case a.Binary != nil:
+		return clamp01(*a.Binary)
+	case a.Noul != nil:
+		return clamp01(*a.Noul)
+	case a.Answer != nil && *a.Answer:
+		if a.Confidence != nil {
+			return clamp01(*a.Confidence)
+		}
+		return 1
+	case a.Answer != nil:
+		if a.Confidence != nil {
+			return clamp01(1 - *a.Confidence)
+		}
+		return 0
+	case a.Confidence != nil:
+		return clamp01(*a.Confidence)
+	case a.Found != nil:
+		return clamp01(*a.Found)
+	default:
+		return 0
+	}
+}
+
+func clamp01(v float64) float64 {
+	if v < 0 {
+		return 0
+	}
+	if v > 1 {
+		return 1
+	}
+	return v
 }
 
 // toBox prüft den Rahmen (R6): vorhanden, 0 ≤ links < rechts ≤ 1, 0 ≤ oben < unten ≤ 1, Fläche ≥ minArea.
@@ -433,6 +502,25 @@ type FieldAnswer struct {
 	Span       []int
 	Raw        string
 	Unit       string
+	// Found ist das found des Modells, sofern geliefert. HasFound unterscheidet 0 von „nicht gesetzt“.
+	Found    float64
+	HasFound bool
+	// AnswerConfidence ist das confidence-Feld der Antwort, getrennt von Found.
+	AnswerConfidence    float64
+	HasAnswerConfidence bool
+}
+
+// SureAbsent ist wahr, wenn kein Wert gelesen wurde und das Modell sich mindestens
+// zu 0,85 sicher ist, dass das Feld nicht auf dem Beleg steht. Ein niedriger Fund
+// ohne hohe Sicherheit bleibt falsch (unsicherer Nicht-Fund).
+func (a FieldAnswer) SureAbsent() bool {
+	if strings.TrimSpace(a.Value) != "" {
+		return false
+	}
+	if a.Confidence >= 0.85 {
+		return true
+	}
+	return a.HasAnswerConfidence && a.AnswerConfidence >= 0.85 && (!a.HasFound || a.Found < 0.5)
 }
 
 func (f FieldSpec) instructions() string {
@@ -490,6 +578,14 @@ func (c *Client) Extract(ctx context.Context, text string, jpg []byte, fields []
 	for _, f := range fields {
 		a := ans[f.Key]
 		fa := FieldAnswer{Confidence: val(a.Found, val(a.Confidence, 0))}
+		if a.Found != nil {
+			fa.HasFound = true
+			fa.Found = *a.Found
+		}
+		if a.Confidence != nil {
+			fa.HasAnswerConfidence = true
+			fa.AnswerConfidence = *a.Confidence
+		}
 		if a.Found == nil && a.Confidence == nil && (a.Text != nil || a.Number != nil || a.Date != nil) {
 			fa.Confidence = 1 // Wert ohne Wahrscheinlichkeit: als gefunden werten
 		}

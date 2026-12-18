@@ -16,7 +16,7 @@ func (s *Service) buildAgents() []*Agent {
 			Label:       "Workflow-Analyst",
 			Description: "Liest Laufstatistik und Rückfragen und verbessert den Workflow eines Dokumententyps. Kleine Änderungen gelten sofort, große warten auf Bestätigung.",
 			System:      promptAnalyst,
-			Trigger:     []string{"Knopf „Jetzt analysieren“", "nach jedem 5. Lauf eines Typs", "nach einer beantworteten Rückfrage"},
+			Trigger:     []string{"Knopf „Jetzt analysieren“", "nach jedem 5. Lauf eines Typs", "nach einer beantworteten Rückfrage", "Decision-Gate (d1.3-ultra) ab Sicherheit 0,65", "Schema erweitert"},
 			Tools: []Tool{
 				s.toolLaeufeStatistik(), s.toolRueckfragenLesen(), s.toolWorkflowLesen(),
 				s.toolBausteineAuflisten(), s.toolWorkflowAenderung(),
@@ -36,7 +36,7 @@ func (s *Service) buildAgents() []*Agent {
 			Label:       "Schema-Kurator",
 			Description: "Prüft unbekannte Felder und neue Typen gegen das Schema und schlägt Ergänzungen und Umbenennungen vor. Ändert selbst nichts und löscht nie.",
 			System:      promptKurator,
-			Trigger:     []string{"Knopf „Schema prüfen“", "Dokument mit unbekannten Feldern abgelegt"},
+			Trigger:     []string{"Knopf „Schema prüfen“", "Dokument mit unbekannten Feldern abgelegt", "Decision-Gate (d1.3-ultra) ab Sicherheit 0,65"},
 			Tools:       []Tool{s.toolKBSchema(), s.toolKBUnbekannteFelder(), s.toolKBDokumentLesen(), s.toolSchemaAenderung()},
 		},
 		{

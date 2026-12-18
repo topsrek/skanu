@@ -45,6 +45,12 @@ func (e *engine) handleScan(w http.ResponseWriter, r *http.Request) {
 	docType := strings.TrimSpace(r.FormValue("docType"))
 	abteilung := strings.TrimSpace(r.FormValue("abteilung"))
 	mitarbeiter := strings.TrimSpace(r.FormValue("mitarbeiter"))
+	origin := scanOrigin{
+		Quelle:         r.FormValue("quelle"),
+		OriginalPfad:   r.FormValue("original_pfad"),
+		GeraetOS:       r.FormValue("geraet_os"),
+		DateiGeaendert: r.FormValue("datei_geaendert"),
+	}
 	type item struct {
 		ID       string `json:"id"`
 		FileName string `json:"fileName"`
@@ -70,7 +76,7 @@ func (e *engine) handleScan(w http.ResponseWriter, r *http.Request) {
 			out = append(out, item{FileName: fh.Filename, Status: RFehler, Error: "Datei ließ sich nicht ablegen: " + err.Error()})
 			continue
 		}
-		run, err := e.start(r.Context(), ref, mime, fh.Filename, docType, abteilung, mitarbeiter)
+		run, err := e.start(r.Context(), ref, mime, fh.Filename, docType, abteilung, mitarbeiter, origin)
 		if err != nil {
 			out = append(out, item{FileName: fh.Filename, Status: RFehler, Error: err.Error()})
 			continue

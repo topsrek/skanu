@@ -32,6 +32,7 @@ var Defs = []Def{
 	{Key: core.SettingLLMAPIKey, Env: "SKANU_LLM_API_KEY", Secret: true},
 	{Key: core.SettingLLMModel, Env: "SKANU_LLM_MODEL"},
 	{Key: core.SettingInvoiceRegion, Env: "SKANU_RECHNUNGS_REGION", Default: "AT", Allowed: []string{"AT", "DE", "CH", "EU", "US"}},
+	{Key: core.SettingReprocessSchedule},
 }
 
 // baseOf names the address a key belongs to.

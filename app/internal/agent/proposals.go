@@ -156,6 +156,9 @@ func (s *Service) handleAccept(w http.ResponseWriter, r *http.Request) {
 		After: p.Payload,
 		Data:  mustJSON(map[string]any{"kind": p.Kind, "target": p.Target, "author": p.Author, "agentRunId": p.AgentRunID}),
 	})
+	if p.Kind == "schema" {
+		s.startAnalystAfterSchema()
+	}
 	if s.deps.Bus != nil {
 		s.deps.Bus.Publish(core.Event{Type: "agent.proposal", AgentRunID: p.AgentRunID,
 			Data: map[string]any{"proposalId": p.ID, "kind": p.Kind, "status": "angewendet", "target": p.Target}})

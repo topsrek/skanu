@@ -64,6 +64,7 @@ func New(deps core.Deps) (*Service, error) {
 		pickModel: llm.PickModel,
 	}
 	s.agents = s.buildAgents()
+	s.watchScans()
 	// Läufe, die ein Neustart unterbrochen hat, laufen nicht mehr.
 	_ = s.exec(`UPDATE ag_runs SET status='fehler', error='Durch einen Neustart unterbrochen.', ended_at=? WHERE status='laeuft'`, now())
 	// Vorschläge, die ein Neustart in Bearbeitung unterbrochen hat, wieder öffnen.

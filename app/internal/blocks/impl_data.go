@@ -312,17 +312,24 @@ func runFelder(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 	if err != nil {
 		return unsicher("feld_fehlt", "Felder nicht ausgelesen: "+err.Error())
 	}
+	required := map[string]bool{}
+	for _, sf := range sc.Fields {
+		required[sf.Key] = sf.Required
+	}
 	for k, a := range ans {
 		if _, ok := f.Fields[k]; !ok {
 			continue
 		}
-		f.Fields[k] = Field{Value: tidyValue(k, a.Value), Confidence: a.Confidence, Source: "liquid"}
+		val := tidyValue(k, a.Value)
+		f.Fields[k] = Field{Value: val, Confidence: a.Confidence, Source: "liquid"}
+		noteAbsence(&f, k, required[k], val, a)
 	}
 	if fld, ok := f.Fields["waehrung"]; ok && fld.Value == "" {
 		// Ersatz: Einheit eines Betrags.
 		for _, a := range ans {
 			if c := currency(a.Unit); c != "" {
 				f.Fields["waehrung"] = Field{Value: c, Confidence: a.Confidence, Source: "liquid"}
+				delete(f.NotPresent, "waehrung")
 				break
 			}
 		}
@@ -356,7 +363,10 @@ func runFelder(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 					}
 					val := tidyValue(k, a.Value)
 					if val != "" && (old.Value == "" || a.Confidence > old.Confidence) {
-						f.Fields[k] = Field{Value: val, Confidence: a.Confidence, Source: "liquid"}
+						f.Fields[k] = Field{Value: val, Confidence: a.Confidence, Source: "liquid", Box: old.Box}
+						delete(f.NotPresent, k)
+					} else if val == "" {
+						noteAbsence(&f, k, required[k], val, a)
 					}
 				}
 			}
@@ -466,6 +476,26 @@ func currency(s string) string {
 		return "GBP"
 	}
 	return ""
+}
+
+// noteAbsence merkt ein optionales Feld, das das Modell mit hoher Sicherheit
+// nicht auf dem Beleg findet. Pflichtfelder bleiben in Missing.
+func noteAbsence(f *Fields, key string, required bool, value string, a vision.FieldAnswer) {
+	if f == nil {
+		return
+	}
+	copyA := a
+	copyA.Value = value
+	if required || !copyA.SureAbsent() {
+		if f.NotPresent != nil {
+			delete(f.NotPresent, key)
+		}
+		return
+	}
+	if f.NotPresent == nil {
+		f.NotPresent = map[string]bool{}
+	}
+	f.NotPresent[key] = true
 }
 
 func truncateRunes(s string, max int) string {
@@ -583,6 +613,9 @@ func runRueckfrage(ctx context.Context, e *Env, in RunInput) (RunOutput, error) 
 			f.Corrected = append(f.Corrected, k)
 		}
 		f.Fields[k] = Field{Value: v, Confidence: 1, Source: "user", Box: old.Box}
+		if v != "" && f.NotPresent != nil {
+			delete(f.NotPresent, k)
+		}
 	}
 	sort.Strings(f.Corrected)
 	conf := 1.0
@@ -681,8 +714,10 @@ func runPruefen(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 	out := Fields{Confidence: f.Confidence, DocType: docType, Fields: map[string]Field{}, SchemaVersion: sc.Version,
 		Corrected: f.Corrected, Note: f.Note, Warnings: f.Warnings}
 	known := map[string]bool{}
+	required := map[string]bool{}
 	for _, sf := range sc.Fields {
 		known[sf.Key] = true
+		required[sf.Key] = sf.Required
 		fld, ok := f.Fields[sf.Key]
 		if ok {
 			if sf.Key == "waehrung" && fld.Value != "" {
@@ -711,6 +746,15 @@ func runPruefen(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 			out.Unknown = map[string]string{}
 		}
 		out.Unknown[k] = v
+	}
+	for k, on := range f.NotPresent {
+		if !on || !known[k] || required[k] || strings.TrimSpace(out.Fields[k].Value) != "" {
+			continue
+		}
+		if out.NotPresent == nil {
+			out.NotPresent = map[string]bool{}
+		}
+		out.NotPresent[k] = true
 	}
 	note += fmt.Sprintf("Schema %s Fassung %d", docType, sc.Version)
 	if len(out.Unknown) > 0 {
@@ -1034,6 +1078,12 @@ func runAblegen(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 	if len(f.Missing) > 0 {
 		details["_fehlt"] = f.Missing
 	}
+	if len(f.NotPresent) > 0 {
+		details["_nicht_vorhanden"] = f.NotPresent
+	}
+	details["_quelle"] = quelleDetails(ctx, e, in)
+	details["_app_version"] = core.AppVersion()
+	details["_workflow"] = fmt.Sprintf("%s@%d", in.Meta.WorkflowID, in.Meta.Version)
 	ver, err := e.Deps.KB.PutFields(ctx, docID, core.KBFieldsWrite{SchemaVersion: f.SchemaVersion, Data: data, Details: JSON(details),
 		OCRText: readText(in.Inputs["text"]).Text})
 	if err != nil {
@@ -1045,6 +1095,47 @@ func runAblegen(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 		note += fmt.Sprintf(" %d Hinweise.", len(warns))
 	}
 	return RunOutput{Outputs: map[string]Value{"ablage": {Type: TAblage, Data: JSON(stored)}}, DocID: docID, DocType: docType, Note: note}, nil
+}
+
+func quelleDetails(ctx context.Context, e *Env, in RunInput) map[string]any {
+	eingang := strings.TrimSpace(in.Meta.Quelle)
+	if eingang == "" {
+		eingang = "upload"
+	}
+	var ex imaging.EXIF
+	var w, h int
+	var size int
+	mime := strings.TrimSpace(in.Meta.FileMime)
+	if e != nil && e.Deps.Blobs != nil && in.Meta.FileRef != "" {
+		if data, blobMime, err := e.Deps.Blobs.Get(ctx, in.Meta.FileRef); err == nil {
+			if blobMime != "" {
+				mime = blobMime
+			}
+			size = len(data)
+			ex = imaging.ReadEXIF(data)
+			w, h = imaging.Dimensions(data)
+		}
+	}
+	geraet := ex.Device()
+	osName := strings.TrimSpace(ex.Software)
+	if osName == "" {
+		osName = strings.TrimSpace(in.Meta.GeraetOS)
+	}
+	abmessungen := ""
+	if w > 0 && h > 0 {
+		abmessungen = fmt.Sprintf("%d×%d", w, h)
+	}
+	return map[string]any{
+		"eingang":        eingang,
+		"originalPfad":   strings.TrimSpace(in.Meta.OriginalPfad),
+		"geraet":         geraet,
+		"os":             osName,
+		"aufgenommenAm":  ex.CapturedISO(),
+		"dateiGeaendert": strings.TrimSpace(in.Meta.DateiGeaendert),
+		"mime":           mime,
+		"abmessungen":    abmessungen,
+		"dateigroesse":   size,
+	}
 }
 
 func runExport(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {

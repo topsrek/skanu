@@ -83,6 +83,9 @@ func TestNoKey(t *testing.T) {
 	if _, err := c.FieldBoxes(ctx, jpg, []FieldSpec{{Key: "a"}}); !errors.Is(err, ErrNoKey) {
 		t.Error("FieldBoxes", err)
 	}
+	if _, err := c.Decide(ctx, "kurz", map[string]string{"workflow_analyst": "Ja oder nein?"}); !errors.Is(err, ErrNoKey) {
+		t.Error("Decide", err)
+	}
 }
 
 func TestLocate(t *testing.T) {
@@ -237,6 +240,49 @@ func TestExtract(t *testing.T) {
 	}
 	if fEmpty.calls.Load() != 0 {
 		t.Errorf("Extract ohne Text und Bild darf Liquid nicht aufrufen (Aufrufe: %d)", fEmpty.calls.Load())
+	}
+}
+
+func TestDecide(t *testing.T) {
+	f := &fake{answers: map[string]string{
+		"workflow_analyst": `{"type":"binary","probability":0.81}`,
+		"schema_kurator":   `{"type":"binary","probability":0.22}`,
+	}}
+	c := f.client(t)
+	got, err := c.Decide(context.Background(), "Typ: kassenbon\nTextauszug: Espresso 2,40", map[string]string{
+		"workflow_analyst": "Zeigt dieser Scan-Lauf ein strukturelles Qualitäts- oder Prüfproblem, bei dem der Workflow-Analyst den Workflow prüfen sollte?",
+		"schema_kurator":   "Enthält der Dokumenttext wiederkehrende wichtige Geschäftsdaten, die noch nicht im Datenschema stehen?",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["workflow_analyst"] != 0.81 || got["schema_kurator"] != 0.22 {
+		t.Fatalf("Scores: %+v", got)
+	}
+	qs := f.lastReq["questions"].(map[string]any)
+	if qs["workflow_analyst"].(map[string]any)["type"] != "noul" {
+		t.Fatalf("Fragetyp: %v", qs)
+	}
+	if state, _ := f.lastReq["state"].(string); !strings.Contains(state, "kassenbon") {
+		t.Fatalf("Zustand: %q", state)
+	}
+	if imgs, ok := f.lastReq["images"].([]any); ok && len(imgs) != 0 {
+		t.Fatalf("Decide schickt kein Bild: %v", imgs)
+	}
+	absent := FieldAnswer{Confidence: 0.12}
+	if absent.SureAbsent() {
+		t.Fatal("unsicherer Nicht-Fund")
+	}
+	sure := FieldAnswer{HasFound: true, Found: 0.08, HasAnswerConfidence: true, AnswerConfidence: 0.93}
+	if !sure.SureAbsent() {
+		t.Fatal("hohe Sicherheit bei leerem Wert")
+	}
+	foundEmpty := FieldAnswer{Value: "", Confidence: 0.91, HasFound: true, Found: 0.91}
+	if !foundEmpty.SureAbsent() {
+		t.Fatal("leerer Wert mit Sicherheit 0,91")
+	}
+	if (FieldAnswer{Value: "4,20", Confidence: 0.96}).SureAbsent() {
+		t.Fatal("gefülltes Feld")
 	}
 }
 

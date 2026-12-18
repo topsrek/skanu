@@ -86,18 +86,22 @@ type Value struct {
 
 // RunMeta tells a block which run it works for.
 type RunMeta struct {
-	RunID       string
-	WorkflowID  string
-	Version     int
-	DocType     string // may be empty until the type is known
-	FileName    string
-	FileRef     string // the upload as "blob:<sha256>"
-	FileMime    string
-	DocID       string                                        // already created KB document id (for idempotent resume)
-	SaveDocID   func(ctx context.Context, docID string) error // persists docID immediately after CreateDocument
-	Warnings    []Warning                                     // hints collected earlier in this run
-	Abteilung   string
-	Mitarbeiter string
+	RunID          string
+	WorkflowID     string
+	Version        int
+	DocType        string // may be empty until the type is known
+	FileName       string
+	FileRef        string // the upload as "blob:<sha256>"
+	FileMime       string
+	DocID          string                                        // already created KB document id (for idempotent resume)
+	SaveDocID      func(ctx context.Context, docID string) error // persists docID immediately after CreateDocument
+	Warnings       []Warning                                     // hints collected earlier in this run
+	Abteilung      string
+	Mitarbeiter    string
+	Quelle         string // form field quelle, empty means upload
+	OriginalPfad   string
+	GeraetOS       string // browser hint, EXIF software wins when present
+	DateiGeaendert string
 }
 
 // Actor is the author string for everything the run writes.
@@ -182,6 +186,7 @@ type Fields struct {
 	Reason        string            `json:"reason,omitempty"`
 	Missing       []string          `json:"missing,omitempty"`
 	Unknown       map[string]string `json:"unknown,omitempty"`
+	NotPresent    map[string]bool   `json:"notPresent,omitempty"` // optionales Feld, Modell sicher: steht nicht auf dem Beleg
 	SchemaVersion int               `json:"schemaVersion,omitempty"`
 	Corrected     []string          `json:"corrected,omitempty"` // keys the user changed in an answer
 	Note          string            `json:"note,omitempty"`

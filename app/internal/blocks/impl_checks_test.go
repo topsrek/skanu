@@ -134,10 +134,25 @@ func TestBetragPruefen(t *testing.T) {
 		t.Fatalf("> 0,5 %% muss blockieren: %+v", out.Warnings)
 	}
 
-	ust := flds("rechnung", "netto", "100.00", "ust", "15.00", "brutto", "115.00")
+	ust := flds("rechnung", "netto", "100.00", "ust", "25.00", "brutto", "125.00")
 	out = runChk(t, runBetragPruefen, nil, ust, nil, nil, RunMeta{}, nil)
 	if out.Wait != nil || !hasCode(out.Warnings, "ust_unplausibel", sevWarnung) {
-		t.Fatalf("Steuersatz 15: %+v wait=%v", out.Warnings, out.Wait)
+		t.Fatalf("Steuersatz 25: %+v wait=%v", out.Warnings, out.Wait)
+	}
+	misch := flds("kassenbon", "netto", "100.00", "ust", "11.05", "brutto", "111.05")
+	out = runChk(t, runBetragPruefen, nil, misch, nil, nil, RunMeta{}, nil)
+	if hasCode(out.Warnings, "ust_unplausibel", "") || out.Wait != nil {
+		t.Fatalf("AT-Mischsatz 11,05 %%: %+v", out.Warnings)
+	}
+	bar := flds("kassenbon", "netto", "100.00", "ust", "20.00", "brutto", "120.00", "gegeben", "150.00", "rueckgeld", "30.00")
+	out = runChk(t, runBetragPruefen, nil, bar, nil, nil, RunMeta{}, nil)
+	if len(out.Warnings) != 0 {
+		t.Fatalf("Wechselgeld passt: %+v", out.Warnings)
+	}
+	bar = flds("kassenbon", "netto", "100.00", "ust", "20.00", "brutto", "120.00", "gegeben", "150.00", "rueckgeld", "20.00")
+	out = runChk(t, runBetragPruefen, nil, bar, nil, nil, RunMeta{}, nil)
+	if out.Wait != nil || !hasCode(out.Warnings, "wechselgeld_abweichung", sevWarnung) {
+		t.Fatalf("Wechselgeld: %+v wait=%v", out.Warnings, out.Wait)
 	}
 
 	iban := base("120.00", "iban", "DE89370400440532013001")
@@ -437,8 +452,24 @@ func TestBetragRegionen(t *testing.T) {
 		t.Fatalf("AT 20 %%: %+v", out.Warnings)
 	}
 	deSatz := flds("rechnung", "netto", "100.00", "ust", "19.00", "brutto", "119.00", "uid", "ATU12345678", "rechnungsnummer", "R-1")
-	if out := runRegion(t, "AT", deSatz); out.Wait != nil || !hasCode(out.Warnings, "ust_unplausibel", sevWarnung) {
-		t.Fatalf("AT lehnt 19 %% ab: %+v", out.Warnings)
+	if out := runRegion(t, "AT", deSatz); hasCode(out.Warnings, "ust_unplausibel", "") {
+		t.Fatalf("AT 19 %% mit passender Summe ist ein Mischsatz: %+v", out.Warnings)
+	}
+	ausserhalb := flds("rechnung", "netto", "100.00", "ust", "25.00", "brutto", "125.00", "uid", "ATU12345678", "rechnungsnummer", "R-1")
+	if out := runRegion(t, "AT", ausserhalb); out.Wait != nil || !hasCode(out.Warnings, "ust_unplausibel", sevWarnung) {
+		t.Fatalf("AT lehnt 25 %% ab: %+v", out.Warnings)
+	}
+	deMisch := flds("kassenbon", "netto", "100.00", "ust", "12.40", "brutto", "112.40")
+	if out := runRegion(t, "DE", deMisch); hasCode(out.Warnings, "ust_unplausibel", "") {
+		t.Fatalf("DE-Mischsatz 12,4 %%: %+v", out.Warnings)
+	}
+	chMisch := flds("kassenbon", "netto", "100.00", "ust", "5.00", "brutto", "105.00")
+	if out := runRegion(t, "CH", chMisch); hasCode(out.Warnings, "ust_unplausibel", "") {
+		t.Fatalf("CH-Mischsatz 5 %%: %+v", out.Warnings)
+	}
+	ohneBrutto := flds("rechnung", "netto", "100.00", "ust", "11.05")
+	if out := runRegion(t, "AT", ohneBrutto); !hasCode(out.Warnings, "ust_unplausibel", sevWarnung) {
+		t.Fatalf("Mischsatz ohne passendes Brutto: %+v", out.Warnings)
 	}
 	pflicht := flds("rechnung", "netto", "400.00", "ust", "80.00", "brutto", "480.00", "rechnungsnummer", "R-9")
 	out := runRegion(t, "AT", pflicht)

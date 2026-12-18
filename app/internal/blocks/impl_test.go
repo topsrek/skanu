@@ -697,6 +697,18 @@ func TestRunFelderOhnePflichtfelder(t *testing.T) {
 			t.Fatalf("Schnitt 0,55 unter 0,70: %+v", out)
 		}
 	})
+	t.Run("nicht vorhanden nur bei hoher Sicherheit", func(t *testing.T) {
+		out := run(t, map[string]ans{
+			"absender": {"Müller", 0.9},
+			"datum":    {"11.12.2026", 0.9},
+			"betreff":  {"", 0.40},
+			"frist":    {"", 0.92},
+		}, 0.70)
+		f := readFields(out.Outputs["sicher"])
+		if !f.NotPresent["frist"] || f.NotPresent["betreff"] || f.NotPresent["absender"] {
+			t.Fatalf("nicht vorhanden: %v", f.NotPresent)
+		}
+	})
 }
 
 func TestRunFelderBildFallbackPflichtfeld(t *testing.T) {
@@ -888,6 +900,140 @@ func TestSegmentierenSchwellen(t *testing.T) {
 	}
 	if cut.Warnings[0].Title != "Rand möglicherweise angeschnitten" {
 		t.Fatalf("Titel: %+v", cut.Warnings[0])
+	}
+}
+
+func TestRunFelderSicherNichtVorhanden(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		qs, _ := req["questions"].(map[string]any)
+		var parts []string
+		for name, raw := range qs {
+			q, _ := raw.(map[string]any)
+			if q["type"] == "box" {
+				parts = append(parts, fmt.Sprintf(`%q:{"type":"box","box":null,"found":0.1}`, name))
+				continue
+			}
+			switch name {
+			case "lieferant":
+				parts = append(parts, `"lieferant":{"type":"text","text":"ACME","found":0.95}`)
+			case "waehrung":
+				parts = append(parts, `"waehrung":{"type":"text","text":null,"found":0.08,"confidence":0.93}`)
+			default:
+				parts = append(parts, fmt.Sprintf(`%q:{"type":"text","text":null,"found":0.1}`, name))
+			}
+		}
+		io.WriteString(w, `{"answers":{`+strings.Join(parts, ",")+`}}`)
+	}))
+	defer srv.Close()
+	blobs := &memBlobs{}
+	ref, _ := blobs.Put(context.Background(), makeTestJPEG(t), "image/jpeg")
+	env := &Env{Deps: core.Deps{Blobs: blobs, KB: &stubKB{}, Settings: mapSettings{
+		core.SettingLiquidAPIKey: "test-key", core.SettingLiquidBaseURL: srv.URL,
+	}}}
+	out, err := runFelder(context.Background(), env, RunInput{
+		Meta:   RunMeta{RunID: "run_np", DocType: "rechnung"},
+		Params: map[string]any{"schema": "auto", "schwelle": 0.8},
+		Inputs: map[string]Value{
+			"bild": {Type: TBild, Ref: ref},
+			"text": {Type: TText, Data: JSON(TextData{Text: "Rechnung ACME, Betrag in Euro, ohne weitere Währungsangabe."})},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := readFields(out.Outputs["sicher"])
+	if f.Fields["lieferant"].Value != "ACME" || f.NotPresent["lieferant"] || !f.NotPresent["waehrung"] {
+		t.Fatalf("Felder %+v nicht vorhanden %v", f.Fields, f.NotPresent)
+	}
+}
+
+func TestSchemaPruefenBehaeltNichtVorhanden(t *testing.T) {
+	env := &Env{Deps: core.Deps{KB: &stubKB{}}}
+	f := Fields{
+		DocType: "rechnung",
+		Fields: map[string]Field{
+			"lieferant": {Confidence: 0.9},
+			"waehrung":  {Confidence: 0.93},
+		},
+		NotPresent: map[string]bool{"waehrung": true, "lieferant": true, "fremd": true},
+	}
+	out, err := runPruefen(context.Background(), env, RunInput{
+		Meta:   RunMeta{DocType: "rechnung"},
+		Inputs: map[string]Value{"felder": {Type: TFelder, Data: JSON(f)}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := readFields(out.Outputs["felder"])
+	if !got.NotPresent["waehrung"] || got.NotPresent["lieferant"] || got.NotPresent["fremd"] {
+		t.Fatalf("nach Schema: %v fehlt %v", got.NotPresent, got.Missing)
+	}
+	if len(got.Missing) != 1 || got.Missing[0] != "lieferant" {
+		t.Fatalf("Pflichtfeld: %v", got.Missing)
+	}
+}
+
+func TestAblegenQuelleUndNichtVorhanden(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 5, 3))
+	raw, err := imaging.EncodeJPEG(img, 40)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tiff := []byte{
+		0x49, 0x49, 0x2A, 0x00, 0x08, 0x00, 0x00, 0x00,
+		0x01, 0x00,
+		0x0F, 0x01, 0x02, 0x00, 0x06, 0x00, 0x00, 0x00, 0x1A, 0x00, 0x00, 0x00,
+		0x00, 0x00, 0x00, 0x00,
+		'A', 'p', 'p', 'l', 'e', 0,
+	}
+	payload := append([]byte("Exif\x00\x00"), tiff...)
+	seg := make([]byte, 4+len(payload))
+	seg[0], seg[1] = 0xFF, 0xE1
+	n := len(seg) - 2
+	seg[2], seg[3] = byte(n>>8), byte(n)
+	copy(seg[4:], payload)
+	jpg := append(append(append([]byte{}, raw[:2]...), seg...), raw[2:]...)
+
+	blobs := &memBlobs{}
+	ref, _ := blobs.Put(context.Background(), jpg, "image/jpeg")
+	kb := &stubKB{}
+	env := &Env{Deps: core.Deps{Blobs: blobs, KB: kb}}
+	f := Fields{
+		DocType: "rechnung", SchemaVersion: 1,
+		NotPresent: map[string]bool{"trinkgeld": true},
+		Fields:     map[string]Field{"lieferant": {Value: "Bäckerei", Confidence: 1}},
+	}
+	_, err = runAblegen(context.Background(), env, RunInput{
+		Meta: RunMeta{
+			RunID: "run_quelle", WorkflowID: "standard", Version: 1, FileName: "bon.jpg", FileRef: ref, FileMime: "image/jpeg",
+			Quelle: "ordner", OriginalPfad: `C:\inbox\bon.jpg`, GeraetOS: "Windows 10", DateiGeaendert: "2026-12-18T10:00:00",
+		},
+		NodeID: "ablegen",
+		Inputs: map[string]Value{
+			"felder":   {Type: TFelder, Data: JSON(f)},
+			"original": {Type: TBild, Ref: ref},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var det map[string]any
+	if err := json.Unmarshal(kb.lastFields.Details, &det); err != nil {
+		t.Fatal(err)
+	}
+	np, _ := det["_nicht_vorhanden"].(map[string]any)
+	if np["trinkgeld"] != true {
+		t.Fatalf("nicht vorhanden: %v", det["_nicht_vorhanden"])
+	}
+	q, _ := det["_quelle"].(map[string]any)
+	if q["eingang"] != "ordner" || q["originalPfad"] != `C:\inbox\bon.jpg` || q["geraet"] != "Apple" || q["os"] != "Windows 10" ||
+		q["dateiGeaendert"] != "2026-12-18T10:00:00" || q["abmessungen"] != "5×3" || q["mime"] != "image/jpeg" {
+		t.Fatalf("Quelle: %#v", q)
+	}
+	if int(q["dateigroesse"].(float64)) != len(jpg) {
+		t.Fatalf("Größe %v, Datei %d", q["dateigroesse"], len(jpg))
 	}
 }
 

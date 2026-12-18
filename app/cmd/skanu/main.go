@@ -28,6 +28,7 @@ import (
 	"skanu/app/internal/export"
 	"skanu/app/internal/httpapi"
 	"skanu/app/internal/kbclient"
+	"skanu/app/internal/reprocess"
 	"skanu/app/internal/settings"
 	"skanu/app/internal/store"
 	"skanu/app/internal/workflow"
@@ -161,6 +162,18 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	if _, err := reprocess.Register(mux, deps, reprocess.Options{
+		Start: func(ctx context.Context, fileRef, mime, fileName, docType, abteilung, mitarbeiter string) (string, error) {
+			run, err := wf.StartScan(ctx, fileRef, mime, fileName, docType, abteilung, mitarbeiter)
+			if err != nil {
+				return "", err
+			}
+			return run.ID, nil
+		},
+	}, ctx); err != nil {
+		log.Fatalf("Neu-Erfassung: %v", err)
+	}
 
 	go func() {
 		// Hold the head of the knowledge base's hash chain in the app's own
