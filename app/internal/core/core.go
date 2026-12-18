@@ -247,4 +247,16 @@ type Deps struct {
 	KB       KB
 	Settings Settings
 	BaseURL  string // own address, for example http://127.0.0.1:8080; agent tools call the API through it
+
+	// InternalSecret is a random value per start. Only requests carrying it in
+	// the header X-Skanu-Internal may name an actor (X-Skanu-Actor) or a
+	// confirmation (X-Skanu-Confirmed-By). Every other request is the user.
+	InternalSecret string
 }
+
+// Header names for calls the app makes to its own API on behalf of an agent.
+const (
+	HeaderInternal    = "X-Skanu-Internal"
+	HeaderActor       = "X-Skanu-Actor"
+	HeaderConfirmedBy = "X-Skanu-Confirmed-By"
+)

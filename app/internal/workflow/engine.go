@@ -1,0 +1,638 @@
+package workflow
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"runtime/debug"
+	"strings"
+	"sync"
+	"time"
+
+	"skanu/app/internal/blocks"
+	"skanu/app/internal/core"
+)
+
+type NodeStatus string
+
+const (
+	NWartet        NodeStatus = "wartet"
+	NLaeuft        NodeStatus = "laeuft"
+	NFertig        NodeStatus = "fertig"
+	NUebersprungen NodeStatus = "uebersprungen"
+	NRueckfrage    NodeStatus = "rueckfrage"
+	NFehler        NodeStatus = "fehler"
+)
+
+const (
+	RLaeuft = "laeuft"
+	RWartet = "wartet_auf_antwort"
+	RFertig = "fertig"
+	RFehler = "fehler"
+)
+
+type NodeState struct {
+	Status     NodeStatus              `json:"status"`
+	Type       string                  `json:"type"`
+	Outputs    map[string]blocks.Value `json:"outputs,omitempty"`
+	Question   *blocks.Question        `json:"question,omitempty"`
+	Answer     json.RawMessage         `json:"answer,omitempty"`
+	Error      string                  `json:"error,omitempty"`
+	Note       string                  `json:"note,omitempty"`
+	Started    *time.Time              `json:"started,omitempty"`
+	Ended      *time.Time              `json:"ended,omitempty"`
+	DurationMs int64                   `json:"durationMs,omitempty"`
+}
+
+// Run is the stored state of one document going through one pinned workflow
+// version. Nothing waits in memory: a paused run is just this record.
+type Run struct {
+	ID         string                `json:"id"`
+	WorkflowID string                `json:"workflowId"`
+	Version    int                   `json:"version"`
+	Status     string                `json:"status"`
+	Nodes      map[string]*NodeState `json:"nodes"`
+	DocType    string                `json:"docType"`
+	FileName   string                `json:"fileName"`
+	FileRef    string                `json:"fileRef"`
+	FileMime   string                `json:"fileMime,omitempty"`
+	DocID      string                `json:"docId"`
+	Confidence *float64              `json:"confidence"`
+	StartedAt  time.Time             `json:"startedAt"`
+	EndedAt    *time.Time            `json:"endedAt"`
+	Error      string                `json:"error,omitempty"`
+	TypeGiven  bool                  `json:"typeGiven"` // the uploader named the type
+}
+
+func (r *Run) meta() blocks.RunMeta {
+	return blocks.RunMeta{RunID: r.ID, WorkflowID: r.WorkflowID, Version: r.Version, DocType: r.DocType,
+		FileName: r.FileName, FileRef: r.FileRef, FileMime: r.FileMime}
+}
+
+type engine struct {
+	s     *Service
+	mu    sync.Mutex
+	locks map[string]*sync.Mutex
+	wg    sync.WaitGroup
+}
+
+func newEngine(s *Service) *engine { return &engine{s: s, locks: map[string]*sync.Mutex{}} }
+
+func (e *engine) lock(id string) *sync.Mutex {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	m, ok := e.locks[id]
+	if !ok {
+		m = &sync.Mutex{}
+		e.locks[id] = m
+	}
+	return m
+}
+
+func newID(prefix string) string {
+	var b [6]byte
+	_, _ = rand.Read(b[:])
+	return prefix + hex.EncodeToString(b[:])
+}
+
+// ---------------------------------------------------------------------------
+// Ablage der Läufe
+// ---------------------------------------------------------------------------
+
+func (e *engine) save(ctx context.Context, r *Run) error {
+	state, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	ended := ""
+	if r.EndedAt != nil {
+		ended = ts(*r.EndedAt)
+	}
+	var conf any
+	if r.Confidence != nil {
+		conf = *r.Confidence
+	}
+	st := e.s.st
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	_, err = st.db.ExecContext(ctx, `
+INSERT INTO wf_runs (id, workflow_id, version, doc_type, file_name, status, started_at, ended_at, doc_id, confidence, state)
+VALUES (?,?,?,?,?,?,?,?,?,?,?)
+ON CONFLICT(id) DO UPDATE SET workflow_id=excluded.workflow_id, version=excluded.version, doc_type=excluded.doc_type,
+  status=excluded.status, ended_at=excluded.ended_at, doc_id=excluded.doc_id, confidence=excluded.confidence, state=excluded.state`,
+		r.ID, r.WorkflowID, r.Version, r.DocType, r.FileName, r.Status, ts(r.StartedAt), ended, r.DocID, conf, string(state))
+	return err
+}
+
+func (e *engine) load(ctx context.Context, id string) (*Run, error) {
+	var state string
+	err := e.s.st.db.QueryRowContext(ctx, `SELECT state FROM wf_runs WHERE id = ?`, id).Scan(&state)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, errNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	var r Run
+	if err := json.Unmarshal([]byte(state), &r); err != nil {
+		return nil, err
+	}
+	if r.Nodes == nil {
+		r.Nodes = map[string]*NodeState{}
+	}
+	return &r, nil
+}
+
+// ---------------------------------------------------------------------------
+// Start
+// ---------------------------------------------------------------------------
+
+// start creates the run record and works on it in the background.
+func (e *engine) start(ctx context.Context, fileRef, mime, fileName, docType string) (*Run, error) {
+	r := &Run{ID: newID("run_"), Status: RLaeuft, Nodes: map[string]*NodeState{}, DocType: docType, TypeGiven: docType != "",
+		FileName: fileName, FileRef: fileRef, FileMime: mime, StartedAt: time.Now().UTC()}
+	if err := e.save(ctx, r); err != nil {
+		return nil, err
+	}
+	e.background(r.ID, func(ctx context.Context) { e.begin(ctx, r.ID) })
+	return r, nil
+}
+
+func (e *engine) background(runID string, fn func(ctx context.Context)) {
+	e.wg.Add(1)
+	go func() {
+		defer e.wg.Done()
+		l := e.lock(runID)
+		l.Lock()
+		defer l.Unlock()
+		defer func() {
+			if p := recover(); p != nil {
+				e.crash(runID, fmt.Sprintf("interner Fehler: %v", p), string(debug.Stack()))
+			}
+		}()
+		fn(context.Background())
+	}()
+}
+
+func (e *engine) crash(runID, msg, stack string) {
+	ctx := context.Background()
+	r, err := e.load(ctx, runID)
+	if err != nil {
+		return
+	}
+	for id, n := range r.Nodes {
+		if n.Status == NLaeuft {
+			n.Status, n.Error = NFehler, msg
+			e.s.publish(core.Event{Type: "node.failed", RunID: r.ID, NodeID: id, Status: string(NFehler), Data: map[string]any{"error": msg}})
+		}
+	}
+	e.finish(ctx, r, RFehler, msg)
+	_ = stack
+}
+
+// begin pins the workflow version for the run (after the type pre-stage) and
+// advances it. Caller holds the run lock.
+func (e *engine) begin(ctx context.Context, runID string) {
+	r, err := e.load(ctx, runID)
+	if err != nil {
+		return
+	}
+	if r.WorkflowID == "" {
+		note := "Dokumententyp beim Hochladen angegeben."
+		var typ *blocks.TypeData
+		if r.DocType == "" {
+			// Vorstufe: Typ bestimmen, bevor der Workflow gewählt wird.
+			typ, note = e.preStage(ctx, r)
+			if typ != nil {
+				r.DocType = typ.DocType
+			}
+		}
+		wfID, err := e.s.st.workflowForDocType(ctx, r.DocType)
+		if err != nil {
+			if r.DocType != "" {
+				note += fmt.Sprintf(" Für den Typ %q gibt es keinen Workflow, es läuft „sonstiges“.", r.DocType)
+			}
+			wfID = "sonstiges"
+		}
+		rev, err := e.s.st.revision(ctx, wfID, 0)
+		if err != nil {
+			e.finish(ctx, r, RFehler, "Kein Workflow gefunden: "+err.Error())
+			return
+		}
+		r.WorkflowID, r.Version = rev.WorkflowID, rev.Version
+		for _, n := range rev.Graph.Nodes {
+			r.Nodes[n.ID] = &NodeState{Status: NWartet, Type: n.Type}
+		}
+		if err := e.save(ctx, r); err != nil {
+			return
+		}
+		data := map[string]any{"fileName": r.FileName, "docType": r.DocType, "workflowId": r.WorkflowID, "version": r.Version, "note": note}
+		if typ != nil {
+			data["typ"] = typ
+		}
+		e.s.log(ctx, core.LogEntry{Actor: actorOf(r), Action: "run.start", EntityType: "run", EntityID: r.ID, RunID: r.ID,
+			Reason: note, Data: blocks.JSON(map[string]any{"fileName": r.FileName, "fileRef": r.FileRef, "docType": r.DocType, "workflowId": r.WorkflowID, "version": r.Version, "typ": typ})})
+		e.s.publish(core.Event{Type: "run.started", RunID: r.ID, Status: RLaeuft, Data: data})
+	}
+	e.advance(ctx, r)
+}
+
+func actorOf(r *Run) string {
+	if r.WorkflowID == "" {
+		return "system"
+	}
+	return fmt.Sprintf("workflow:%s@%d", r.WorkflowID, r.Version)
+}
+
+// preStage runs the block typ_bestimmen on the upload. Without a model it
+// returns nil and the workflow "sonstiges" asks the user.
+func (e *engine) preStage(ctx context.Context, r *Run) (*blocks.TypeData, string) {
+	b, ok := e.s.reg["typ_bestimmen"]
+	if !ok {
+		return nil, "Baustein typ_bestimmen fehlt."
+	}
+	out, err := b.Run(core.WithActor(ctx, "system"), blocks.RunInput{Meta: r.meta(), NodeID: "vorstufe",
+		Params: defaults(b.Spec(), nil), Inputs: map[string]blocks.Value{"bild": {Type: blocks.TBild, Ref: r.FileRef}}})
+	if err != nil {
+		return nil, "Typ nicht bestimmt (" + err.Error() + "), es läuft „sonstiges“."
+	}
+	v, ok := out.Outputs["typ"]
+	if !ok {
+		return nil, "Typ nicht bestimmt, es läuft „sonstiges“."
+	}
+	var td blocks.TypeData
+	if json.Unmarshal(v.Data, &td) != nil || td.DocType == "" {
+		note := out.Note
+		if note == "" {
+			note = "Typ nicht bestimmt, es läuft „sonstiges“."
+		}
+		return nil, note
+	}
+	return &td, fmt.Sprintf("Typ %s mit Sicherheit %.2f bestimmt.", td.DocType, td.Confidence)
+}
+
+// defaults merges the node's parameters over the block's defaults.
+func defaults(spec blocks.BlockSpec, params map[string]any) map[string]any {
+	out := map[string]any{}
+	for _, p := range spec.Params {
+		if p.Default != nil {
+			out[p.Name] = p.Default
+		}
+	}
+	for k, v := range params {
+		out[k] = v
+	}
+	return out
+}
+
+// ---------------------------------------------------------------------------
+// advance
+// ---------------------------------------------------------------------------
+
+// advance is the one function for start and continuation (R3 section 6): it
+// runs one ready node after the other and stores the run after every step.
+// It returns when the run waits for an answer, has failed or is finished.
+func (e *engine) advance(ctx context.Context, r *Run) {
+	rev, err := e.s.st.revision(ctx, r.WorkflowID, r.Version)
+	if err != nil {
+		e.finish(ctx, r, RFehler, "Die festgenagelte Fassung des Workflows fehlt: "+err.Error())
+		return
+	}
+	g := rev.Graph
+	order, _ := topoOrder(g)
+	preds := map[string][]string{}
+	for _, ed := range g.Edges {
+		fn, _, _ := splitPort(ed.From)
+		tn, _, _ := splitPort(ed.To)
+		preds[tn] = append(preds[tn], fn)
+	}
+	r.Status = RLaeuft
+	for {
+		var ready *Node
+		for _, id := range order {
+			st := r.Nodes[id]
+			if st == nil || st.Status != NWartet {
+				continue
+			}
+			ok := true
+			for _, p := range preds[id] {
+				if ps := r.Nodes[p]; ps == nil || (ps.Status != NFertig && ps.Status != NUebersprungen) {
+					ok = false
+					break
+				}
+			}
+			if ok {
+				ready = g.node(id)
+				break
+			}
+		}
+		if ready == nil {
+			break
+		}
+		if !e.step(ctx, r, g, ready) {
+			return
+		}
+	}
+	for _, st := range r.Nodes {
+		if st.Status == NRueckfrage {
+			r.Status = RWartet
+			_ = e.save(ctx, r)
+			return
+		}
+	}
+	e.finish(ctx, r, RFertig, "")
+}
+
+// inputsFor collects the values for a node's inputs: per input the first
+// delivered value in edge order.
+func inputsFor(r *Run, g Workflow, id string) map[string]blocks.Value {
+	in := map[string]blocks.Value{}
+	for _, ed := range g.Edges {
+		tn, tp, _ := splitPort(ed.To)
+		if tn != id {
+			continue
+		}
+		if _, ok := in[tp]; ok {
+			continue
+		}
+		fn, fp, _ := splitPort(ed.From)
+		if src := r.Nodes[fn]; src != nil && src.Status == NFertig {
+			if v, ok := src.Outputs[fp]; ok {
+				in[tp] = v
+			}
+		}
+	}
+	return in
+}
+
+// step runs one node. It returns false if the run must stop (question or error).
+func (e *engine) step(ctx context.Context, r *Run, g Workflow, n *Node) bool {
+	st := r.Nodes[n.ID]
+	b, ok := e.s.reg[n.Type]
+	if !ok {
+		return e.nodeFailed(ctx, r, n.ID, st, fmt.Errorf("Baustein %q gibt es nicht", n.Type))
+	}
+	spec := b.Spec()
+	in := inputsFor(r, g, n.ID)
+	for _, p := range spec.Inputs {
+		if _, ok := in[p.Name]; p.Required && !ok {
+			now := time.Now().UTC()
+			st.Status, st.Ended = NUebersprungen, &now
+			st.Note = fmt.Sprintf("Kein Wert am Eingang %s.", p.Name)
+			_ = e.save(ctx, r)
+			e.s.publish(core.Event{Type: "node.skipped", RunID: r.ID, NodeID: n.ID, Status: string(NUebersprungen), Data: map[string]any{"note": st.Note, "type": n.Type}})
+			return true
+		}
+	}
+	now := time.Now().UTC()
+	st.Status, st.Started = NLaeuft, &now
+	_ = e.save(ctx, r)
+	e.s.publish(core.Event{Type: "node.started", RunID: r.ID, NodeID: n.ID, Status: string(NLaeuft), Data: map[string]any{"type": n.Type}})
+
+	out, err := e.call(ctx, r, b, blocks.RunInput{Meta: r.meta(), NodeID: n.ID, Params: defaults(spec, n.Params), Inputs: in})
+	if err != nil {
+		return e.nodeFailed(ctx, r, n.ID, st, err)
+	}
+	return e.applyOutput(ctx, r, n.ID, st, out)
+}
+
+func (e *engine) call(ctx context.Context, r *Run, b blocks.Block, in blocks.RunInput) (out blocks.RunOutput, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("interner Fehler im Baustein: %v", p)
+		}
+	}()
+	ctx = core.WithActor(ctx, actorOf(r))
+	ctx = core.WithReason(ctx, fmt.Sprintf("Lauf %s, Knoten %s", r.ID, in.NodeID))
+	return b.Run(ctx, in)
+}
+
+func (e *engine) nodeFailed(ctx context.Context, r *Run, id string, st *NodeState, err error) bool {
+	now := time.Now().UTC()
+	st.Status, st.Error, st.Ended = NFehler, err.Error(), &now
+	if st.Started != nil {
+		st.DurationMs = now.Sub(*st.Started).Milliseconds()
+	}
+	e.s.log(ctx, core.LogEntry{Actor: actorOf(r), Action: "run.node_failed", EntityType: "run", EntityID: r.ID, RunID: r.ID,
+		Data: blocks.JSON(map[string]any{"nodeId": id, "type": st.Type, "error": st.Error, "durationMs": st.DurationMs})})
+	e.s.publish(core.Event{Type: "node.failed", RunID: r.ID, NodeID: id, Status: string(NFehler), Data: map[string]any{"error": st.Error, "type": st.Type}})
+	e.finish(ctx, r, RFehler, fmt.Sprintf("Knoten %s: %s", id, st.Error))
+	return false
+}
+
+// applyOutput stores what a block returned. False = the run stops here.
+func (e *engine) applyOutput(ctx context.Context, r *Run, id string, st *NodeState, out blocks.RunOutput) bool {
+	now := time.Now().UTC()
+	if out.DocType != "" {
+		r.DocType = out.DocType
+	}
+	if out.DocID != "" {
+		r.DocID = out.DocID
+	}
+	st.Note = out.Note
+	if out.Wait != nil {
+		st.Status, st.Question = NRueckfrage, out.Wait
+		r.Status = RWartet
+		_ = e.saveQuestion(ctx, r, id, out.Wait)
+		_ = e.save(ctx, r)
+		e.s.log(ctx, core.LogEntry{Actor: actorOf(r), Action: "question.ask", EntityType: "question", EntityID: r.ID + "/" + id, RunID: r.ID,
+			Reason: out.Wait.Reason, Data: blocks.JSON(map[string]any{"nodeId": id, "question": out.Wait})})
+		e.s.publish(core.Event{Type: "node.waiting", RunID: r.ID, NodeID: id, Status: string(NRueckfrage), Data: map[string]any{"question": out.Wait, "type": st.Type}})
+		return false
+	}
+	st.Status, st.Outputs, st.Ended = NFertig, out.Outputs, &now
+	if st.Started != nil {
+		st.DurationMs = now.Sub(*st.Started).Milliseconds()
+	}
+	for _, v := range out.Outputs {
+		if v.Type == blocks.TFelder {
+			var f blocks.Fields
+			if json.Unmarshal(v.Data, &f) == nil {
+				c := f.Confidence
+				r.Confidence = &c
+			}
+		}
+	}
+	_ = e.save(ctx, r)
+	e.s.log(ctx, core.LogEntry{Actor: actorOf(r), Action: "run.node", EntityType: "run", EntityID: r.ID, RunID: r.ID,
+		Data: blocks.JSON(map[string]any{"nodeId": id, "type": st.Type, "durationMs": st.DurationMs, "outputs": brief(out.Outputs), "note": out.Note})})
+	e.s.publish(core.Event{Type: "node.finished", RunID: r.ID, NodeID: id, Status: string(NFertig),
+		Data: map[string]any{"outputs": brief(out.Outputs), "type": st.Type, "durationMs": st.DurationMs, "note": out.Note}})
+	return true
+}
+
+// brief keeps references and short values and drops long data.
+func brief(outs map[string]blocks.Value) map[string]any {
+	m := map[string]any{}
+	for k, v := range outs {
+		item := map[string]any{"type": v.Type}
+		if v.Ref != "" {
+			item["ref"] = v.Ref
+		}
+		if len(v.Data) > 0 {
+			if len(v.Data) <= 6000 {
+				item["data"] = v.Data
+			} else {
+				item["data"] = json.RawMessage(fmt.Sprintf(`{"gekuerzt":true,"bytes":%d}`, len(v.Data)))
+			}
+		}
+		m[k] = item
+	}
+	return m
+}
+
+func (e *engine) finish(ctx context.Context, r *Run, status, errMsg string) {
+	now := time.Now().UTC()
+	r.Status, r.EndedAt, r.Error = status, &now, errMsg
+	_ = e.save(ctx, r)
+	data := map[string]any{"fileName": r.FileName, "docType": r.DocType, "workflowId": r.WorkflowID, "version": r.Version,
+		"status": status, "docId": r.DocID, "confidence": r.Confidence}
+	if errMsg != "" {
+		data["error"] = errMsg
+	}
+	e.s.log(ctx, core.LogEntry{Actor: actorOf(r), Action: "run.finish", EntityType: "run", EntityID: r.ID, RunID: r.ID, Data: blocks.JSON(data)})
+	e.s.publish(core.Event{Type: "run.finished", RunID: r.ID, Status: status, Data: data})
+}
+
+// ---------------------------------------------------------------------------
+// Rückfragen
+// ---------------------------------------------------------------------------
+
+func (e *engine) saveQuestion(ctx context.Context, r *Run, nodeID string, q *blocks.Question) error {
+	st := e.s.st
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	_, err := st.db.ExecContext(ctx, `
+INSERT INTO wf_questions (run_id, node_id, doc_type, file_name, text, image, fields, reason, created_at)
+VALUES (?,?,?,?,?,?,?,?,?)
+ON CONFLICT(run_id, node_id) DO UPDATE SET text=excluded.text, image=excluded.image, fields=excluded.fields, reason=excluded.reason,
+  doc_type=excluded.doc_type, created_at=excluded.created_at, answer='', answered_at=''`,
+		r.ID, nodeID, r.DocType, r.FileName, q.Text, q.Image, string(q.Fields), q.Reason, ts(time.Now()))
+	return err
+}
+
+// answer stores the answer in the node's state, calls the block again with it
+// and continues the run in the background.
+func (e *engine) answer(ctx context.Context, runID, nodeID, author string, answer json.RawMessage) *apiError {
+	l := e.lock(runID)
+	l.Lock()
+	defer l.Unlock()
+	r, err := e.load(ctx, runID)
+	if err == errNotFound {
+		return fail(http.StatusNotFound, "not_found", fmt.Sprintf("Den Lauf %q gibt es nicht.", runID))
+	}
+	if err != nil {
+		return fail(http.StatusInternalServerError, "internal", err.Error())
+	}
+	st := r.Nodes[nodeID]
+	if st == nil {
+		return fail(http.StatusNotFound, "not_found", fmt.Sprintf("Der Lauf hat keinen Knoten %q.", nodeID))
+	}
+	if st.Status != NRueckfrage {
+		return fail(http.StatusConflict, "not_waiting", fmt.Sprintf("Der Knoten %s wartet nicht auf eine Antwort (Zustand %s).", nodeID, st.Status))
+	}
+	if len(answer) == 0 || string(answer) == "null" {
+		answer = json.RawMessage(`{}`)
+	}
+	var parsed blocks.Answer
+	if err := json.Unmarshal(answer, &parsed); err != nil {
+		return fail(http.StatusBadRequest, "bad_answer", "Die Antwort hat nicht die Form {fields, docType, action, note}: "+err.Error())
+	}
+	if parsed.Action != "" && parsed.Action != "weiter" && parsed.Action != "verwerfen" {
+		return fail(http.StatusBadRequest, "bad_answer", "action ist „weiter“ oder „verwerfen“.")
+	}
+	rev, err := e.s.st.revision(ctx, r.WorkflowID, r.Version)
+	if err != nil {
+		return fail(http.StatusInternalServerError, "internal", err.Error())
+	}
+	n := rev.Graph.node(nodeID)
+	b := e.s.reg[st.Type]
+	if n == nil || b == nil {
+		return fail(http.StatusInternalServerError, "internal", "Knoten oder Baustein fehlt in der festgenagelten Fassung.")
+	}
+	st.Answer = answer
+	now := time.Now()
+	e.s.st.mu.Lock()
+	_, _ = e.s.st.db.ExecContext(ctx, `UPDATE wf_questions SET answer = ?, answered_at = ? WHERE run_id = ? AND node_id = ?`, string(answer), ts(now), runID, nodeID)
+	e.s.st.mu.Unlock()
+	e.s.log(ctx, core.LogEntry{Actor: author, Action: "question.answer", EntityType: "question", EntityID: runID + "/" + nodeID, RunID: runID,
+		Reason: parsed.Note, Before: blocks.JSON(st.Question), After: answer})
+	e.s.publish(core.Event{Type: "question.answered", RunID: runID, NodeID: nodeID, Status: string(NLaeuft), Data: map[string]any{"nodeId": nodeID, "answer": answer}})
+
+	st.Status = NLaeuft
+	r.Status = RLaeuft
+	out, err := e.call(ctx, r, b, blocks.RunInput{Meta: r.meta(), NodeID: nodeID, Params: defaults(b.Spec(), n.Params),
+		Inputs: inputsFor(r, rev.Graph, nodeID), Answer: answer})
+	if err != nil {
+		e.nodeFailed(ctx, r, nodeID, st, err)
+		return nil
+	}
+	if !e.applyOutput(ctx, r, nodeID, st, out) {
+		return nil // der Baustein fragt noch einmal
+	}
+	e.background(runID, func(ctx context.Context) {
+		if r, err := e.load(ctx, runID); err == nil {
+			e.advance(ctx, r)
+		}
+	})
+	return nil
+}
+
+// resume continues runs that were in flight when the app stopped. Runs that
+// wait for an answer need nothing: they are just stored state.
+func (e *engine) resume() {
+	ctx := context.Background()
+	rows, err := e.s.st.db.QueryContext(ctx, `SELECT id FROM wf_runs WHERE status = ?`, RLaeuft)
+	if err != nil {
+		return
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if rows.Scan(&id) == nil {
+			ids = append(ids, id)
+		}
+	}
+	rows.Close()
+	for _, id := range ids {
+		id := id
+		e.background(id, func(ctx context.Context) {
+			r, err := e.load(ctx, id)
+			if err != nil {
+				return
+			}
+			for _, n := range r.Nodes {
+				if n.Status == NLaeuft {
+					n.Status = NWartet
+				}
+			}
+			_ = e.save(ctx, r)
+			e.begin(ctx, id)
+		})
+	}
+}
+
+func guessMime(name, given string) string {
+	if given != "" && given != "application/octet-stream" {
+		return given
+	}
+	n := strings.ToLower(name)
+	switch {
+	case strings.HasSuffix(n, ".jpg"), strings.HasSuffix(n, ".jpeg"):
+		return "image/jpeg"
+	case strings.HasSuffix(n, ".png"):
+		return "image/png"
+	case strings.HasSuffix(n, ".webp"):
+		return "image/webp"
+	case strings.HasSuffix(n, ".pdf"):
+		return "application/pdf"
+	case strings.HasSuffix(n, ".heic"), strings.HasSuffix(n, ".heif"):
+		return "image/heic"
+	}
+	return given
+}

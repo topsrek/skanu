@@ -1,0 +1,35 @@
+# Ausschnitt für die Wissensbasis, zum Einfügen in die Compose-Datei des Projekts.
+# Pfade gelten ab dem Verzeichnis deploy/.
+#
+# kb hängt nur am internen Netz und veröffentlicht keine Ports. Die App erreicht
+# sie unter http://kb:8081 und reicht /api/kb und /kb/mcp nach außen durch.
+services:
+  kb:
+    build: ../kb
+    restart: unless-stopped
+    read_only: true
+    user: "65532:65532"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      KB_ADDR: ":8081"
+      KB_DATA: /data
+      KB_TOKEN_READ: "${KB_TOKEN_READ:?KB_TOKEN_READ fehlt}"
+      KB_TOKEN_WRITE: "${KB_TOKEN_WRITE:?KB_TOKEN_WRITE fehlt}"
+    volumes: ["kb-data:/data"]
+    networks: [kb-intern]
+
+  app:
+    environment:
+      SKANU_KB_URL: http://kb:8081
+      SKANU_KB_TOKEN_READ: "${KB_TOKEN_READ}"
+      SKANU_KB_TOKEN_WRITE: "${KB_TOKEN_WRITE}"
+    depends_on: [kb]
+    networks: [kb-intern, aussen]
+
+networks:
+  kb-intern: { internal: true }
+  aussen: {}
+
+volumes:
+  kb-data: {}

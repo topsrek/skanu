@@ -1,0 +1,165 @@
+// Command skanu is the app: API, live events, workflow engine, agents, log,
+// export and the web files. The knowledge base runs as its own service (kb/).
+package main
+
+import (
+	"bufio"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"skanu/app/internal/agent"
+	"skanu/app/internal/audit"
+	"skanu/app/internal/core"
+	"skanu/app/internal/events"
+	"skanu/app/internal/export"
+	"skanu/app/internal/httpapi"
+	"skanu/app/internal/kbclient"
+	"skanu/app/internal/settings"
+	"skanu/app/internal/store"
+	"skanu/app/internal/workflow"
+)
+
+func env(key, def string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return def
+}
+
+// loadDotEnv reads KEY=VALUE lines from .env in the working directory or its
+// parent. Variables that are already set keep their value.
+func loadDotEnv() {
+	for _, p := range []string{".env", filepath.Join("..", ".env")} {
+		f, err := os.Open(p)
+		if err != nil {
+			continue
+		}
+		sc := bufio.NewScanner(f)
+		for sc.Scan() {
+			line := strings.TrimSpace(strings.TrimPrefix(sc.Text(), "\ufeff"))
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			line = strings.TrimPrefix(line, "export ")
+			k, v, ok := strings.Cut(line, "=")
+			if !ok {
+				continue
+			}
+			k, v = strings.TrimSpace(k), strings.Trim(strings.TrimSpace(v), `"'`)
+			if _, set := os.LookupEnv(k); !set && k != "" {
+				os.Setenv(k, v)
+			}
+		}
+		f.Close()
+		log.Printf("Umgebung aus %s geladen", p)
+		return
+	}
+}
+
+func baseURL(addr string) string {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return "http://127.0.0.1:8080"
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	return "http://" + net.JoinHostPort(host, port)
+}
+
+func randomSecret() string {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		log.Fatalf("Zufallswert: %v", err)
+	}
+	return hex.EncodeToString(b)
+}
+
+func main() {
+	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
+	loadDotEnv()
+
+	addr := env("SKANU_ADDR", ":8080")
+	dataDir := env("SKANU_DATA", filepath.Join("data", "app"))
+	webDir := env("SKANU_WEB_DIR", filepath.Join("web", "dist"))
+
+	db, err := store.Open(dataDir)
+	if err != nil {
+		log.Fatalf("app.db lässt sich nicht öffnen: %v", err)
+	}
+	defer db.Close()
+
+	bus := events.New()
+	logger, err := audit.New(db, bus)
+	if err != nil {
+		log.Fatalf("Protokoll: %v", err)
+	}
+	blobs, err := store.NewBlobs(db, filepath.Join(dataDir, "blobs"))
+	if err != nil {
+		log.Fatalf("Zwischenablage: %v", err)
+	}
+	set, err := settings.New(db)
+	if err != nil {
+		log.Fatalf("Einstellungen: %v", err)
+	}
+	kb := kbclient.New(env("SKANU_KB_URL", "http://127.0.0.1:8081"), env("SKANU_KB_TOKEN_READ", "dev-read"), env("SKANU_KB_TOKEN_WRITE", "dev-write"))
+
+	deps := core.Deps{DB: db, Log: logger, Bus: bus, Blobs: blobs, KB: kb, Settings: set, BaseURL: env("SKANU_BASE_URL", baseURL(addr)), InternalSecret: randomSecret()}
+
+	mux := http.NewServeMux()
+	if err := workflow.Register(mux, deps); err != nil {
+		log.Fatalf("Workflows: %v", err)
+	}
+	if err := agent.Register(mux, deps); err != nil {
+		log.Fatalf("Agenten: %v", err)
+	}
+	if err := export.Register(mux, deps); err != nil {
+		log.Fatalf("Export: %v", err)
+	}
+	api := &httpapi.API{Log: logger, Bus: bus, Blobs: blobs, KB: kb, Settings: set, WebDir: webDir}
+	api.Register(mux)
+
+	srv := &http.Server{Addr: addr, Handler: httpapi.Recover(httpapi.BasicAuth(os.Getenv("SKANU_AUTH_USER"), os.Getenv("SKANU_AUTH_PASS"), deps.InternalSecret, mux)), ReadHeaderTimeout: 10 * time.Second}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+
+	go func() {
+		// Hold the head of the knowledge base's hash chain in the app's own
+		// log: whoever rewrites that chain later no longer matches this entry.
+		for i := 0; i < 20; i++ {
+			if seq, hash, err := kb.AuditHead(ctx); err == nil {
+				api.NoteHead(ctx, seq, hash)
+				return
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(3 * time.Second):
+			}
+		}
+		log.Printf("Wissensbasis unter %s nicht erreichbar", kb.BaseURL)
+	}()
+
+	go func() {
+		<-ctx.Done()
+		sctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		srv.Shutdown(sctx)
+	}()
+
+	log.Printf("skanu hört auf %s (Daten %s, Wissensbasis %s, Oberfläche %s)", addr, dataDir, kb.BaseURL, webDir)
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Fatalf("Server: %v", err)
+	}
+}
