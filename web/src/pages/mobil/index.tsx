@@ -1,7 +1,7 @@
 // Handy-Scanner unter /mobil. Live-Rückkamera, manueller oder Audio-Auslöser, Upload an POST /api/scans.
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, Check, ChevronDown, Image, Mic, MicOff } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, Flashlight, FlashlightOff, Image, Mic, MicOff } from "lucide-react";
 import { alsListe, anfrage, api } from "@/api/client";
 import type { Ereignis, Run, RunStatus, RunSummary } from "@/api/types";
 import { Initialen } from "@/components/bausteine";
@@ -257,6 +257,7 @@ export default function Mobil() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const dateiRef = useRef<HTMLInputElement>(null);
   const lebendig = useRef(true);
+  const videoTrackRef = useRef<MediaStreamTrack | null>(null);
   const kameraNameRef = useRef<string>("");
   const aufnahmeRef = useRef(false);
   const bekanntRef = useRef(new Set<string>());
@@ -271,6 +272,8 @@ export default function Mobil() {
   const [stapel, setStapel] = useState<Eintrag[]>([]);
   const [genommen, setGenommen] = useState(0);
   const [tonAktiv, setTonAktiv] = useState(false);
+  const [lichtAn, setLichtAn] = useState(false);
+  const [lichtHinweis, setLichtHinweis] = useState<string>();
 
   zuordnungRef.current = { abteilung, mitarbeiter: mitarbeiterWahl };
   const zuordnungText = [abteilung, mitarbeiterWahl].filter(Boolean).join(" · ");
@@ -416,10 +419,13 @@ export default function Mobil() {
           return;
         }
         lokal = stream;
-        const track = stream.getVideoTracks()[0];
+        const track = stream.getVideoTracks()[0] ?? null;
+        videoTrackRef.current = track;
         kameraNameRef.current = track?.label?.trim() ?? "";
         track?.addEventListener("ended", () => {
           if (weg) return;
+          videoTrackRef.current = null;
+          setLichtAn(false);
           setKameraHinweis("beendet");
         });
         video.srcObject = stream;
@@ -439,6 +445,15 @@ export default function Mobil() {
     );
     return () => {
       weg = true;
+      const track = videoTrackRef.current;
+      videoTrackRef.current = null;
+      if (track) {
+        try {
+          void track.applyConstraints({ advanced: [{ torch: false }] as unknown as MediaTrackConstraintSet[] }).catch(() => {});
+        } catch {
+          /* optional */
+        }
+      }
       lokal?.getTracks().forEach((t) => t.stop());
       if (video) video.srcObject = null;
     };
@@ -462,6 +477,28 @@ export default function Mobil() {
     void senden(new File([datei], name, { type: datei.type || "image/jpeg", lastModified: datei.lastModified || Date.now() }), {
       modus,
     });
+  };
+
+  const taschenlampeUmschalten = async () => {
+    const track = videoTrackRef.current;
+    if (!track || typeof track.applyConstraints !== "function") {
+      setLichtHinweis(t("Kamera ist noch nicht bereit.", "Camera is not ready yet."));
+      return;
+    }
+    const neu = !lichtAn;
+    setLichtHinweis(undefined);
+    try {
+      await track.applyConstraints({ advanced: [{ torch: neu }] as unknown as MediaTrackConstraintSet[] });
+      setLichtAn(neu);
+    } catch {
+      try {
+        await track.applyConstraints({ torch: neu } as unknown as MediaTrackConstraints);
+        setLichtAn(neu);
+      } catch {
+        setLichtAn(false);
+        setLichtHinweis(t("Taschenlampe wird von diesem Browser/Gerät nicht unterstützt.", "Flashlight is not supported on this browser/device."));
+      }
+    }
   };
 
   const sucherStarten = () => {
@@ -489,33 +526,46 @@ export default function Mobil() {
         <span className="mobil-kuerzel">
           <Initialen kuerzel={nutzer.kuerzel} title={nutzer.name} />
         </span>
-        <button
-          type="button"
-          className={`mobil-auto${tonAktiv ? " aktiv" : ""}`}
-          aria-pressed={tonAktiv}
-          title={t("Klick, Schnippen oder Zungenschnalzen löst das Foto aus", "Click, snap or tongue-click triggers capture")}
-          onClick={() => {
-            // Im Tap selbst entsperren, sonst bleibt der AudioContext auf iOS stumm.
-            if (!tonAktiv) audioEntsperren();
-            setTonAktiv(!tonAktiv);
-          }}
-        >
-          {tonAktiv ? <Mic aria-hidden="true" width={14} height={14} /> : <MicOff aria-hidden="true" width={14} height={14} />}
-          <span>{tonAktiv ? t("Klick: AN", "Click: ON") : t("Klick: AUS", "Click: OFF")}</span>
-          {tonAktiv && audio.bereit ? (
-            <span className="mobil-ton-pegel" aria-hidden="true">
-              <span style={{ width: `${Math.min(100, Math.round(audio.pegel * 220))}%` }} />
-            </span>
-          ) : null}
-        </button>
+        <div className="mobil-kopf-aktionen">
+          <button
+            type="button"
+            className={`mobil-auto mobil-licht${lichtAn ? " aktiv" : ""}`}
+            aria-pressed={lichtAn}
+            aria-label={lichtAn ? t("Taschenlampe aus", "Flashlight off") : t("Taschenlampe an", "Flashlight on")}
+            title={lichtAn ? t("Taschenlampe aus", "Flashlight off") : t("Taschenlampe an", "Flashlight on")}
+            onClick={() => void taschenlampeUmschalten()}
+          >
+            {lichtAn ? <Flashlight aria-hidden="true" width={15} height={15} /> : <FlashlightOff aria-hidden="true" width={15} height={15} />}
+            <span>{lichtAn ? t("Licht: AN", "Light: ON") : t("Licht", "Light")}</span>
+          </button>
+          <button
+            type="button"
+            className={`mobil-auto${tonAktiv ? " aktiv" : ""}`}
+            aria-pressed={tonAktiv}
+            title={t("Klick, Schnippen oder Zungenschnalzen löst das Foto aus", "Click, snap or tongue-click triggers capture")}
+            onClick={() => {
+              // Im Tap selbst entsperren, sonst bleibt der AudioContext auf iOS stumm.
+              if (!tonAktiv) audioEntsperren();
+              setTonAktiv(!tonAktiv);
+            }}
+          >
+            {tonAktiv ? <Mic aria-hidden="true" width={14} height={14} /> : <MicOff aria-hidden="true" width={14} height={14} />}
+            <span>{tonAktiv ? t("Klick: AN", "Click: ON") : t("Klick: AUS", "Click: OFF")}</span>
+            {tonAktiv && audio.bereit ? (
+              <span className="mobil-ton-pegel" aria-hidden="true">
+                <span style={{ width: `${Math.min(100, Math.round(audio.pegel * 220))}%` }} />
+              </span>
+            ) : null}
+          </button>
+        </div>
       </header>
 
       <section className="mobil-sucher" aria-label={t("Kamerasucher", "Camera viewfinder")}>
         <video ref={videoRef} className="mobil-video" autoPlay muted playsInline disablePictureInPicture />
         {blitz > 0 ? <div key={blitz} className="mobil-blitz" /> : null}
-        {kameraHinweis || audio.fehler ? (
+        {kameraHinweis || audio.fehler || lichtHinweis ? (
           <p className="mobil-kamera-hinweis" role="status">
-            {audio.fehler ? audioFehlerText(audio.fehler, t) : kameraHinweis ? kameraHinweisText(kameraHinweis, t) : null}
+            {lichtHinweis || (audio.fehler ? audioFehlerText(audio.fehler, t) : kameraHinweis ? kameraHinweisText(kameraHinweis, t) : null)}
           </p>
         ) : null}
         {startNoetig ? (

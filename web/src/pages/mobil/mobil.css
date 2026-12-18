@@ -53,6 +53,20 @@
   height: 1.75rem;
   font-size: 0.6875rem;
 }
+.mobil-kopf-aktionen {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.mobil-kopf-aktionen .mobil-auto {
+  margin-left: 0;
+}
+.mobil-licht.aktiv {
+  border-color: #facc15;
+  background: rgb(250 204 21 / 0.25);
+  color: #fef08a;
+}
 .mobil-auto {
   display: inline-flex;
   align-items: center;
