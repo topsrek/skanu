@@ -72,9 +72,9 @@ export function Layout() {
           ))}
         </nav>
         <div className="leiste-fuss">
-          <div className="leiste-zustand" title={live ? "Live-Ereignisse kommen an" : "Keine Live-Verbindung zur App"}>
+          <div className="leiste-zustand" title={live ? "Live-Verbindung aktiv" : "Keine Verbindung zur App"}>
             <span className={`punkt ${live ? "an" : "aus"}`} />
-            <span className="text">{istScheinbetrieb() ? "Scheinbetrieb mit Beispieldaten" : live ? "Live verbunden" : "Nicht verbunden"}</span>
+            <span className="text">{istScheinbetrieb() ? "Scheinbetrieb" : live ? "Live verbunden" : "Nicht verbunden"}</span>
             <button type="button" onClick={themaWechseln} aria-label={thema === "dark" ? "Helle Ansicht" : "Dunkle Ansicht"} title={thema === "dark" ? "Helle Ansicht" : "Dunkle Ansicht"}>
               {thema === "dark" ? <Sun /> : <Moon />}
             </button>

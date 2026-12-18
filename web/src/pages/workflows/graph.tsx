@@ -47,8 +47,8 @@ const FORM: Record<string, string> = {
 export const FORM_NAMEN: Record<string, string> = {
   anfang: "Eingang",
   ende: "Ablage",
-  modell: "Modell rechnet",
-  mensch: "Mensch wird gefragt",
+  modell: "Modell",
+  mensch: "Rückfrage",
   pruefung: "Prüfung",
   bild: "Bildschritt",
 };

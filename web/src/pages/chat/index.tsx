@@ -128,7 +128,7 @@ function NachrichtZeile(p: { m: ChatEintrag; nochmal?: () => void }) {
             {fehltSchluessel(m.fehler) ? (
               <>
                 {" "}
-                <Link to="/einstellungen">Schlüssel in den Einstellungen hinterlegen</Link>
+                <Link to="/einstellungen">In Einstellungen hinterlegen</Link>
               </>
             ) : null}
           </div>
@@ -313,7 +313,7 @@ export default function Chat() {
         model: stand.model,
         steps: stand.steps,
         citations: stand.citations as Citation[] | undefined,
-        fehler: stand.status === "fehler" ? (stand.message ?? "Der Dokumenten-Chat konnte nicht antworten.") : undefined,
+        fehler: stand.status === "fehler" ? (stand.message ?? "Keine Antwort erhalten.") : undefined,
         retryable: stand.retryable,
       };
       setNachrichten((alt) => [...alt, antwort]);
@@ -371,7 +371,6 @@ export default function Chat() {
   return (
     <Seite
       titel="Chat"
-      text="Fragen an die abgelegten Dokumente. Jede Aussage wird über Werkzeuge ermittelt und mit Belegen verknüpft."
       fest
       aktionen={
         <>
@@ -404,17 +403,14 @@ export default function Chat() {
       <div className="ch-seite">
         <div className="ch-verlauf" aria-live="polite">
           <div className="ch-verlauf-innen">
-            {verlaufFehler ? <Fehler text={`Der Gesprächsverlauf ließ sich nicht laden. ${verlaufFehler}`} /> : null}
+            {verlaufFehler ? <Fehler text={`Verlauf konnte nicht geladen werden: ${verlaufFehler}`} /> : null}
 
             {verlaufLaedt && !nachrichten.length ? (
-              <Laedt text="Gespräch lädt" />
+              <Laedt text="Lädt Gespräch" />
             ) : !nachrichten.length && !laufend ? (
               <section className="karte ch-start" aria-label="Einstieg">
                 <h2>Frag deine Wissensbasis</h2>
-                <p>
-                  Der Dokumenten-Chat durchsucht die abgelegten Dokumente, rechnet Summen und Anzahlen direkt in Go aus und
-                  setzt hinter jede Zahl einen überprüfbaren Beleg. Er ändert keine Daten.
-                </p>
+                <p>Antworten mit direktem Beleglink. Nur lesender Zugriff.</p>
                 <div className="ch-beispiele">
                   {BEISPIEL_FRAGEN.map((frage) => (
                     <button key={frage} type="button" className="ch-beispiel" onClick={() => void senden(frage)}>
@@ -455,8 +451,8 @@ export default function Chat() {
                         {laufSchrittAktiv
                           ? "Liest aus der Wissensbasis …"
                           : laufend.steps.length
-                            ? "Wertet Ergebnisse aus und schreibt die Antwort …"
-                            : "Prüft die Frage …"}
+                            ? "Schreibt Antwort …"
+                            : "Startet …"}
                       </div>
                     )}
                   </article>
@@ -492,7 +488,7 @@ export default function Chat() {
                     void senden();
                   }
                 }}
-                placeholder="Stelle eine Frage zu deinen abgelegten Dokumenten …"
+                placeholder="Frage an die Wissensbasis …"
               />
               {laufend ? (
                 <button type="button" className="knopf" onClick={abbrechen}>
@@ -507,7 +503,7 @@ export default function Chat() {
               )}
             </div>
             <div className="ch-hinweis-zeile">
-              <span>Enter zum Senden · Shift+Enter für Zeilenumbruch · Nur lesender Zugriff auf die Wissensbasis</span>
+              <span>Enter: Senden · Shift+Enter: Zeilenumbruch</span>
               <span className="daten">{conversationId}</span>
             </div>
           </form>

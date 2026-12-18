@@ -31,12 +31,12 @@ export default function Scannen() {
       const alle = Array.from(liste ?? []);
       const dateien = alle.filter((d) => ERLAUBT.includes(d.type) || ENDUNGEN.test(d.name));
       if (!dateien.length) {
-        if (alle.length) setMeld("Angenommen werden JPEG, PNG, WebP und PDF.");
+        if (alle.length) setMeld("Nur JPEG, PNG, WebP oder PDF.");
         return;
       }
       const hinweise: string[] = [];
       if (alle.length > dateien.length) {
-        hinweise.push(`${alle.length - dateien.length} Datei(en) übersprungen: nur JPEG, PNG, WebP und PDF.`);
+        hinweise.push(`${alle.length - dateien.length} übersprungen (nur JPEG, PNG, WebP, PDF).`);
       }
       setMeld(hinweise.length ? hinweise.join(" ") : undefined);
       setSendet(true);
@@ -91,24 +91,21 @@ export default function Scannen() {
   const klein = laeufe.length > 0;
 
   return (
-    <Seite
-      titel="Scannen"
-      text="Dateien hineinziehen. Jede Datei läuft Knoten für Knoten durch ihren Workflow; ist etwas unsicher, fragt skanu hier nach."
-    >
+    <Seite titel="Scannen">
       <div className="sc-seite" {...ziehen}>
         <div className={`sc-ablage passer${zieht ? " sc-zieht" : ""}${klein ? " sc-klein" : ""}`}>
           <Passermarken />
           <div className="sc-ablage-innen raster">
             <FileUp aria-hidden="true" className="sc-ablage-zeichen" />
             <div className="sc-ablage-text">
-              <strong>{zieht ? "Loslassen, dann geht es los" : "Belege hierher ziehen"}</strong>
-              <span className="gedaempft klein">Mehrere Dateien auf einmal. JPEG, PNG, WebP oder PDF.</span>
+              <strong>{zieht ? "Zum Starten loslassen" : "Belege hierher ziehen"}</strong>
+              <span className="gedaempft klein">JPEG, PNG, WebP oder PDF</span>
             </div>
             <div className="sc-ablage-wahl">
               <label className="klein gedaempft reihe">
                 Typ
                 <select className="auswahl" value={typVorgabe} onChange={(e) => setTypVorgabe(e.target.value)}>
-                  <option value="">selbst erkennen</option>
+                  <option value="">automatisch</option>
                   {(typen.daten ?? []).map((t) => (
                     <option key={t.id} value={t.id}>
                       {t.label}
@@ -137,7 +134,7 @@ export default function Scannen() {
         </div>
 
         {meld ? <Fehler text={meld} /> : null}
-        {fehler ? <Fehler text={`Läufe nicht ladbar: ${fehler}`} /> : null}
+        {fehler ? <Fehler text={`Läufe konnten nicht geladen werden: ${fehler}`} /> : null}
 
         {fragen.length > 0 ? (
           <section className="stapel" aria-label="Rückfragen">
@@ -153,7 +150,7 @@ export default function Scannen() {
 
         <section className="stapel" aria-label="Läufe">
           {klein ? <h2>Läufe</h2> : null}
-          {laedt && !klein ? <Laedt text="Läufe werden geladen" /> : null}
+          {laedt && !klein ? <Laedt text="Lädt Läufe" /> : null}
           {laeufe.map((l) => (
             <Laufzettel key={l.id} lauf={l} beiBild={setGross} />
           ))}
@@ -213,7 +210,7 @@ function Laufzettel({ lauf, beiBild }: { lauf: Run; beiBild: (b: { url: string; 
             <StatusMarke status={lauf.status} />
             {lauf.docType ? <span className="marke">{doktyp(lauf.docType)}</span> : null}
             {lauf.workflowId ? (
-              <Link className="marke marke-daten" to={`/workflows/${lauf.workflowId}`} title="Workflow und Fassung, die dieser Lauf benutzt" style={{ textDecoration: "none" }}>
+              <Link className="marke marke-daten" to={`/workflows/${lauf.workflowId}`} title="Verwendeter Workflow" style={{ textDecoration: "none" }}>
                 {lauf.workflowId}@{lauf.version}
               </Link>
             ) : null}
@@ -236,7 +233,7 @@ function Laufzettel({ lauf, beiBild }: { lauf: Run; beiBild: (b: { url: string; 
               </span>
             ) : null}
             <Link className="knopf" to={`/wissensbasis/${lauf.docId}`}>
-              In der Wissensbasis ansehen <ArrowRight aria-hidden="true" />
+              Dokument öffnen <ArrowRight aria-hidden="true" />
             </Link>
           </div>
         ) : null}
@@ -251,7 +248,7 @@ function Laufzettel({ lauf, beiBild }: { lauf: Run; beiBild: (b: { url: string; 
           </ol>
         ) : (
           <div className="reihe klein gedaempft" role="status">
-            <LoaderCircle className="dreht" width={14} height={14} aria-hidden="true" /> Datei ist angekommen, der Lauf beginnt …
+            <LoaderCircle className="dreht" width={14} height={14} aria-hidden="true" /> Lauf startet …
           </div>
         )}
 
@@ -275,7 +272,7 @@ function Laufzettel({ lauf, beiBild }: { lauf: Run; beiBild: (b: { url: string; 
         <div className="sc-lauf-fehler" role="alert">
           <AlertTriangle aria-hidden="true" width={15} height={15} />
           <span>
-            Fehler im Knoten <span className="daten">{fehlerKnoten}</span>: {lauf.nodes[fehlerKnoten]?.error ?? "ohne Angabe"}
+            Knoten <span className="daten">{fehlerKnoten}</span>: {lauf.nodes[fehlerKnoten]?.error ?? "unbekannter Fehler"}
           </span>
         </div>
       ) : null}
@@ -384,7 +381,7 @@ function Rueckfrage(p: { erste: boolean; lauf: Run; nodeId: string; typen: KbTyp
             {frage.reason ? <span className="marke marke-signal">{GRUND_NAMEN[frage.reason] ?? frage.reason}</span> : null}
             <span className="klein gedaempft kuerzen">{p.lauf.fileName}</span>
           </div>
-          <p className="sc-frage-satz">{frage.text || (typFrage ? "Was für ein Dokument ist das?" : "Bitte prüfen.")}</p>
+          <p className="sc-frage-satz">{frage.text || (typFrage ? "Dokumententyp wählen." : "Werte prüfen.")}</p>
         </div>
 
         {typFrage ? (
@@ -436,15 +433,15 @@ function Rueckfrage(p: { erste: boolean; lauf: Run; nodeId: string; typen: KbTyp
         ) : null}
 
         <label>
-          <span className="feldname">Anmerkung (wahlfrei, steht im Protokoll)</span>
-          <input className="eingabe" style={{ width: "100%" }} value={notiz} onChange={(e) => setNotiz(e.target.value)} />
+          <span className="feldname">Anmerkung</span>
+          <input className="eingabe" style={{ width: "100%" }} value={notiz} placeholder="Optional, wird protokolliert" onChange={(e) => setNotiz(e.target.value)} />
         </label>
 
         {fehler ? <Fehler text={fehler} /> : null}
         <div className="reihe">
           <button type="submit" className={`knopf${p.erste ? " knopf-haupt" : ""}`} disabled={sendet || fehltTyp}>
             {sendet ? <LoaderCircle className="dreht" aria-hidden="true" /> : <Check aria-hidden="true" />}
-            Antworten und fortsetzen
+            Fortsetzen
           </button>
           <button type="button" className="knopf knopf-still" disabled={sendet} onClick={() => void senden("verwerfen")}>
             Datei verwerfen

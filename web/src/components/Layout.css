@@ -145,10 +145,11 @@
 }
 .seite-kopf {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: var(--abstand-4);
-  padding: var(--abstand-5) var(--abstand-6) var(--abstand-4);
+  min-height: 3.75rem;
+  padding: var(--abstand-4) var(--abstand-6);
   border-bottom: var(--linie-fein) solid var(--farbe-linie);
   flex: none;
 }

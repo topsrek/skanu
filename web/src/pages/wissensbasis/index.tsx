@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { FileText, Pencil, Search, X } from "lucide-react";
+import { Search, X } from "lucide-react";
 import { api } from "@/api/client";
 import type { KbDokumentKurz, KbTreffer, KbTyp } from "@/api/types";
 import { Seite } from "@/components/Layout";
@@ -77,7 +77,7 @@ export default function Wissensbasis() {
   const oeffnen = (id: string) => navigieren(`/wissensbasis/${encodeURIComponent(id)}`);
 
   return (
-    <Seite titel="Wissensbasis" text="Abgelegte Dokumente nach Typ. Jede Korrektur legt eine neue Fassung an." fest>
+    <Seite titel="Wissensbasis" fest>
       <div className="kb">
         <aside className="kb-typen" aria-label="Dokumententypen">
           <label className="kb-suche">
@@ -124,7 +124,7 @@ export default function Wissensbasis() {
                 <Laedt text="Sucht" />
               ) : treffer.daten.length === 0 ? (
                 <Leer titel="Nichts gefunden.">
-                  <span>Kein Dokument enthält „{frage}“{typ ? ` im Typ ${typName(typ)}` : ""}.</span>
+                  <span>Keine Treffer für „{frage}“{typ ? ` in ${typName(typ)}` : ""}.</span>
                 </Leer>
               ) : (
                 treffer.daten.map((t) => (
@@ -142,9 +142,8 @@ export default function Wissensbasis() {
             ) : !liste.daten ? (
               <Laedt />
             ) : dokumente.length === 0 ? (
-              <Leer titel={typ ? `Noch kein Dokument vom Typ ${typName(typ)}.` : "Die Wissensbasis ist leer."}>
-                <span>Was du scannst, landet hier, samt Original, bereinigtem Bild und Feldern.</span>
-                <Link to="/">Zum Scannen</Link>
+              <Leer titel={typ ? `Keine Dokumente vom Typ ${typName(typ)}.` : "Keine Dokumente."}>
+                <Link to="/">Beleg scannen</Link>
               </Leer>
             ) : (
               dokumente.map((d) => {
@@ -185,25 +184,16 @@ export default function Wissensbasis() {
             />
           ) : ganzLeer ? (
             <div className="kb-platz raster">
-              
-              <Leer titel="Noch nichts abgelegt.">
-                <span>Scanne ein Dokument. Danach findest du es hier mit Original, bereinigtem Bild und Feldern.</span>
+              <Leer titel="Noch keine Dokumente.">
                 <Link className="knopf" to="/">
-                  Zum Scannen
+                  Beleg scannen
                 </Link>
               </Leer>
             </div>
           ) : (
             <div className="kb-platz raster">
-              <Leer titel="Kein Dokument gewählt.">
-                <span className="reihe">
-                  <FileText width={15} height={15} aria-hidden="true" />
-                  Wähle links ein Dokument.
-                </span>
-                <span className="reihe">
-                  <Pencil width={15} height={15} aria-hidden="true" />
-                  Ein Klick auf einen Wert korrigiert ihn.
-                </span>
+              <Leer titel="Dokument links auswählen.">
+                <span>Werte lassen sich direkt im Feld korrigieren.</span>
               </Leer>
             </div>
           )}

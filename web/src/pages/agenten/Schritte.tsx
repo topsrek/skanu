@@ -32,7 +32,7 @@ function Schritt({ s, schreibt }: { s: AgentStep; schreibt: boolean }) {
         <div className="ag-schritt-kopf">
           <code className="ag-werkzeug">{s.tool}</code>
           {schreibt ? (
-            <span className="ag-schreibt" title="Dieses Werkzeug ändert etwas">
+            <span className="ag-schreibt" title="Schreibendes Werkzeug">
               <PenLine aria-hidden="true" />
               schreibt
             </span>
@@ -43,7 +43,7 @@ function Schritt({ s, schreibt }: { s: AgentStep; schreibt: boolean }) {
               <span>{argumenteKurz(s.args)}</span>
             </button>
           ) : (
-            <span className="ag-argumente-leer">ohne Argumente</span>
+            <span className="ag-argumente-leer">–</span>
           )}
         </div>
         {offen && args ? <pre className="ag-json">{typeof s.args === "string" ? s.args : JSON.stringify(s.args, null, 2)}</pre> : null}

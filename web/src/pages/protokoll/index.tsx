@@ -69,10 +69,10 @@ function Kette() {
     <div className={`pr-kette-zeile${k.ok ? "" : " pr-kette-bruch"}`} role={k.ok ? undefined : "alert"}>
       {k.ok ? <ShieldCheck aria-hidden="true" /> : <AlertTriangle aria-hidden="true" />}
       <span>
-        <strong>{k.ok ? `${name} geprüft:` : `Fehler: ${name} ist unterbrochen.`}</strong>{" "}
+        <strong>{k.ok ? `${name} geprüft:` : `${name} unterbrochen:`}</strong>{" "}
         {k.ok
           ? `${zahl(k.entries)} ${k.entries === 1 ? "Eintrag" : "Einträge"}, unverändert`
-          : `${zahl(k.entries)} Einträge geprüft, mindestens einer wurde nachträglich verändert.${zusatz ? " " + zusatz : ""}`}
+          : `${zahl(k.entries)} Einträge geprüft, nachträglich verändert.${zusatz ? " " + zusatz : ""}`}
       </span>
       <span className="pr-hash" title={k.head ? `Kopf-Hash: ${k.head}` : undefined}>
         <Link2 aria-hidden="true" />
@@ -97,13 +97,13 @@ function Kette() {
           <div className="pr-kette-zeile pr-kette-bruch" role="alert">
             <AlertTriangle aria-hidden="true" />
             <span>
-              <strong>Fehler:</strong> Die Kette ließ sich nicht prüfen. {fehler}
+              <strong>Prüfung fehlgeschlagen:</strong> {fehler}
             </span>
           </div>
         ) : !stand ? (
           <div className="pr-kette-zeile gedaempft">
             <LoaderCircle className="dreht" aria-hidden="true" />
-            <span>Kette wird geprüft …</span>
+            <span>Prüft Kette …</span>
           </div>
         ) : (
           <>
@@ -125,7 +125,7 @@ function Kette() {
               <div className="pr-kette-zeile pr-kette-bruch" role="alert">
                 <AlertTriangle aria-hidden="true" />
                 <span>
-                  <strong>Fehler: Gemerkter Kopf-Hash der Wissensbasis fehlt.</strong> Eintrag {stand.notedHead.seq} ({hashKurz(stand.notedHead.hash)}) stimmt nicht mehr mit dem zuletzt von der App gemerkten Stand überein.
+                  <strong>Kopf-Hash der Wissensbasis weicht ab:</strong> Eintrag {stand.notedHead.seq} ({hashKurz(stand.notedHead.hash)}) stimmt nicht mit dem gemerkten Stand überein.
                 </span>
               </div>
             ) : null}
@@ -138,11 +138,9 @@ function Kette() {
               : null}
           </>
         )}
-        <p className="pr-kette-text">
-          Jeder Eintrag trägt den Hash des vorigen. Wer einen alten Eintrag ändert oder löscht, bricht die Kette, und die Prüfung fällt
-          auf.
-          {geprueft ? <span className="schwach"> Zuletzt geprüft um {datumZeit(geprueft).split(", ")[1]}.</span> : null}
-        </p>
+        {geprueft ? (
+          <p className="pr-kette-text schwach">Geprüft um {datumZeit(geprueft).split(", ")[1]}</p>
+        ) : null}
       </div>
       <button type="button" className="knopf" onClick={pruefen} disabled={laedt}>
         <RefreshCw aria-hidden="true" className={laedt ? "dreht" : undefined} />
@@ -219,7 +217,7 @@ function Eintrag(p: { e: LogEntry; offen: boolean; neu: boolean; ziel: boolean; 
           ) : null}
           {hatVergleich ? (
             <div className="pr-block">
-              <h4>Vorher und nachher</h4>
+              <h4>Änderung</h4>
               <VorherNachherListe vorher={flach(e.before)} nachher={flach(e.after)} />
             </div>
           ) : null}
@@ -462,7 +460,7 @@ export default function Protokoll() {
     });
 
   return (
-    <Seite titel="Protokoll" text="Wer hat wann was getan. Jede Änderung an Workflow, Schema und Daten und jeder Werkzeugaufruf eines Agenten.">
+    <Seite titel="Protokoll">
       <div className="pr-seite">
         <Kette />
 
@@ -526,7 +524,7 @@ export default function Protokoll() {
           ) : null}
         </form>
 
-        {fehler ? <Fehler text={`Das Protokoll ließ sich nicht laden. ${fehler}`} /> : null}
+        {fehler ? <Fehler text={`Protokoll konnte nicht geladen werden: ${fehler}`} /> : null}
         {warnung ? (
           <div className="hinweis hinweis-warnung" role="status">
             <AlertTriangle aria-hidden="true" />
@@ -535,7 +533,7 @@ export default function Protokoll() {
         ) : null}
         {gesucht === "fehlt" ? (
           <Fehler>
-            Der Eintrag <code>{zielId}</code> wurde nicht gefunden.
+            Eintrag <code>{zielId}</code> nicht gefunden.
           </Fehler>
         ) : null}
 
@@ -549,10 +547,10 @@ export default function Protokoll() {
             <span>Begründung</span>
           </div>
           {laedt && !eintraege.length ? (
-            <Laedt text="Protokoll lädt" />
+            <Laedt text="Lädt Protokoll" />
           ) : !eintraege.length && !fehler ? (
-            <Leer titel={gefiltert ? "Kein Eintrag passt zu diesem Filter." : "Noch kein Eintrag."}>
-              {gefiltert ? "Nimm einen Filter heraus oder suche nach etwas anderem." : "Sobald etwas gescannt, geändert oder von einem Agenten getan wird, steht es hier."}
+            <Leer titel={gefiltert ? "Keine Treffer." : "Keine Einträge."}>
+              {gefiltert ? "Filter anpassen oder leeren." : "Scans, Änderungen und Agentenläufe erscheinen hier."}
             </Leer>
           ) : (
             eintraege.map((e) => (
@@ -571,8 +569,8 @@ export default function Protokoll() {
 
         <div className="pr-fuss">
           <span className="schwach klein">
-            {eintraege.length ? `${zahl(eintraege.length)} ${eintraege.length === 1 ? "Eintrag" : "Einträge"} geladen, neueste zuerst` : ""}
-            {gesucht === "sucht" ? " · Eintrag wird gesucht …" : ""}
+            {eintraege.length ? `${zahl(eintraege.length)} ${eintraege.length === 1 ? "Eintrag" : "Einträge"}` : ""}
+            {gesucht === "sucht" ? " · Sucht Eintrag …" : ""}
           </span>
           {mehr ? (
             <button type="button" className="knopf" onClick={aeltere} disabled={laedtMehr}>
@@ -580,7 +578,7 @@ export default function Protokoll() {
               Ältere laden
             </button>
           ) : eintraege.length ? (
-            <span className="schwach klein">Anfang des Protokolls erreicht</span>
+            <span className="schwach klein">Alle Einträge geladen</span>
           ) : null}
         </div>
       </div>

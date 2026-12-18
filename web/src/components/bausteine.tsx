@@ -140,7 +140,7 @@ export function VorherNachherListe({ vorher, nachher }: { vorher: unknown; nachh
   const a = istObj(vorher) ? vorher : {};
   const b = istObj(nachher) ? nachher : {};
   const schluessel = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
-  if (!schluessel.length) return <span className="schwach klein">keine Änderung an den Werten</span>;
+  if (!schluessel.length) return <span className="schwach klein">unverändert</span>;
   return (
     <dl style={{ display: "grid", gridTemplateColumns: "max-content minmax(0,1fr)", gap: "var(--abstand-1) var(--abstand-3)", margin: 0 }}>
       {schluessel.map((k) => (
@@ -159,7 +159,7 @@ export function VorherNachherListe({ vorher, nachher }: { vorher: unknown; nachh
 export function ProtokollVerweis({ id }: { id?: string | null }) {
   if (!id) return null;
   return (
-    <Link to={`/protokoll?eintrag=${encodeURIComponent(id)}`} className="marke marke-daten" title="Im Protokoll ansehen" style={{ textDecoration: "none" }}>
+    <Link to={`/protokoll?eintrag=${encodeURIComponent(id)}`} className="marke marke-daten" title="Im Protokoll öffnen" style={{ textDecoration: "none" }}>
       {id}
     </Link>
   );

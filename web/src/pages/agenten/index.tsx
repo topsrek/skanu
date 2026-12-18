@@ -91,7 +91,7 @@ function AgentKarte(p: {
                 <span
                   key={info.name}
                   className={`ag-tool${info.schreibt ? " ag-tool-schreibt" : ""}`}
-                  title={info.description || (info.schreibt ? "Schreibendes Werkzeug (erzeugt Auftrag oder Vorschlag)" : "Lesendes Werkzeug")}
+                  title={info.description || (info.schreibt ? "Schreibend" : "Lesend")}
                 >
                   {info.schreibt ? <PenLine aria-hidden="true" /> : null}
                   {info.name}
@@ -117,7 +117,7 @@ function AgentKarte(p: {
               ) : null}
             </>
           ) : (
-            <span className="schwach">Noch kein Lauf</span>
+            <span className="schwach">Kein Lauf</span>
           )}
         </dd>
       </dl>
@@ -128,7 +128,7 @@ function AgentKarte(p: {
           {fehltSchluessel(p.startFehler) ? (
             <>
               {" "}
-              <Link to="/einstellungen">Schlüssel in den Einstellungen hinterlegen</Link>
+              <Link to="/einstellungen">In Einstellungen hinterlegen</Link>
             </>
           ) : null}
         </Fehler>
@@ -136,13 +136,10 @@ function AgentKarte(p: {
 
       <div className="ag-karte-fuss">
         {istChat ? (
-          <>
-            <span className="schwach klein">Arbeitet im Dokumenten-Chat auf deine Fragen.</span>
-            <Link to="/chat" className="knopf">
-              <MessageSquare aria-hidden="true" />
-              Chat öffnen
-            </Link>
-          </>
+          <Link to="/chat" className="knopf">
+            <MessageSquare aria-hidden="true" />
+            Chat öffnen
+          </Link>
         ) : (
           <div className="ag-start-gruppe">
             {istAnalyst ? (
@@ -164,7 +161,7 @@ function AgentKarte(p: {
               disabled={p.startet || p.laeuft}
             >
               {p.startet || p.laeuft ? <LoaderCircle className="dreht" aria-hidden="true" /> : <Play aria-hidden="true" />}
-              {p.laeuft ? "Läuft …" : "Jetzt ausführen"}
+              {p.laeuft ? "Läuft …" : "Ausführen"}
             </button>
           </div>
         )}
@@ -241,32 +238,32 @@ function LaufZeile(p: {
               <h3>Werkzeugaufrufe</h3>
               <Link to={protokollUrl} className="klein reihe">
                 <ExternalLink width={13} height={13} aria-hidden="true" />
-                Im Protokoll ansehen
+                Im Protokoll
               </Link>
             </div>
             {p.detailLaedt && !lauf.steps.length ? (
-              <Laedt text="Schritte laden" />
+              <Laedt text="Lädt Schritte" />
             ) : lauf.steps.length ? (
               <Schritte schritte={lauf.steps} schreibend={p.schreibend} />
             ) : !laeuft ? (
-              <p className="schwach klein">Keine Werkzeugaufrufe in diesem Lauf.</p>
+              <p className="schwach klein">Keine Werkzeugaufrufe.</p>
             ) : null}
 
             {laeuft ? (
               <div className="ag-arbeitet" role="status" aria-live="polite">
                 <span className="punkt punkt-laeuft" aria-hidden="true" />
                 {schrittLaeuft
-                  ? "Werkzeug wird ausgeführt …"
+                  ? "Führt Werkzeug aus …"
                   : lauf.steps.length
-                    ? "Agent wertet die Ergebnisse aus …"
-                    : "Agent startet und prüft den Stand …"}
+                    ? "Wertet Ergebnisse aus …"
+                    : "Startet …"}
               </div>
             ) : null}
           </div>
 
           {lauf.proposals && lauf.proposals.length > 0 ? (
             <div className="ag-detail-block">
-              <h3>Vorschläge und Änderungen</h3>
+              <h3>Vorschläge</h3>
               <ul className="ag-vorschlaege">
                 {lauf.proposals.map((pr) => (
                   <li key={pr.proposalId} className="ag-vorschlag">
@@ -290,7 +287,7 @@ function LaufZeile(p: {
 
           {fehler || lauf.message ? (
             <Fehler>
-              {lauf.message || "Der Lauf ist fehlgeschlagen."}
+              {lauf.message || "Lauf fehlgeschlagen."}
               {fehltSchluessel(lauf.message) ? (
                 <>
                   {" "}
@@ -614,7 +611,6 @@ export default function Agenten() {
   return (
     <Seite
       titel="Agenten"
-      text="Die vier Agenten mit ihren Werkzeugen und alle Läufe Schritt für Schritt."
       aktionen={
         <button type="button" className="knopf" onClick={laden} disabled={laedt}>
           <RefreshCw aria-hidden="true" className={laedt ? "dreht" : undefined} />
@@ -623,10 +619,10 @@ export default function Agenten() {
       }
     >
       <div className="ag-seite">
-        {fehler ? <Fehler text={`Die Agenten ließen sich nicht laden. ${fehler}`} /> : null}
+        {fehler ? <Fehler text={`Agenten konnten nicht geladen werden: ${fehler}`} /> : null}
 
         {laedt && !agenten.length ? (
-          <Laedt text="Agenten laden" />
+          <Laedt text="Lädt Agenten" />
         ) : (
           <section className="ag-karten" aria-label="Die vier Agenten">
             {agenten.map((a) => {
@@ -689,10 +685,10 @@ export default function Agenten() {
             </div>
 
             {laedt && !laeufe.length ? (
-              <Laedt text="Läufe laden" />
+              <Laedt text="Lädt Läufe" />
             ) : !gefiltert.length ? (
-              <Leer titel={filterAgent ? `Noch kein Lauf für ${agentName(filterAgent)}.` : "Noch kein Agentenlauf."}>
-                Starte oben einen Agenten über „Jetzt ausführen“ oder stelle im Chat eine Frage.
+              <Leer titel={filterAgent ? `Keine Läufe für ${agentName(filterAgent)}.` : "Keine Läufe."}>
+                Oben einen Agenten starten oder im Chat fragen.
               </Leer>
             ) : (
               gefiltert.map((l) => (

@@ -11,64 +11,59 @@ import "./einstellungen.css";
 interface FeldDef {
   key: keyof EinstellungenWerte & string;
   label: string;
-  hinweis: string;
+  hinweis?: string;
   geheim?: boolean;
   platzhalter?: string;
 }
 
-const GRUPPEN: { titel: string; text: string; felder: FeldDef[] }[] = [
+const GRUPPEN: { titel: string; felder: FeldDef[] }[] = [
   {
-    titel: "Liquid (Bild- und Texterkennung)",
-    text: "Schnittstelle für Dokumentenerkennung, Feldrahmen und OCR.",
+    titel: "Liquid (Bild & OCR)",
     felder: [
       {
         key: "liquidApiKey",
-        label: "Liquid API-Schlüssel",
-        hinweis: "Wird maskiert angezeigt. Leer lassen, um den gespeicherten Schlüssel beizubehalten.",
+        label: "API-Schlüssel",
+        hinweis: "Leer lassen zum Beibehalten.",
         geheim: true,
-        platzhalter: "Neuen Schlüssel eingeben …",
+        platzhalter: "Neuer Schlüssel",
       },
       {
         key: "liquidBaseUrl",
-        label: "Liquid Basis-URL",
-        hinweis: "Adresse der Liquid-API.",
+        label: "Basis-URL",
         platzhalter: "https://api.liquid.ai",
       },
       {
         key: "visionModel",
-        label: "Bildmodell (Vision)",
-        hinweis: "Modell für Dokumenttyp, Rahmen und Felder.",
-        platzhalter: "d1.2-ultra",
+        label: "Bildmodell",
+        hinweis: "Dokumenttyp, Rahmen, Felder",
+        platzhalter: "d1.3-ultra",
       },
       {
         key: "ocrModel",
-        label: "Texterkennung (OCR)",
-        hinweis: "Modell für den Baustein „Text erkennen“.",
+        label: "OCR-Modell",
         platzhalter: "lfm3-vl-2b",
       },
     ],
   },
   {
-    titel: "Sprachmodell für Agenten (xAI / LLM)",
-    text: "OpenAI-kompatible Schnittstelle für Workflow-Analyst, Schema-Kurator, Export-Berater und Chat.",
+    titel: "Sprachmodell (Agenten)",
     felder: [
       {
         key: "llmApiKey",
-        label: "xAI / LLM API-Schlüssel",
-        hinweis: "Wird maskiert angezeigt. Leer lassen, um den gespeicherten Schlüssel beizubehalten.",
+        label: "API-Schlüssel",
+        hinweis: "Leer lassen zum Beibehalten.",
         geheim: true,
-        platzhalter: "Neuen Schlüssel eingeben …",
+        platzhalter: "Neuer Schlüssel",
       },
       {
         key: "llmBaseUrl",
-        label: "LLM Basis-URL",
-        hinweis: "OpenAI-kompatibler Endpunkt.",
+        label: "Basis-URL",
+        hinweis: "OpenAI-kompatibel",
         platzhalter: "https://api.x.ai/v1",
       },
       {
         key: "llmModel",
-        label: "Sprachmodell",
-        hinweis: "Modellkennung für die vier App-Agenten.",
+        label: "Modell",
         platzhalter: "grok-4.7",
       },
     ],
@@ -76,10 +71,10 @@ const GRUPPEN: { titel: string; text: string; felder: FeldDef[] }[] = [
 ];
 
 const DIENSTE: { key: keyof Health; name: string; beschreibung: string }[] = [
-  { key: "app", name: "App", beschreibung: "Backend und Workflow-Engine" },
-  { key: "kb", name: "Wissensbasis", beschreibung: "Dokumente, Schema und Hash-Kette" },
-  { key: "liquid", name: "Liquid", beschreibung: "Bild- und Texterkennung" },
-  { key: "llm", name: "Sprachmodell", beschreibung: "Agenten und Dokumenten-Chat" },
+  { key: "app", name: "App", beschreibung: "Backend & Workflows" },
+  { key: "kb", name: "Wissensbasis", beschreibung: "Dokumente & Schema" },
+  { key: "liquid", name: "Liquid", beschreibung: "Bild & OCR" },
+  { key: "llm", name: "Sprachmodell", beschreibung: "Agenten & Chat" },
 ];
 
 function herkunftMarke(quelle?: string): { text: string; klasse: string } {
@@ -251,10 +246,10 @@ export default function EinstellungenSeite() {
   };
 
   return (
-    <Seite titel="Einstellungen" text="API-Schlüssel, Modelle, Adressen und Zustand der Anbindungen.">
+    <Seite titel="Einstellungen">
       <div className="ei-seite">
-        {fehler ? <Fehler text={`Einstellungen ließen sich nicht laden. ${fehler}`} /> : null}
-        {speicherFehler ? <Fehler text={`Speichern fehlgeschlagen. ${speicherFehler}`} /> : null}
+        {fehler ? <Fehler text={`Einstellungen konnten nicht geladen werden: ${fehler}`} /> : null}
+        {speicherFehler ? <Fehler text={`Speichern fehlgeschlagen: ${speicherFehler}`} /> : null}
         {gespeichertText ? (
           <div className="hinweis hinweis-erfolg" role="status">
             <Check aria-hidden="true" />
@@ -263,14 +258,13 @@ export default function EinstellungenSeite() {
         ) : null}
 
         {laedt && !geladen ? (
-          <Laedt text="Einstellungen laden" />
+          <Laedt text="Lädt Einstellungen" />
         ) : geladen ? (
           <form className="ei-form" onSubmit={speichern} autoComplete="off">
             {GRUPPEN.map((gruppe) => (
               <section key={gruppe.titel} className="karte ei-gruppe">
                 <div className="ei-gruppe-kopf">
                   <h2>{gruppe.titel}</h2>
-                  <span className="klein gedaempft">{gruppe.text}</span>
                 </div>
                 <div className="ei-felder">
                   {gruppe.felder.map((f) => {
@@ -346,28 +340,28 @@ export default function EinstellungenSeite() {
                           {f.geheim ? (
                             <div className="ei-maskiert">
                               {istGeloescht ? (
-                                <span>Der in der App gespeicherte Schlüssel wird beim Speichern entfernt.</span>
+                                <span>Wird beim Speichern entfernt.</span>
                               ) : aktuellerWert ? (
                                 <>
                                   <span>Aktuell:</span>
                                   <code>{aktuellerWert}</code>
                                 </>
                               ) : (
-                                <span>Kein Schlüssel hinterlegt.</span>
+                                <span>Nicht gesetzt.</span>
                               )}
                             </div>
                           ) : null}
 
-                          <span className="winzig gedaempft">{f.hinweis}</span>
+                          {f.hinweis ? <span className="winzig gedaempft">{f.hinweis}</span> : null}
 
                           {f.key === "liquidBaseUrl" && liquidUrlGeaendertOhneKey ? (
                             <span className="ei-warnung">
-                              Wird die Basis-URL geändert, muss der zugehörige Liquid-Schlüssel neu eingegeben werden; sonst wird der alte Schlüssel gelöscht.
+                              Bei neuer Basis-URL den API-Schlüssel neu eingeben, sonst wird der alte entfernt.
                             </span>
                           ) : null}
                           {f.key === "llmBaseUrl" && llmUrlGeaendertOhneKey ? (
                             <span className="ei-warnung">
-                              Wird die Basis-URL geändert, muss der zugehörige LLM-Schlüssel neu eingegeben werden; sonst wird der alte Schlüssel gelöscht.
+                              Bei neuer Basis-URL den API-Schlüssel neu eingeben, sonst wird der alte entfernt.
                             </span>
                           ) : null}
                         </div>
@@ -381,8 +375,8 @@ export default function EinstellungenSeite() {
             <div className="ei-fuss">
               <span className="klein gedaempft">
                 {hatAenderungen
-                  ? `${geaenderteSchluessel.size} ${geaenderteSchluessel.size === 1 ? "Feld geändert" : "Felder geändert"} – beim Speichern werden nur geänderte Felder gesendet.`
-                  : "Keine ungespeicherten Änderungen."}
+                  ? `${geaenderteSchluessel.size} ${geaenderteSchluessel.size === 1 ? "Feld" : "Felder"} geändert`
+                  : "Alles gespeichert."}
               </span>
               <div className="reihe">
                 {hatAenderungen ? (
@@ -392,24 +386,24 @@ export default function EinstellungenSeite() {
                 ) : null}
                 <button type="submit" className="knopf knopf-haupt" disabled={!hatAenderungen || speichert}>
                   {speichert ? <LoaderCircle className="dreht" aria-hidden="true" /> : <Save aria-hidden="true" />}
-                  Änderungen speichern
+                  Einstellungen speichern
                 </button>
               </div>
             </div>
           </form>
         ) : null}
 
-        <section className="karte ei-gruppe" aria-label="Zustand der Anbindungen">
+        <section className="karte ei-gruppe" aria-label="Anbindungen">
           <div className="ei-gruppe-kopf">
             <div>
-              <h2>Zustand der Anbindungen</h2>
+              <h2>Anbindungen</h2>
               <span className="winzig gedaempft">
-                Automatische Prüfung alle 10 s{geprueftUm ? ` · zuletzt um ${uhrzeit(geprueftUm)}` : ""}
+                Prüfung alle 10 s{geprueftUm ? ` · ${uhrzeit(geprueftUm)}` : ""}
               </span>
             </div>
             <button type="button" className="knopf knopf-klein" onClick={healthPruefen} disabled={healthLaedt}>
               <RefreshCw aria-hidden="true" className={healthLaedt ? "dreht" : undefined} />
-              Jetzt prüfen
+              Prüfen
             </button>
           </div>
 

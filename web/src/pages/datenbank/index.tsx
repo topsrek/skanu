@@ -140,7 +140,6 @@ export default function Datenbank() {
   return (
     <Seite
       titel="Datenbank"
-      text="Rohansicht aller abgelegten Dokumente nach Dokumententyp. Klick auf eine Zeile öffnet das Dokument in der Wissensbasis."
       fest
       aktionen={
         <button
@@ -160,11 +159,11 @@ export default function Datenbank() {
       <div className="db-gestell">
         <aside className="db-typen" aria-label="Dokumententypen">
           <div className="db-typen-kopf">
-            <span>Dokumententypen</span>
+            <span>Typen</span>
             <span className="daten">{zahl(typen.length)}</span>
           </div>
           {typenLaedt && !typen.length ? (
-            <Laedt text="Typen laden" />
+            <Laedt text="Lädt Typen" />
           ) : typenFehler ? (
             <div className="karte-innen">
               <Fehler text={typenFehler} />
@@ -214,14 +213,12 @@ export default function Datenbank() {
 
               {datenFehler ? (
                 <div className="db-fehler-rahmen">
-                  <Fehler text={`Dokumente konnten nicht geladen werden. ${datenFehler}`} />
+                  <Fehler text={`Fehler beim Laden: ${datenFehler}`} />
                 </div>
               ) : datenLaedt && !dokumente.length ? (
-                <Laedt text="Dokumente laden" />
+                <Laedt text="Lädt Dokumente" />
               ) : !dokumente.length ? (
-                <Leer titel={`Noch keine Dokumente vom Typ „${aktuellerTyp?.label || doktyp(gewaehlterTyp)}“.`}>
-                  Sobald ein Dokument dieses Typs abgelegt wird, erscheint es hier mit allen Feldern als Zeile.
-                </Leer>
+                <Leer titel={`Keine Dokumente (${aktuellerTyp?.label || doktyp(gewaehlterTyp)}).`} />
               ) : (
                 <div className="db-tabelle-rahmen">
                   <table className="tabelle db-tabelle">

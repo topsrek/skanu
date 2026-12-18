@@ -321,22 +321,22 @@ export default function Workflows() {
   // ---------- Darstellung ----------
   if (liste.fehler && !liste.daten) {
     return (
-      <Seite titel="Workflows" text="Graph, Änderungsverlauf und Vorschläge der Agenten.">
+      <Seite titel="Workflows">
         <Fehler text={liste.fehler} />
       </Seite>
     );
   }
   if (!liste.daten) {
     return (
-      <Seite titel="Workflows" text="Graph, Änderungsverlauf und Vorschläge der Agenten.">
-        <Laedt text="Workflows werden geladen" />
+      <Seite titel="Workflows">
+        <Laedt text="Lädt Workflows" />
       </Seite>
     );
   }
   if (!liste.daten.length || !id) {
     return (
-      <Seite titel="Workflows" text="Graph, Änderungsverlauf und Vorschläge der Agenten.">
-        <Leer titel="Noch kein Workflow angelegt.">Beim ersten Start legt skanu je Dokumententyp einen Workflow an.</Leer>
+      <Seite titel="Workflows">
+        <Leer titel="Keine Workflows vorhanden." />
       </Seite>
     );
   }
@@ -346,7 +346,7 @@ export default function Workflows() {
   const andereFassungen = (fassungenListe ?? []).filter((f) => f.version !== gezeigtV);
 
   return (
-    <Seite titel="Workflows" text="Jede Fassung ist nachlesbar: wer sie geändert hat, warum, und was sich im Graphen unterscheidet." fest>
+    <Seite titel="Workflows" fest>
       <div className="wf-seite">
         <section className="wf-mitte">
           <div className="wf-auswahl" role="tablist" aria-label="Workflow wählen">
@@ -369,9 +369,8 @@ export default function Workflows() {
           <div className="wf-leiste">
             {vorschlag ? (
               <>
-                <span className="wf-leiste-titel">Vorschau</span>
-                <span className="gedaempft klein">
-                  So sähe Fassung <code>{(aktuell ?? 0) + 1}</code> aus, wenn du den Vorschlag annimmst.
+                <span className="wf-leiste-titel">
+                  Vorschau · Fassung <code>{(aktuell ?? 0) + 1}</code>
                 </span>
                 <button type="button" className="knopf knopf-klein" onClick={() => setVorschau(null)}>
                   <EyeOff aria-hidden="true" />
@@ -385,15 +384,15 @@ export default function Workflows() {
                 </span>
                 {istAktuell ? <span className="marke">aktuell</span> : <span className="marke">ältere Fassung</span>}
                 {frisch && frisch.version === gezeigtV ? <span className="marke marke-signal">gerade geändert</span> : null}
-                {frisch?.risk && frisch.version === gezeigtV ? <span className="marke" title="Einstufung der Änderung durch den Server">Risiko {frisch.risk}</span> : null}
+                {frisch?.risk && frisch.version === gezeigtV ? <span className="marke" title="Risikostufe">Risiko {frisch.risk}</span> : null}
                 <label className="wf-vergleich">
-                  <span>vergleichen mit</span>
+                  <span>Vergleich</span>
                   <select
                     className="auswahl"
                     value={vergleichV === null ? "keine" : String(vergleichV)}
                     onChange={(e) => setVergleich(e.target.value === "keine" ? "keine" : Number(e.target.value))}
                   >
-                    <option value="keine">nichts</option>
+                    <option value="keine">aus</option>
                     {andereFassungen.map((f) => (
                       <option key={f.version} value={f.version}>
                         Fassung {f.version} · {urheber(f.author).name}
@@ -423,7 +422,7 @@ export default function Workflows() {
                 <Fehler text={graphFehler} />
               </div>
             ) : !bild ? (
-              <Laedt text="Graph wird geladen" />
+              <Laedt text="Lädt Graph" />
             ) : (
               <Graph
                 schluessel={`${id}@${vorschlag ? "vorschau-" + vorschlag.id : gezeigtV}`}
@@ -471,7 +470,7 @@ export default function Workflows() {
           {offene.length ? (
             <section className="wf-abschnitt">
               <h2 className="wf-abschnitt-titel">
-                Offene Vorschläge <span className="wf-zahl">{offene.length}</span>
+                Vorschläge <span className="wf-zahl">{offene.length}</span>
               </h2>
               {offene.map((v, i) => {
                 const ops = (v.payload as { ops?: Op[] } | undefined)?.ops;
@@ -496,7 +495,7 @@ export default function Workflows() {
                       </button>
                       <button type="button" className="knopf knopf-klein knopf-still" onClick={() => setVorschau(vorschau === v.id ? null : v.id)}>
                         {vorschau === v.id ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
-                        {vorschau === v.id ? "Vorschau schließen" : "Im Graphen zeigen"}
+                        {vorschau === v.id ? "Vorschau aus" : "Vorschau"}
                       </button>
                     </div>
                   </article>
@@ -506,9 +505,9 @@ export default function Workflows() {
           ) : null}
 
           <section className="wf-abschnitt">
-            <h2 className="wf-abschnitt-titel">Änderungsverlauf</h2>
+            <h2 className="wf-abschnitt-titel">Verlauf</h2>
             {fassungen.fehler ? <Fehler text={fassungen.fehler} /> : null}
-            {!fassungenListe && fassungen.laedt ? <Laedt text="Verlauf wird geladen" /> : null}
+            {!fassungenListe && fassungen.laedt ? <Laedt text="Lädt Verlauf" /> : null}
             <ol className="wf-verlauf">
               {(fassungenListe ?? []).map((f) => (
                 <Fassung
@@ -581,7 +580,7 @@ function Fassung(p: {
           }}
         >
           <label className="feldname" htmlFor={`wf-grund-${f.version}`}>
-            Warum soll Fassung {f.version} wieder gelten?
+            Begründung
           </label>
           <textarea
             id={`wf-grund-${f.version}`}
@@ -589,15 +588,15 @@ function Fassung(p: {
             rows={2}
             autoFocus
             value={p.wieder.text}
-            placeholder="Begründung, mindestens 10 Zeichen"
+            placeholder="Mindestens 10 Zeichen"
             onChange={(e) => p.setWieder({ version: f.version, text: e.target.value })}
           />
-          <p className="winzig schwach">Es entsteht eine neue Fassung mit dem Inhalt von Fassung {f.version}. Nichts geht verloren.</p>
+          <p className="winzig schwach">Legt eine neue Fassung auf Basis von Fassung {f.version} an.</p>
           {p.wieder.fehler ? <Fehler text={p.wieder.fehler} /> : null}
           <div className="wf-knoepfe">
             <button type="submit" className="knopf knopf-klein" disabled={zuKurz || p.wieder.laeuft}>
               <RotateCcw aria-hidden="true" />
-              {p.wieder.laeuft ? "Wird wiederhergestellt …" : "Wiederherstellen"}
+              {p.wieder.laeuft ? "Stellt wieder her …" : "Wiederherstellen"}
             </button>
             <button type="button" className="knopf knopf-klein knopf-still" onClick={() => p.setWieder(null)}>
               Abbrechen
@@ -667,7 +666,7 @@ function KnotenAngaben(p: {
           })}
         </dl>
       ) : (
-        <p className="wf-angaben-text schwach">Dieser Baustein hat keine Parameter.</p>
+        <p className="wf-angaben-text schwach">Keine Parameter.</p>
       )}
       <div className="wf-angaben-ports">
         <span>

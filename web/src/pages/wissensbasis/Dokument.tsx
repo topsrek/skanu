@@ -272,7 +272,7 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
               }}
             >
               <Pencil aria-hidden="true" />
-              Titel und Typ
+              Titel &amp; Typ
             </button>
           </>
         )}
@@ -312,10 +312,10 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
           <div className="kb-bild raster">
             {!bildAdresse ? (
               <p className="kb-bild-leer">
-                {art === "original" ? "Kein Original abgelegt." : art === "cleaned" ? "Noch kein bereinigtes Bild." : "Noch kein markiertes Bild."}
+                {art === "original" ? "Kein Original." : art === "cleaned" ? "Kein bereinigtes Bild." : "Kein markiertes Bild."}
               </p>
             ) : bildFehler ? (
-              <Fehler text="Bild nicht geladen. Die Datei fehlt oder die Wissensbasis antwortet nicht." />
+              <Fehler text="Bild konnte nicht geladen werden." />
             ) : (
               <div className="kb-blatt passer">
                 <img
@@ -395,7 +395,7 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
           ) : null}
           {fassung ? (
             <p className="kb-althinweis">
-              Du siehst eine ältere Fassung. Wo sie von der aktuellen abweicht, steht der alte Wert durchgestrichen und der aktuelle daneben.{" "}
+              Ältere Fassung (Abweichungen markiert).{" "}
               <button type="button" className="kb-link" onClick={() => setFassung(undefined)}>
                 Zur aktuellen Fassung
               </button>
@@ -405,7 +405,7 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
           {fassung && alt.fehler ? <Fehler text={`Fassung nicht geladen: ${alt.fehler}`} /> : null}
           {schema.fehler ? <Fehler text={`Schema nicht geladen: ${schema.fehler}`} /> : null}
           {fassung && !alteFelder && !alt.fehler ? <Laedt text="Lädt Fassung" /> : null}
-          {!aktuell && !fassung ? <p className="kb-bild-leer">Zu diesem Dokument sind noch keine Felder abgelegt. Ein Klick auf einen Wert trägt ihn ein.</p> : null}
+          {!aktuell && !fassung ? <p className="kb-bild-leer">Noch keine Felder. Zum Eintragen auf einen Wert klicken.</p> : null}
 
           {(gezeigt || !fassung) && zeilen.length ? (
             <table className="kb-felder">
@@ -495,8 +495,8 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
 
           {Object.keys(unbekannt).length ? (
             <div className="kb-unbekannt">
-              <h4>Nicht im Schema</h4>
-              <p>Diese Werte hat skanu gelesen, das Schema kennt sie aber nicht. Der Schema-Kurator wertet sie aus.</p>
+              <h4>Zusätzliche Felder</h4>
+              <p>Nicht im Schema enthalten; der Schema-Kurator prüft sie.</p>
               <dl>
                 {Object.entries(unbekannt).map(([k, v]) => (
                   <div key={k}>
@@ -512,7 +512,7 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
           {gespeichert && !geaendert.length ? (
             <p className="kb-gespeichert" role="status">
               <Check aria-hidden="true" />
-              Gespeichert als Fassung {aktuell?.version}. Die Änderung steht im Protokoll.
+              Als Fassung {aktuell?.version} gespeichert.
             </p>
           ) : null}
 
@@ -520,7 +520,7 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
             <div className="kb-speichern">
               <label className="fuellt">
                 <span className="feldname">
-                  {geaendert.length === 1 ? "1 Feld geändert" : `${geaendert.length} Felder geändert`} · Begründung (freiwillig)
+                  {geaendert.length === 1 ? "1 Feld geändert" : `${geaendert.length} Felder geändert`} · Begründung (optional)
                 </span>
                 <input
                   className="eingabe"
@@ -539,7 +539,7 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
               </button>
               <button type="button" className="knopf knopf-haupt" onClick={() => void speichern()} disabled={speichert}>
                 <Save aria-hidden="true" />
-                {speichert ? "Speichert …" : "Als neue Fassung speichern"}
+                {speichert ? "Speichert …" : "Fassung speichern"}
               </button>
             </div>
           ) : null}

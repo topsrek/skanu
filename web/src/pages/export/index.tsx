@@ -206,7 +206,7 @@ export default function Export() {
         if (runId && !beraterBeendetRef.current.has(runId)) {
           beraterRunIdRef.current = runId;
           setBeraterLaeuft(true);
-          setBeraterMeldung("Export-Berater prüft Dokumente und vorhandene Vorlagen …");
+          setBeraterMeldung("Prüft Dokumente …");
         }
       } else if (e.type === "agent.proposal" && e.data?.kind === "export") {
         void vorlagenUndVorschlaegeLaden();
@@ -216,11 +216,11 @@ export default function Export() {
         if (passt) {
           beraterRunIdRef.current = null;
           setBeraterLaeuft(false);
-          setBeraterMeldung("Export-Berater fertig.");
+          setBeraterMeldung("Fertig.");
           void vorlagenUndVorschlaegeLaden();
         }
       } else if (e.type === "agent.failed") {
-        const msg = e.data?.message ? `Export-Berater abgebrochen: ${e.data.message}` : "Export-Berater fehlgeschlagen.";
+        const msg = e.data?.message ? `Abgebrochen: ${e.data.message}` : "Fehlgeschlagen.";
         if (runId) beraterBeendetRef.current.set(runId, { ok: false, message: msg });
         const passt = (!!runId && runId === beraterRunIdRef.current) || e.data?.agent === "export-berater";
         if (passt) {
@@ -341,7 +341,7 @@ export default function Export() {
 
   const beraterStarten = async () => {
     setBeraterLaeuft(true);
-    setBeraterMeldung("Export-Berater wird gestartet …");
+    setBeraterMeldung("Startet …");
     setFehler(undefined);
     try {
       const { agentRunId } = await api.agentStarten("export-berater", docType || undefined);
@@ -349,7 +349,7 @@ export default function Export() {
       if (beendet) {
         beraterRunIdRef.current = null;
         setBeraterLaeuft(false);
-        setBeraterMeldung(beendet.ok ? "Export-Berater fertig." : (beendet.message ?? "Export-Berater fehlgeschlagen."));
+        setBeraterMeldung(beendet.ok ? "Fertig." : (beendet.message ?? "Fehlgeschlagen."));
         if (beendet.ok) void vorlagenUndVorschlaegeLaden();
       } else {
         beraterRunIdRef.current = agentRunId;
@@ -358,7 +358,7 @@ export default function Export() {
       beraterRunIdRef.current = null;
       setBeraterLaeuft(false);
       setBeraterMeldung(undefined);
-      setFehler(`Export-Berater konnte nicht gestartet werden. ${meldung(f)}`);
+      setFehler(`Export-Berater konnte nicht gestartet werden: ${meldung(f)}`);
     }
   };
 
@@ -477,7 +477,7 @@ export default function Export() {
   const offeneAnzahl = vorschlaege.length + entwuerfeOhneVorschlag.length;
 
   return (
-    <Seite titel="Export" text="Exportvorlagen zusammenstellen, Vorschläge des Export-Beraters prüfen und Tabellen als XLSX oder CSV herunterladen.">
+    <Seite titel="Export">
       <div className="ex-seite">
         {fehler ? <Fehler text={fehler} /> : null}
         {hinweis ? (
@@ -488,9 +488,9 @@ export default function Export() {
         ) : null}
 
         {laedtBasis && !typen.length ? (
-          <Laedt text="Exportdaten laden" />
+          <Laedt text="Lädt Exportdaten" />
         ) : !typen.length ? (
-          <Leer titel="Noch keine Dokumententypen vorhanden." />
+          <Leer titel="Keine Dokumententypen vorhanden." />
         ) : (
           <>
             {/* ---------- Kopfzeile: Typ, Zeitraum, Download ---------- */}
@@ -556,13 +556,12 @@ export default function Export() {
               <div className="ex-berater-kopf">
                 <div className="ex-berater-titel">
                   <h2>Export-Berater</h2>
-                  <UrheberMarke wert="agent:export-berater" klein />
                   {offeneAnzahl > 0 ? <span className="marke marke-signal">{zahl(offeneAnzahl)} offen</span> : null}
                   {beraterMeldung ? <span className="klein gedaempft">{beraterMeldung}</span> : null}
                 </div>
                 <button type="button" className="knopf" onClick={beraterStarten} disabled={beraterLaeuft}>
                   {beraterLaeuft ? <LoaderCircle className="dreht" aria-hidden="true" /> : <Bot aria-hidden="true" />}
-                  {beraterLaeuft ? "Export-Berater läuft …" : "Vorlage vorschlagen lassen"}
+                  {beraterLaeuft ? "Läuft …" : "Vorlage vorschlagen"}
                 </button>
               </div>
 
@@ -650,9 +649,7 @@ export default function Export() {
                   })}
                 </div>
               ) : (
-                <div className="karte-innen klein gedaempft">
-                  Keine offenen Vorschläge. Der Export-Berater schlägt auf Knopfdruck passende Vorlagen aus den abgelegten Dokumenten vor.
-                </div>
+                <div className="karte-innen klein gedaempft">Keine offenen Vorschläge.</div>
               )}
             </section>
 
@@ -667,9 +664,7 @@ export default function Export() {
                   </button>
                 </div>
                 {typVorlagen.length === 0 ? (
-                  <div className="karte-innen klein gedaempft">
-                    Noch keine gespeicherte Vorlage für „{doktyp(docType)}“. Rechts Spalten wählen und speichern.
-                  </div>
+                  <div className="karte-innen klein gedaempft">Keine Vorlagen für {doktyp(docType)}.</div>
                 ) : (
                   <div className="ex-vorlagen-liste">
                     {typVorlagen.map((v) => {
@@ -717,7 +712,7 @@ export default function Export() {
                 <div className="ex-editor-form">
                   <div className="ex-editor-kopfzeile">
                     <label>
-                      <span className="feldname">Name der Vorlage</span>
+                      <span className="feldname">Name</span>
                       <input
                         className="eingabe"
                         value={vorlageName}
@@ -731,7 +726,7 @@ export default function Export() {
                   </div>
 
                   <div className="ex-feldwahl">
-                    <span className="feldname">Felder des Typs „{doktyp(docType)}“ auswählen</span>
+                    <span className="feldname">Felder</span>
                     <div className="ex-feldchips">
                       {verfuegbareFelder.map((f) => {
                         const aktiv = gewaehlteFeldKeys.has(f.key);
@@ -752,7 +747,7 @@ export default function Export() {
                   </div>
 
                   {spalten.length === 0 ? (
-                    <Leer titel="Keine Spalten gewählt.">Wähle oben mindestens ein Feld aus, um Spalten zu ordnen und zu exportieren.</Leer>
+                    <Leer titel="Keine Spalten gewählt.">Oben mindestens ein Feld auswählen.</Leer>
                   ) : (
                     <div className="ex-spalten-liste">
                       <div className="ex-spalte-kopf" aria-hidden="true">
@@ -839,14 +834,12 @@ export default function Export() {
               </div>
 
               {laedtTypDaten && !dokumente.length ? (
-                <Laedt text="Dokumente laden" />
+                <Laedt text="Lädt Dokumente" />
               ) : !spalten.length ? (
-                <Leer titel="Keine Spalten für die Vorschau." />
+                <Leer titel="Keine Spalten gewählt." />
               ) : !vorschauDokumente.length ? (
-                <Leer titel="Keine passenden Dokumente.">
-                  {von || bis
-                    ? "Im gewählten Zeitraum gibt es keine Dokumente dieses Typs."
-                    : `Für den Typ „${doktyp(docType)}“ sind noch keine Dokumente abgelegt.`}
+                <Leer titel="Keine Dokumente.">
+                  {von || bis ? "Keine Treffer im gewählten Zeitraum." : undefined}
                 </Leer>
               ) : (
                 <div className="ex-vorschau-rahmen">
