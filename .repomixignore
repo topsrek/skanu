@@ -1,0 +1,6 @@
+docs/research/
+brand/
+web/public/
+**/testdata/
+*.lock
+go.sum

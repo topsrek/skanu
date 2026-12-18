@@ -19,3 +19,10 @@ __pycache__/
 
 # local data (scans, knowledge base)
 data/
+
+# go
+*.exe
+bin/
+
+# fremde Agenten-Skills (nur lokal, eigene Lizenzen)
+.claude/skills/
