@@ -1,0 +1,14 @@
+---
+description: Ground rules for every change in skanu
+alwaysApply: true
+---
+
+skanu is a document scanner whose workflow is changed by agents, but only in audited steps. Read `PLAN.md`, `AGENTS.md` and `docs/contracts/api.md` before changing code.
+
+- Workflows change only through the change API (`POST /api/workflows/{id}/changes`), never by editing files or tables. Every change carries an author and a reason and creates a new version.
+- A workflow contains only predefined blocks from the registry. No free-form code, no expression language.
+- Every change to workflows, schema and data and every tool call of an agent is written to the audit log.
+- The knowledge base (`kb/`) is sealed. `app/` and `web/` reach it only through its REST API and its MCP server, never through its database file or blob directory.
+- `docs/contracts/api.md` is the contract between the parts. Do not change an interface silently; say what does not fit.
+- User-facing text is German. Numbers use a decimal comma, dates are DD.MM.YYYY. Stored values stay machine readable (`2026-12-11`, `148.80`).
+- No secrets in the repo. Keys come from `.env` or from the settings page.

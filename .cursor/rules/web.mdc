@@ -1,0 +1,11 @@
+---
+description: Conventions for the web interface
+globs: web/**
+alwaysApply: false
+---
+
+- TypeScript, React, Vite, Bun. The node graph uses `@xyflow/react` with automatic layout.
+- Colours, type and spacing come only from the tokens in `brand/tokens.css`.
+- All requests go through the typed API client; live updates come from the SSE stream `/api/events`.
+- Show what the agents do: tool calls, reasons, before and after. Nothing changes without a visible trace.
+- `bun run build` and the type check must pass.
