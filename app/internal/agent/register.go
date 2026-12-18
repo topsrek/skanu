@@ -23,8 +23,10 @@ type Service struct {
 	mu   sync.Mutex
 	http *http.Client
 
-	// Timeout is the limit for one run. Zero means 60 seconds.
+	// Timeout is the limit for one run. Zero means 180 seconds.
 	Timeout time.Duration
+	// ChatPingInterval is the SSE keepalive interval for /api/chat. Zero means 15 seconds.
+	ChatPingInterval time.Duration
 
 	newClient func(baseURL, apiKey string) llm.Client
 	pickModel func(ctx context.Context, baseURL, apiKey string) (string, error)
@@ -64,6 +66,8 @@ func New(deps core.Deps) (*Service, error) {
 	s.agents = s.buildAgents()
 	// Läufe, die ein Neustart unterbrochen hat, laufen nicht mehr.
 	_ = s.exec(`UPDATE ag_runs SET status='fehler', error='Durch einen Neustart unterbrochen.', ended_at=? WHERE status='laeuft'`, now())
+	// Vorschläge, die ein Neustart in Bearbeitung unterbrochen hat, wieder öffnen.
+	_ = s.exec(`UPDATE ag_proposals SET status=? WHERE status=?`, statusOffen, statusInArbeit)
 	return s, nil
 }
 
@@ -238,18 +242,66 @@ func (s *Service) handleChat(w http.ResponseWriter, r *http.Request) {
 	h.Set("X-Conversation-Id", conv)
 	w.WriteHeader(http.StatusOK)
 	flusher, _ := w.(http.Flusher)
+
+	var writeMu sync.Mutex
+	closed := false
+	writeSSE := func(fn func() error) {
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		if closed || r.Context().Err() != nil {
+			return
+		}
+		if err := fn(); err != nil {
+			return
+		}
+		if flusher != nil {
+			flusher.Flush()
+		}
+	}
+
 	p.sink = func(e core.Event) {
 		b, err := json.Marshal(e)
 		if err != nil {
 			return
 		}
-		_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", e.Type, b)
-		if flusher != nil {
-			flusher.Flush()
-		}
+		writeSSE(func() error {
+			_, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", e.Type, b)
+			return err
+		})
 	}
+
+	pingInterval := s.ChatPingInterval
+	if pingInterval <= 0 {
+		pingInterval = 15 * time.Second
+	}
+	done := make(chan struct{})
+	pingDone := make(chan struct{})
+	go func() {
+		defer close(pingDone)
+		tick := time.NewTicker(pingInterval)
+		defer tick.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-r.Context().Done():
+				return
+			case <-tick.C:
+				writeSSE(func() error {
+					_, err := fmt.Fprint(w, ": ping\n\n")
+					return err
+				})
+			}
+		}
+	}()
+
 	// Der Lauf endet auch dann sauber, wenn der Browser die Verbindung schließt.
 	res := s.execute(context.WithoutCancel(r.Context()), p)
+	close(done)
+	<-pingDone
+	writeMu.Lock()
+	closed = true
+	writeMu.Unlock()
 	if res.Status != "fehler" && res.Text != "" {
 		s.insertMessage(conv, "assistant", res.Text, p.id, res.Citations)
 	}

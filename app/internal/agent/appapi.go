@@ -36,9 +36,12 @@ func (s *Service) api(ctx context.Context, method, path string, body any) (int, 
 	req.Header.Set("Accept", "application/json")
 	// Wer handelt, bestimmt der Server: Urheber und Bestätigung stehen in
 	// Kopfzeilen, die nur hier in Go gesetzt werden. Das Sprachmodell kann sie
-	// nicht beeinflussen. Ohne Agent im Kontext gilt der Aufruf als Nutzer.
-	if actor := core.ActorFrom(ctx); strings.HasPrefix(actor, "agent:") {
+	// nicht beeinflussen. Interne Selbstaufrufe tragen immer X-Skanu-Internal,
+	// damit sie auch bei Basic Auth durchkommen; X-Skanu-Actor nur für Agenten.
+	if s.deps.InternalSecret != "" {
 		req.Header.Set(core.HeaderInternal, s.deps.InternalSecret)
+	}
+	if actor := core.ActorFrom(ctx); strings.HasPrefix(actor, "agent:") {
 		req.Header.Set(core.HeaderActor, actor)
 		if by, _ := ctx.Value(confirmedKey{}).(string); by != "" {
 			req.Header.Set(core.HeaderConfirmedBy, by)

@@ -216,7 +216,11 @@ func (l *Log) Verify(ctx context.Context) (VerifyResult, error) {
 		res.Entries++
 		if res.OK && (seq != want || prevHash != prev || hash != chainHash(prev, seq, ts, actor, action, et, eid, reason, before, after, data, runID)) {
 			res.OK = false
-			res.FirstBadSeq = seq
+			bad := seq
+			if seq > want {
+				bad = want
+			}
+			res.FirstBadSeq = bad
 		}
 		prev = hash
 		want = seq + 1

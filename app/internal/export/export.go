@@ -271,9 +271,7 @@ func (s *service) saveTemplate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "ungueltig", "Der Status muss entwurf oder aktiv sein.")
 		return
 	}
-	if t.Author == "" {
-		t.Author = actor(r)
-	}
+	t.Author = actor(r)
 	normalize(&t)
 
 	ctx := r.Context()
@@ -480,11 +478,11 @@ func (s *service) run(w http.ResponseWriter, r *http.Request) {
 	kept := docs[:0]
 	for _, d := range docs {
 		if in.From != "" || in.To != "" {
-			day := fieldValue(d, "datum")
-			if len(day) > 10 {
-				day = day[:10]
+			day := dayPrefix(fieldValue(d, "datum"))
+			if day == "" {
+				day = dayPrefix(d.CreatedAt)
 			}
-			if !validDay(day) || (in.From != "" && day < in.From) || (in.To != "" && day > in.To) {
+			if day == "" || (in.From != "" && day < in.From) || (in.To != "" && day > in.To) {
 				continue
 			}
 		}
@@ -551,7 +549,18 @@ func (s *service) run(w http.ResponseWriter, r *http.Request) {
 }
 
 var specialHeaders = map[string]string{
-	"_id": "ID", "_titel": "Titel", "_datei": "Datei", "_angelegt": "Angelegt",
+	"_id": "ID", "_titel": "Titel", "titel": "Titel", "_datei": "Datei", "_angelegt": "Angelegt",
+}
+
+func dayPrefix(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) >= 10 {
+		s = s[:10]
+	}
+	if validDay(s) {
+		return s
+	}
+	return ""
 }
 
 func fieldValue(d core.KBDocument, field string) string {
@@ -559,6 +568,11 @@ func fieldValue(d core.KBDocument, field string) string {
 	case "_id":
 		return d.ID
 	case "_titel":
+		return d.Title
+	case "titel":
+		if d.Fields != nil && d.Fields.Data["titel"] != "" {
+			return d.Fields.Data["titel"]
+		}
 		return d.Title
 	case "_datei":
 		return d.SourceName

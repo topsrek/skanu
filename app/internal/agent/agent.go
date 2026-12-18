@@ -18,7 +18,7 @@ import (
 
 const (
 	defaultMaxSteps = 8
-	defaultTimeout  = 60 * time.Second
+	defaultTimeout  = 180 * time.Second
 	maxResultChars  = 6000
 )
 

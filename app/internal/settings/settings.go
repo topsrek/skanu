@@ -4,6 +4,7 @@ package settings
 
 import (
 	"database/sql"
+	"fmt"
 	"os"
 	"strings"
 	"sync"
@@ -122,23 +123,56 @@ func (s *Store) Lookup(key string) (value, source string) {
 
 // Set stores a value in the app; an empty value removes it, so environment
 // and default apply again. Unknown keys are refused.
-func (s *Store) Set(key, value string) bool {
-	if _, ok := def(key); !ok {
-		return false
+func (s *Store) Set(key, value string) error {
+	return s.SetBatch(map[string]string{key: value})
+}
+
+// SetBatch applies all updates atomically in one transaction and updates the
+// in-memory cache only after commit succeeds.
+func (s *Store) SetBatch(updates map[string]string) error {
+	if len(updates) == 0 {
+		return nil
 	}
-	value = strings.TrimSpace(value)
+	clean := make(map[string]string, len(updates))
+	for k, v := range updates {
+		if _, ok := def(k); !ok {
+			return fmt.Errorf("unbekannte Einstellung: %s", k)
+		}
+		clean[k] = strings.TrimSpace(v)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if value == "" {
-		s.db.Exec(`DELETE FROM app_settings WHERE key = ?`, key)
-		delete(s.cache, key)
-		return true
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
 	}
-	s.db.Exec(`INSERT INTO app_settings (key, value, updated_at) VALUES (?,?,?)
-		ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-		key, value, time.Now().UTC().Format(time.RFC3339))
-	s.cache[key] = value
-	return true
+	now := time.Now().UTC().Format(time.RFC3339)
+	for k, v := range clean {
+		if v == "" {
+			if _, err := tx.Exec(`DELETE FROM app_settings WHERE key = ?`, k); err != nil {
+				_ = tx.Rollback()
+				return err
+			}
+			continue
+		}
+		if _, err := tx.Exec(`INSERT INTO app_settings (key, value, updated_at) VALUES (?,?,?)
+			ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+			k, v, now); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	for k, v := range clean {
+		if v == "" {
+			delete(s.cache, k)
+		} else {
+			s.cache[k] = v
+		}
+	}
+	return nil
 }
 
 // Mask hides a secret except for its last four characters.

@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"skanu/app/internal/llm"
 )
@@ -48,7 +50,7 @@ func (s *Service) toolRueckfragenLesen() Tool {
 	return Tool{
 		Def: llm.ToolDef{
 			Name:        "rueckfragen_lesen",
-			Description: "Rückfragen an den Nutzer aus den letzten Läufen eines Dokumententyps: Frage, Grund, betroffene Felder und die Antwort.",
+			Description: "Rückfragen an den Nutzer aus den letzten Läufen eines Dokumententyps: Grund (reason), Feldschlüssel, Sicherheiten und Korrekturflags (ohne rohe Dokumentinhalte oder Dateinamen).",
 			Parameters: schema(`{"type":"object","properties":{
 				"typ":{"type":"string","description":"Dokumententyp, z. B. rechnung"},
 				"letzte_n":{"type":"integer","description":"Höchstzahl, Vorgabe 20"},
@@ -74,18 +76,156 @@ func (s *Service) toolRueckfragenLesen() Tool {
 				return nil, "", fmt.Errorf("Die Rückfragen sind nicht verfügbar. %v", err)
 			}
 			items := listItems(raw, "questions")
-			// Bilder sind für das Modell nutzlos und kosten nur Platz.
-			slim := make([]map[string]json.RawMessage, 0, len(items))
+			// Schutz vor Prompt-Injection aus gescannten Dokumenten: weder rohe
+			// Feldwerte noch fileName, Bilder oder Freitext-Notizen durchreichen.
+			slim := make([]map[string]any, 0, len(items))
 			for _, it := range items {
-				var m map[string]json.RawMessage
-				if json.Unmarshal(it, &m) == nil {
-					delete(m, "image")
-					slim = append(slim, m)
+				if q, ok := sanitizeQuestion(it); ok {
+					slim = append(slim, q)
 				}
 			}
 			return map[string]any{"anzahl": len(slim), "rueckfragen": slim}, fmt.Sprintf("%d Rückfragen für „%s“", len(slim), a.Typ), nil
 		},
 	}
+}
+
+func safeKey(k string) bool {
+	if k == "" {
+		return false
+	}
+	n := 0
+	for _, r := range k {
+		n++
+		if n > 64 {
+			return false
+		}
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_' && r != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+func sanitizeQuestion(raw json.RawMessage) (map[string]any, bool) {
+	var q struct {
+		RunID      string          `json:"runId"`
+		NodeID     string          `json:"nodeId"`
+		DocType    string          `json:"docType"`
+		Reason     string          `json:"reason"`
+		Status     string          `json:"status"`
+		CreatedAt  string          `json:"createdAt"`
+		AnsweredAt *string         `json:"answeredAt"`
+		Fields     json.RawMessage `json:"fields"`
+		Answer     json.RawMessage `json:"answer"`
+	}
+	if json.Unmarshal(raw, &q) != nil {
+		return nil, false
+	}
+	var form struct {
+		Fields []struct {
+			Key        string  `json:"key"`
+			Required   bool    `json:"required"`
+			Value      string  `json:"value"`
+			Confidence float64 `json:"confidence"`
+		} `json:"fields"`
+		Umriss *struct {
+			Found      bool    `json:"found"`
+			Method     string  `json:"method"`
+			Confidence float64 `json:"confidence"`
+		} `json:"umriss"`
+	}
+	_ = json.Unmarshal(q.Fields, &form)
+
+	var ans struct {
+		Fields  map[string]string `json:"fields"`
+		DocType string            `json:"docType"`
+		Action  string            `json:"action"`
+	}
+	_ = json.Unmarshal(q.Answer, &ans)
+
+	type safeField struct {
+		Key        string  `json:"key"`
+		Required   bool    `json:"required,omitempty"`
+		Confidence float64 `json:"confidence"`
+		Present    bool    `json:"present"`
+		Corrected  bool    `json:"corrected,omitempty"`
+	}
+
+	seen := map[string]bool{}
+	fields := make([]safeField, 0, len(form.Fields))
+	var correctedFields []string
+	for _, f := range form.Fields {
+		if !safeKey(f.Key) {
+			continue
+		}
+		seen[f.Key] = true
+		orig := strings.TrimSpace(f.Value)
+		corrected := false
+		if av, ok := ans.Fields[f.Key]; ok && strings.TrimSpace(av) != orig {
+			corrected = true
+			correctedFields = append(correctedFields, f.Key)
+		}
+		fields = append(fields, safeField{
+			Key:        f.Key,
+			Required:   f.Required,
+			Confidence: f.Confidence,
+			Present:    orig != "",
+			Corrected:  corrected,
+		})
+	}
+	var extra []string
+	for k := range ans.Fields {
+		if !seen[k] && safeKey(k) && strings.TrimSpace(ans.Fields[k]) != "" {
+			extra = append(extra, k)
+		}
+	}
+	sort.Strings(extra)
+	for _, k := range extra {
+		fields = append(fields, safeField{Key: k, Corrected: true})
+		correctedFields = append(correctedFields, k)
+	}
+	sort.Strings(correctedFields)
+
+	out := map[string]any{
+		"runId":     q.RunID,
+		"nodeId":    q.NodeID,
+		"docType":   q.DocType,
+		"reason":    q.Reason,
+		"status":    q.Status,
+		"createdAt": q.CreatedAt,
+	}
+	if q.AnsweredAt != nil {
+		out["answeredAt"] = *q.AnsweredAt
+	}
+	if len(fields) > 0 {
+		out["fields"] = fields
+	}
+	if form.Umriss != nil {
+		u := map[string]any{
+			"found":      form.Umriss.Found,
+			"confidence": form.Umriss.Confidence,
+		}
+		if safeKey(form.Umriss.Method) {
+			u["method"] = form.Umriss.Method
+		}
+		out["umriss"] = u
+	}
+	if q.Status == "beantwortet" || len(correctedFields) > 0 || ans.Action != "" || ans.DocType != "" {
+		aOut := map[string]any{}
+		if ans.Action == "weiter" || ans.Action == "verwerfen" {
+			aOut["action"] = ans.Action
+		}
+		if ans.DocType != "" && ans.DocType != q.DocType {
+			aOut["docTypeChanged"] = true
+		}
+		if len(correctedFields) > 0 {
+			aOut["correctedFields"] = correctedFields
+		}
+		if len(aOut) > 0 {
+			out["answer"] = aOut
+		}
+	}
+	return out, true
 }
 
 func (s *Service) toolWorkflowLesen() Tool {

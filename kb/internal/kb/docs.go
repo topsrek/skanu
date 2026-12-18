@@ -323,6 +323,9 @@ func (s *Store) saveBlob(r io.Reader) (sha string, size int64, err error) {
 	if err != nil {
 		return "", 0, err
 	}
+	if size == 0 {
+		return "", 0, nil
+	}
 	sha = hex.EncodeToString(h.Sum(nil))
 	target := s.blobPath(sha)
 	if _, statErr := os.Stat(target); statErr == nil {
@@ -332,6 +335,9 @@ func (s *Store) saveBlob(r io.Reader) (sha string, size int64, err error) {
 		return "", 0, err
 	}
 	if err := os.Rename(tmpName, target); err != nil {
+		if _, statErr := os.Stat(target); statErr == nil {
+			return sha, size, nil // paralleler Schreibvorgang hat dieselbe Datei angelegt
+		}
 		return "", 0, err
 	}
 	return sha, size, nil

@@ -79,19 +79,26 @@ func now() string { return time.Now().UTC().Format("2006-01-02T15:04:05.000Z") }
 
 // exec serialises all writes of this package; SQLite has one writer.
 func (s *Service) exec(q string, args ...any) error {
+	_, err := s.execRows(q, args...)
+	return err
+}
+
+func (s *Service) execRows(q string, args ...any) (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var err error
 	for i := 0; i < 5; i++ {
-		if _, err = s.db.Exec(q, args...); err == nil {
-			return nil
+		var res sql.Result
+		if res, err = s.db.Exec(q, args...); err == nil {
+			n, _ := res.RowsAffected()
+			return n, nil
 		}
 		if !strings.Contains(strings.ToLower(err.Error()), "busy") && !strings.Contains(strings.ToLower(err.Error()), "locked") {
-			return err
+			return 0, err
 		}
 		time.Sleep(time.Duration(40*(i+1)) * time.Millisecond)
 	}
-	return err
+	return 0, err
 }
 
 // ---------------------------------------------------------------------------
@@ -309,11 +316,32 @@ func (s *Service) insertProposal(p Proposal) error {
 		p.AgentRunID, p.CreatedAt, p.DecidedAt, p.DecidedBy)
 }
 
+func (s *Service) claimProposal(id string) (bool, error) {
+	n, err := s.execRows(`UPDATE ag_proposals SET status=? WHERE id=? AND status=?`, statusInArbeit, id, statusOffen)
+	return n == 1, err
+}
+
+func (s *Service) releaseProposal(id string) error {
+	return s.exec(`UPDATE ag_proposals SET status=? WHERE id=? AND status=?`, statusOffen, id, statusInArbeit)
+}
+
 func (s *Service) decideProposal(id, status, by string, diff json.RawMessage) error {
+	var (
+		n   int64
+		err error
+	)
 	if len(diff) > 0 {
-		return s.exec(`UPDATE ag_proposals SET status=?, decided_at=?, decided_by=?, diff=? WHERE id=?`, status, now(), by, rawOrNull(diff), id)
+		n, err = s.execRows(`UPDATE ag_proposals SET status=?, decided_at=?, decided_by=?, diff=? WHERE id=? AND status=?`, status, now(), by, rawOrNull(diff), id, statusInArbeit)
+	} else {
+		n, err = s.execRows(`UPDATE ag_proposals SET status=?, decided_at=?, decided_by=? WHERE id=? AND status=?`, status, now(), by, id, statusInArbeit)
 	}
-	return s.exec(`UPDATE ag_proposals SET status=?, decided_at=?, decided_by=? WHERE id=?`, status, now(), by, id)
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return errors.New("Vorschlag ist nicht mehr in Bearbeitung")
+	}
+	return nil
 }
 
 func (s *Service) getProposal(id string) (Proposal, bool, error) {
@@ -359,7 +387,7 @@ func (s *Service) listProposals(status, kind string, limit int) ([]Proposal, err
 // openProposal returns the id of an open proposal of that kind for the target.
 func (s *Service) openProposal(kind, target string) string {
 	var id string
-	_ = s.db.QueryRow(`SELECT id FROM ag_proposals WHERE kind=? AND target=? AND status='offen' LIMIT 1`, kind, target).Scan(&id)
+	_ = s.db.QueryRow(`SELECT id FROM ag_proposals WHERE kind=? AND target=? AND status IN ('offen','in_arbeit') LIMIT 1`, kind, target).Scan(&id)
 	return id
 }
 

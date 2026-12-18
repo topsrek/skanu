@@ -6,12 +6,47 @@ import (
 	"errors"
 	"io"
 	"log"
+	"mime"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
 )
+
+func hasBadPath(u *url.URL) bool {
+	ep := strings.ToLower(u.EscapedPath())
+	if strings.Contains(ep, "%2e") || strings.Contains(ep, "%2f") || strings.Contains(ep, "%5c") {
+		return true
+	}
+	if strings.Contains(u.Path, "\\") {
+		return true
+	}
+	for _, seg := range strings.Split(u.Path, "/") {
+		if seg == ".." || seg == "." {
+			return true
+		}
+	}
+	for _, seg := range strings.Split(ep, "/") {
+		if seg == ".." || seg == "." {
+			return true
+		}
+	}
+	return false
+}
+
+func safeBlobContentType(mimeType string) (ct string, safeRaster bool) {
+	mt, _, err := mime.ParseMediaType(mimeType)
+	if err != nil {
+		return "application/octet-stream", false
+	}
+	switch strings.ToLower(mt) {
+	case "image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp", "image/avif":
+		return strings.ToLower(mt), true
+	default:
+		return "application/octet-stream", false
+	}
+}
 
 const maxRendition = 64 << 20
 
@@ -58,6 +93,10 @@ func bearer(r *http.Request) string {
 // dem Schreib-Token. /mcp nimmt nur den Lese-Token.
 func (s *Server) auth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hasBadPath(r.URL) {
+			writeError(w, http.StatusBadRequest, "bad_request", "Ungültiger Pfad.")
+			return
+		}
 		if r.URL.Path == "/healthz" {
 			next.ServeHTTP(w, r)
 			return
@@ -236,7 +275,12 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		defer f.Close()
-		w.Header().Set("Content-Type", mimeType)
+		ct, safeRaster := safeBlobContentType(mimeType)
+		if !safeRaster {
+			w.Header().Set("Content-Disposition", "attachment")
+		}
+		w.Header().Set("Content-Type", ct)
+		w.Header().Set("Content-Security-Policy", "sandbox")
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		w.Header().Set("ETag", `"`+sha+`"`)
 		w.Header().Set("X-Content-Type-Options", "nosniff")

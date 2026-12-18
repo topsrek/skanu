@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"mime"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -240,10 +241,9 @@ func (a *API) logVerify(w http.ResponseWriter, r *http.Request) {
 		Error(w, 500, "internal", "Das Protokoll der App ist nicht prüfbar: "+err.Error())
 		return
 	}
-	out := map[string]any{"app": appRes}
+	out := map[string]any{"ok": false, "app": appRes}
 	raw, err := a.KB.AuditVerify(r.Context())
 	if err != nil {
-		out["ok"] = false
 		out["entries"] = 0
 		out["head"] = ""
 		out["error"] = map[string]string{"code": "kb_unreachable", "message": "Die Wissensbasis ist nicht erreichbar."}
@@ -251,14 +251,22 @@ func (a *API) logVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var kb map[string]any
-	_ = json.Unmarshal(raw, &kb)
+	if err := json.Unmarshal(raw, &kb); err != nil || kb == nil {
+		out["entries"] = 0
+		out["head"] = ""
+		out["error"] = map[string]string{"code": "kb_invalid_response", "message": "Die Prüfantwort der Wissensbasis ist ungültig."}
+		JSON(w, 200, out)
+		return
+	}
 	for k, v := range kb {
 		out[k] = v
 	}
-	out["kb"] = kb
-	if ok, _ := kb["ok"].(bool); ok && !appRes.OK {
-		out["ok"] = false
+	if bad, has := kb["first_bad_seq"]; has && bad != nil {
+		out["firstBadSeq"] = bad
 	}
+	out["kb"] = kb
+	kbOK, _ := kb["ok"].(bool)
+	out["ok"] = kbOK && appRes.OK
 	// Compare with the head the app noted in its own log: a chain that was
 	// recomputed as a whole is consistent in itself but no longer contains it.
 	if es, err := a.Log.List(r.Context(), audit.Filter{Action: "kb.head", Limit: 1}); err == nil && len(es) == 1 {
@@ -285,9 +293,22 @@ func (a *API) logVerify(w http.ResponseWriter, r *http.Request) {
 
 // ---- blobs ----------------------------------------------------------------
 
+func safeBlobContentType(mimeType string) (ct string, safeRaster bool) {
+	mt, _, err := mime.ParseMediaType(mimeType)
+	if err != nil {
+		return "application/octet-stream", false
+	}
+	switch strings.ToLower(mt) {
+	case "image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp", "image/avif":
+		return strings.ToLower(mt), true
+	default:
+		return "application/octet-stream", false
+	}
+}
+
 func (a *API) blob(w http.ResponseWriter, r *http.Request) {
 	sha := strings.TrimPrefix(r.PathValue("sha"), "blob:")
-	data, mime, err := a.Blobs.Get(r.Context(), sha)
+	data, mimeType, err := a.Blobs.Get(r.Context(), sha)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			Error(w, 404, "not_found", "Dieses Bild gibt es nicht.")
@@ -296,7 +317,12 @@ func (a *API) blob(w http.ResponseWriter, r *http.Request) {
 		Error(w, 500, "internal", "Das Bild ist nicht lesbar.")
 		return
 	}
-	w.Header().Set("Content-Type", mime)
+	ct, safeRaster := safeBlobContentType(mimeType)
+	if !safeRaster {
+		w.Header().Set("Content-Disposition", "attachment")
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Content-Security-Policy", "sandbox")
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
@@ -331,6 +357,14 @@ func (a *API) settingsGet(w http.ResponseWriter, r *http.Request) {
 	JSON(w, 200, a.settingsView(r.Context()))
 }
 
+func validBaseURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	return (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+}
+
 func (a *API) settingsPut(w http.ResponseWriter, r *http.Request) {
 	var body map[string]json.RawMessage
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
@@ -343,8 +377,9 @@ func (a *API) settingsPut(w http.ResponseWriter, r *http.Request) {
 			body = m
 		}
 	}
-	before := map[string]string{}
-	after := map[string]string{}
+	// Zuerst alle Felder vollständig dekodieren und validieren, bevor irgendetwas
+	// geschrieben wird.
+	updates := map[string]string{}
 	changed := map[string]bool{}
 	for _, d := range settings.Defs {
 		rawV, ok := body[d.Key]
@@ -360,23 +395,41 @@ func (a *API) settingsPut(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(v, "••••") { // the masked value came back unchanged
 			continue
 		}
+		if v != "" && settings.KeyOf(d.Key) != "" && !validBaseURL(v) {
+			Error(w, 400, "bad_request", "Die Adresse für "+d.Key+" muss mit http:// oder https:// beginnen und einen Host enthalten.")
+			return
+		}
 		if v == a.Settings.Get(d.Key) {
 			continue
 		}
-		before[d.Key] = a.Settings.Shown(d)
-		a.Settings.Set(d.Key, v)
-		after[d.Key] = a.Settings.Shown(d)
+		updates[d.Key] = v
 		changed[d.Key] = true
 	}
 	// A changed address needs its key entered again; the old key is dropped.
+	droppedKeys := map[string]bool{}
 	for _, d := range settings.Defs {
 		if k := settings.KeyOf(d.Key); k != "" && changed[d.Key] && !changed[k] {
-			before[k] = settings.Mask(a.Settings.Get(k))
-			a.Settings.Set(k, "")
-			after[k] = settings.Mask(a.Settings.Get(k))
+			updates[k] = ""
+			droppedKeys[k] = true
 		}
 	}
-	if len(after) > 0 {
+	if len(updates) > 0 {
+		before := map[string]string{}
+		for _, d := range settings.Defs {
+			if changed[d.Key] || droppedKeys[d.Key] {
+				before[d.Key] = a.Settings.Shown(d)
+			}
+		}
+		if err := a.Settings.SetBatch(updates); err != nil {
+			Error(w, 500, "internal", "Die Einstellungen konnten nicht gespeichert werden.")
+			return
+		}
+		after := map[string]string{}
+		for _, d := range settings.Defs {
+			if changed[d.Key] || droppedKeys[d.Key] {
+				after[d.Key] = a.Settings.Shown(d)
+			}
+		}
 		b, _ := json.Marshal(before)
 		af, _ := json.Marshal(after)
 		ctx := core.WithActor(r.Context(), core.UserActor)
@@ -404,12 +457,40 @@ func proxyError(w http.ResponseWriter, r *http.Request, err error) {
 	Error(w, http.StatusBadGateway, "kb_unreachable", "Die Wissensbasis ist nicht erreichbar.")
 }
 
+func proxyTransport() *http.Transport {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.ResponseHeaderTimeout = 30 * time.Second
+	return tr
+}
+
+func hasBadPath(u *url.URL) bool {
+	ep := strings.ToLower(u.EscapedPath())
+	if strings.Contains(ep, "%2e") || strings.Contains(ep, "%2f") || strings.Contains(ep, "%5c") {
+		return true
+	}
+	if strings.Contains(u.Path, "\\") {
+		return true
+	}
+	for _, seg := range strings.Split(u.Path, "/") {
+		if seg == ".." || seg == "." {
+			return true
+		}
+	}
+	for _, seg := range strings.Split(ep, "/") {
+		if seg == ".." || seg == "." {
+			return true
+		}
+	}
+	return false
+}
+
 // kbProxy forwards /api/kb/... to /v1/... of the knowledge base. Reading uses
 // the read token. Writing is limited to the two corrections a user may make
 // and always carries the actor user:peter.
 func (a *API) kbProxy() http.Handler {
 	t := a.target()
 	rp := &httputil.ReverseProxy{
+		Transport: proxyTransport(),
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(t)
 			pr.Out.URL.Path = "/v1/" + strings.TrimPrefix(pr.In.URL.Path, "/api/kb/")
@@ -426,9 +507,12 @@ func (a *API) kbProxy() http.Handler {
 				pr.Out.Header.Set("Authorization", "Bearer "+a.KB.ReadToken)
 				return
 			}
-			reason := pr.In.Header.Get("X-Skanu-Reason")
+			reason := strings.TrimSpace(pr.In.Header.Get("X-Skanu-Reason"))
 			if un, err := url.PathUnescape(reason); err == nil {
-				reason = un
+				reason = strings.TrimSpace(un)
+			}
+			if reason == "" {
+				reason = strings.TrimSpace(core.ReasonFrom(pr.In.Context()))
 			}
 			if reason == "" {
 				reason = "Korrektur durch den Nutzer"
@@ -436,25 +520,13 @@ func (a *API) kbProxy() http.Handler {
 			pr.Out.Header.Set("Authorization", "Bearer "+a.KB.WriteToken)
 			kbclient.SetActorHeaders(pr.Out.Header, core.UserActor, reason)
 		},
-		ModifyResponse: func(resp *http.Response) error {
-			// Addresses inside JSON answers point at /v1/...; the browser reaches them under /api/kb/...
-			if !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
-				return nil
-			}
-			b, err := io.ReadAll(resp.Body)
-			resp.Body.Close()
-			if err != nil {
-				return err
-			}
-			b = bytes.ReplaceAll(b, []byte(`"/v1/`), []byte(`"/api/kb/`))
-			resp.Body = io.NopCloser(bytes.NewReader(b))
-			resp.ContentLength = int64(len(b))
-			resp.Header.Set("Content-Length", strconv.Itoa(len(b)))
-			return nil
-		},
 		ErrorHandler: proxyError,
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hasBadPath(r.URL) {
+			Error(w, http.StatusBadRequest, "bad_request", "Ungültiger Pfad.")
+			return
+		}
 		p := "/v1/" + strings.TrimPrefix(r.URL.Path, "/api/kb/")
 		switch r.Method {
 		case http.MethodGet, http.MethodHead:
@@ -496,6 +568,13 @@ func (a *API) correct(rp http.Handler, w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		Error(w, 400, "bad_request", "Die Anfrage ist nicht lesbar.")
 		return
+	}
+	var meta struct {
+		Reason string `json:"reason"`
+	}
+	_ = json.Unmarshal(body, &meta)
+	if reason := strings.TrimSpace(meta.Reason); reason != "" {
+		r = r.WithContext(core.WithReason(r.Context(), reason))
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))
 	r.ContentLength = int64(len(body))
@@ -586,7 +665,8 @@ func BasicAuth(user, pass, internal string, next http.Handler) http.Handler {
 // read token. That server offers reading tools only.
 func (a *API) mcpProxy() http.Handler {
 	t := a.target()
-	return &httputil.ReverseProxy{
+	rp := &httputil.ReverseProxy{
+		Transport: proxyTransport(),
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(t)
 			pr.Out.URL.Path = "/mcp" + strings.TrimPrefix(pr.In.URL.Path, "/kb/mcp")
@@ -598,6 +678,13 @@ func (a *API) mcpProxy() http.Handler {
 		FlushInterval: -1,
 		ErrorHandler:  proxyError,
 	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hasBadPath(r.URL) {
+			Error(w, http.StatusBadRequest, "bad_request", "Ungültiger Pfad.")
+			return
+		}
+		rp.ServeHTTP(w, r)
+	})
 }
 
 // ---- web files ------------------------------------------------------------

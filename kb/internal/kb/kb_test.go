@@ -490,3 +490,72 @@ func TestMCP(t *testing.T) {
 		t.Fatalf("fehlendes Dokument sollte ein Werkzeugfehler sein: %v %+v", err, res)
 	}
 }
+
+func TestBadPathsRejected(t *testing.T) {
+	e := newEnv(t)
+	for _, p := range []string{
+		"/v1/documents/%2e%2e",
+		"/v1/documents/%2E%2E/fields",
+		"/v1/documents/doc_1%2f..",
+		"/mcp/%2e%2e/v1/documents",
+	} {
+		req, _ := http.NewRequest("GET", e.srv.URL+p, nil)
+		req.Header.Set("Authorization", "Bearer r")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s: Status %d, erwartet 400", p, res.StatusCode)
+		}
+	}
+}
+
+func TestBlobSandboxAndNonRaster(t *testing.T) {
+	e := newEnv(t)
+	id := e.newDoc("rechnung", "XSS-Test")
+
+	// Rasterbild (PNG) bekommt CSP sandbox und bleibt inline.
+	var pngBuf bytes.Buffer
+	_ = png.Encode(&pngBuf, image.NewRGBA(image.Rect(0, 0, 2, 2)))
+	rPNG := e.must(201, "POST", "/v1/documents/"+id+"/renditions/original", "w", pngBuf.Bytes(), "Content-Type", "image/png")
+	req, _ := http.NewRequest("GET", e.srv.URL+"/v1/blobs/"+rPNG["sha256"].(string), nil)
+	req.Header.Set("Authorization", "Bearer r")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.Header.Get("Content-Type") != "image/png" || res.Header.Get("Content-Security-Policy") != "sandbox" || res.Header.Get("Content-Disposition") != "" {
+		t.Fatalf("PNG-Header: ct=%q csp=%q cd=%q", res.Header.Get("Content-Type"), res.Header.Get("Content-Security-Policy"), res.Header.Get("Content-Disposition"))
+	}
+
+	// Nicht-Rasterbilder (SVG, HTML) werden als attachment + application/octet-stream + CSP sandbox ausgeliefert.
+	for _, tc := range []struct {
+		ct   string
+		body string
+	}{
+		{"image/svg+xml", `<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`},
+		{"text/html", `<html><body><script>alert(1)</script></body></html>`},
+	} {
+		r := e.must(201, "POST", "/v1/documents/"+id+"/renditions/original", "w", []byte(tc.body), "Content-Type", tc.ct)
+		req, _ := http.NewRequest("GET", e.srv.URL+"/v1/blobs/"+r["sha256"].(string), nil)
+		req.Header.Set("Authorization", "Bearer r")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.Header.Get("Content-Type") != "application/octet-stream" ||
+			res.Header.Get("Content-Disposition") != "attachment" ||
+			res.Header.Get("Content-Security-Policy") != "sandbox" {
+			t.Fatalf("%s: ct=%q cd=%q csp=%q", tc.ct, res.Header.Get("Content-Type"), res.Header.Get("Content-Disposition"), res.Header.Get("Content-Security-Policy"))
+		}
+	}
+
+	// Leerer Body wird mit 400 abgewiesen.
+	if s, _ := e.do("POST", "/v1/documents/"+id+"/renditions/original", "w", []byte{}); s != 400 {
+		t.Fatalf("leerer Upload: Status %d, erwartet 400", s)
+	}
+}

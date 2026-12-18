@@ -15,6 +15,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"skanu/app/internal/agent"
@@ -89,6 +90,12 @@ func main() {
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
 	loadDotEnv()
 
+	authUser := os.Getenv("SKANU_AUTH_USER")
+	authPass := os.Getenv("SKANU_AUTH_PASS")
+	if (authUser == "") != (authPass == "") {
+		log.Fatalf("Unvollständige Anmeldungskonfiguration: SKANU_AUTH_USER und SKANU_AUTH_PASS müssen entweder beide gesetzt oder beide leer sein.")
+	}
+
 	addr := env("SKANU_ADDR", ":8080")
 	dataDir := env("SKANU_DATA", filepath.Join("data", "app"))
 	webDir := env("SKANU_WEB_DIR", filepath.Join("web", "dist"))
@@ -129,9 +136,9 @@ func main() {
 	api := &httpapi.API{Log: logger, Bus: bus, Blobs: blobs, KB: kb, Settings: set, WebDir: webDir}
 	api.Register(mux)
 
-	srv := &http.Server{Addr: addr, Handler: httpapi.Recover(httpapi.BasicAuth(os.Getenv("SKANU_AUTH_USER"), os.Getenv("SKANU_AUTH_PASS"), deps.InternalSecret, mux)), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Addr: addr, Handler: httpapi.Recover(httpapi.BasicAuth(authUser, authPass, deps.InternalSecret, mux)), ReadHeaderTimeout: 10 * time.Second}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	go func() {

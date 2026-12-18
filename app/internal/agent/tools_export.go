@@ -71,7 +71,7 @@ func (s *Service) toolExportVorlageVorschlagen() Tool {
 				return nil, "", fmt.Errorf("Eine Vorlage braucht einen Namen und mindestens eine Spalte.")
 			}
 			// Spalten gegen das Schema prüfen: eine Vorlage mit erfundenen Feldern wäre leer.
-			known := map[string]string{"titel": "text"}
+			known := map[string]string{"titel": "text", "_titel": "text"}
 			var names []string
 			sc, err := s.deps.KB.GetSchema(ctx, a.Typ, 0)
 			if err != nil {

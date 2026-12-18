@@ -279,3 +279,41 @@ func TestTemplatesAndRunWithTemplate(t *testing.T) {
 		t.Error("Before/After fehlen im Protokoll")
 	}
 }
+
+func TestTemplateAuthorAlwaysServerSide(t *testing.T) {
+	mux, _, lg := setup(t, sample...)
+	rec := call(mux, "POST", "/api/export/templates", `{"name":"Fremder Urheber","docType":"rechnung","author":"agent:export-berater","columns":[{"field":"brutto","header":"Brutto","format":"betrag"}]}`)
+	if rec.Code != 201 {
+		t.Fatalf("Status %d: %s", rec.Code, rec.Body)
+	}
+	var tpl Template
+	_ = json.Unmarshal(rec.Body.Bytes(), &tpl)
+	if tpl.Author != core.UserActor {
+		t.Fatalf("Author=%q, erwartet %q", tpl.Author, core.UserActor)
+	}
+	if len(lg.entries) != 1 || lg.entries[0].Actor != core.UserActor || !strings.Contains(string(lg.entries[0].After), `"author":"user:peter"`) {
+		t.Fatalf("Protokoll: %+v", lg.entries)
+	}
+}
+
+func TestFromToFallbackAndTitleMapping(t *testing.T) {
+	noDate := core.KBDocument{
+		ID: "d_nodate", Title: "Ohne Datum", SourceName: "x.pdf", CreatedAt: "2026-12-18T09:30:00Z",
+		Fields: &core.KBFields{Data: map[string]string{"lieferant": "Test AG", "datum": ""}},
+	}
+	badDate := core.KBDocument{
+		ID: "d_baddate", Title: "Kaputtes Datum", SourceName: "y.pdf", CreatedAt: "2026-12-19T10:00:00Z",
+		Fields: &core.KBFields{Data: map[string]string{"lieferant": "Alt AG", "datum": "kein Datum"}},
+	}
+	mux, _, _ := setup(t, noDate, badDate)
+
+	// from/to fällt bei leerem/ungültigem datum auf CreatedAt zurück.
+	rec := call(mux, "POST", "/api/export/run", `{"docType":"rechnung","format":"csv","columns":[{"field":"_id"},{"field":"titel"},{"field":"_titel"}],"from":"2026-12-18","to":"2026-12-18"}`)
+	if rec.Code != 200 {
+		t.Fatalf("Status %d: %s", rec.Code, rec.Body)
+	}
+	want := "\xEF\xBB\xBFID;Titel;Titel\r\nd_nodate;Ohne Datum;Ohne Datum\r\n"
+	if got := rec.Body.String(); got != want {
+		t.Fatalf("Export\n got: %q\nwant: %q", got, want)
+	}
+}

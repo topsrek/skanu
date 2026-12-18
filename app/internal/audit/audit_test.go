@@ -68,3 +68,30 @@ func TestChainAndTamper(t *testing.T) {
 		t.Fatalf("Manipulation nicht erkannt: %+v", res)
 	}
 }
+
+func TestVerifyGapReportsMissingSeq(t *testing.T) {
+	db := open(t)
+	ctx := context.Background()
+	l, err := New(db, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 4; i++ {
+		if _, err := l.Log(core.WithActor(ctx, "user:peter"), core.LogEntry{Action: "test", EntityType: "x", EntityID: "1"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`DROP TRIGGER app_log_no_delete`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`DELETE FROM app_log WHERE seq = 2`); err != nil {
+		t.Fatal(err)
+	}
+	res, err := l.Verify(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.OK || res.FirstBadSeq != 2 {
+		t.Fatalf("Lücke sollte FirstBadSeq=2 melden, bekam %+v", res)
+	}
+}

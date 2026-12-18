@@ -14,6 +14,7 @@ import (
 
 const (
 	statusOffen      = "offen"
+	statusInArbeit   = "in_arbeit"
 	statusAngenommen = "angenommen"
 	statusAbgelehnt  = "abgelehnt"
 )
@@ -82,6 +83,15 @@ func (s *Service) openOr(w http.ResponseWriter, r *http.Request) (Proposal, bool
 		writeErr(w, http.StatusConflict, "already_decided", "Über diesen Vorschlag wurde schon entschieden.")
 		return p, false
 	}
+	claimed, err := s.claimProposal(p.ID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal", "Der Vorschlag konnte nicht gesperrt werden.")
+		return p, false
+	}
+	if !claimed {
+		writeErr(w, http.StatusConflict, "already_decided", "Über diesen Vorschlag wird gerade entschieden oder wurde schon entschieden.")
+		return p, false
+	}
 	return p, true
 }
 
@@ -90,6 +100,12 @@ func (s *Service) handleAccept(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	decided := false
+	defer func() {
+		if !decided {
+			_ = s.releaseProposal(p.ID)
+		}
+	}()
 	ctx := r.Context()
 	var diff json.RawMessage
 	var err error
@@ -104,6 +120,8 @@ func (s *Service) handleAccept(w http.ResponseWriter, r *http.Request) {
 		err = fmt.Errorf("Unbekannte Art von Vorschlag: %s.", p.Kind)
 	}
 	if err != nil {
+		_ = s.releaseProposal(p.ID)
+		decided = true
 		s.log(ctx, core.LogEntry{
 			Actor: core.UserActor, Action: "proposal.accept_failed", EntityType: "proposal", EntityID: p.ID,
 			Data: mustJSON(map[string]any{"kind": p.Kind, "target": p.Target, "error": err.Error()}),
@@ -112,9 +130,12 @@ func (s *Service) handleAccept(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.decideProposal(p.ID, statusAngenommen, core.UserActor, diff); err != nil {
+		_ = s.releaseProposal(p.ID)
+		decided = true
 		writeErr(w, http.StatusInternalServerError, "internal", "Die Entscheidung konnte nicht gespeichert werden.")
 		return
 	}
+	decided = true
 	s.log(ctx, core.LogEntry{
 		Actor: core.UserActor, Action: "proposal.accept", EntityType: "proposal", EntityID: p.ID, Reason: p.Reason,
 		After: p.Payload,
@@ -133,11 +154,20 @@ func (s *Service) handleReject(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	decided := false
+	defer func() {
+		if !decided {
+			_ = s.releaseProposal(p.ID)
+		}
+	}()
 	ctx := r.Context()
 	if err := s.decideProposal(p.ID, statusAbgelehnt, core.UserActor, nil); err != nil {
+		_ = s.releaseProposal(p.ID)
+		decided = true
 		writeErr(w, http.StatusInternalServerError, "internal", "Die Entscheidung konnte nicht gespeichert werden.")
 		return
 	}
+	decided = true
 	if p.Kind == "export" && p.Target != "" {
 		// Der Entwurf wird nicht mehr gebraucht. Scheitert das Löschen, bleibt er als Entwurf liegen.
 		_, _, _ = s.api(core.WithActor(ctx, core.UserActor), http.MethodDelete, "/api/export/templates/"+url.PathEscape(p.Target), nil)
