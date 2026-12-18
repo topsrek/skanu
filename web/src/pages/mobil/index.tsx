@@ -14,18 +14,7 @@ import { useAbteilungen, useMitarbeiter } from "@/lib/organisation";
 import mark from "@/assets/mark-dunkel.svg";
 import "./mobil.css";
 
-const MAD_RUHIG = 7;
-const BEWEGUNG_MIN = 14;
-const KONTRAST_MIN = 12;
-const HELLIGKEIT_MIN = 18;
-const HELLIGKEIT_MAX = 245;
-const STABIL_NOETIG = 4;
-const PROBE_MS = 250;
-const COOLDOWN_MS = 4000;
 const STAPEL_MAX = 8;
-const PROBE_BREITE = 64;
-const PROBE_HOEHE = 48;
-const RING_UMFANG = 2 * Math.PI * 40;
 const BETRAG_KEYS = ["brutto", "betrag_brutto", "gesamt", "summe", "betrag"];
 const LAUF_STATUS: readonly RunStatus[] = ["laeuft", "wartet_auf_antwort", "fertig", "fehler", "abgebrochen"];
 
@@ -160,38 +149,6 @@ function ausLauf(lauf: Run): FeldFund {
   return fund;
 }
 
-interface Probe {
-  werte: Uint8Array;
-  mittel: number;
-  kontrast: number;
-}
-
-/** Mittlere Helligkeit und Streuung eines 64×48-Bildes. Streuung nahe 0 heißt: Objektiv zu oder leere Fläche. */
-function luminanz(daten: Uint8ClampedArray): Probe {
-  const n = daten.length / 4;
-  const werte = new Uint8Array(n);
-  let summe = 0;
-  let summeQ = 0;
-  for (let i = 0, p = 0; i < daten.length; i += 4, p++) {
-    const y = (daten[i] * 77 + daten[i + 1] * 150 + daten[i + 2] * 29) >> 8;
-    werte[p] = y;
-    summe += y;
-    summeQ += y * y;
-  }
-  const mittel = n ? summe / n : 0;
-  const varianz = n ? Math.max(0, summeQ / n - mittel * mittel) : 0;
-  return { werte, mittel, kontrast: Math.sqrt(varianz) };
-}
-
-/** Mittlere absolute Pixeldifferenz zum vorigen Frame. */
-function mad(a: Uint8Array, b: Uint8Array): number {
-  const n = Math.min(a.length, b.length);
-  if (!n) return Number.POSITIVE_INFINITY;
-  let summe = 0;
-  for (let i = 0; i < n; i++) summe += Math.abs(a[i] - b[i]);
-  return summe / n;
-}
-
 function statusWort(status: RunStatus): string {
   if (status === "wartet_auf_antwort") return "Rückfrage";
   return statusName(status);
@@ -246,31 +203,21 @@ export default function Mobil() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const dateiRef = useRef<HTMLInputElement>(null);
   const lebendig = useRef(true);
-  const autoRef = useRef(false);
   const kameraNameRef = useRef<string>("");
   const aufnahmeRef = useRef(false);
-  const cooldownRef = useRef(0);
-  const bewegungRef = useRef(false);
   const bekanntRef = useRef(new Set<string>());
   const zuordnungRef = useRef({ abteilung: "", mitarbeiter: "" });
-  const aufnehmenRef = useRef<(grund: "auto" | "hand") => void>(() => {});
 
-  const [auto, setAuto] = useState(() => lesen("skanu_mobil_auto") === "1");
   const [abteilung, setAbteilung] = useState(() => lesen("skanu_mobil_abteilung") ?? "");
   const [mitarbeiterWahl, setMitarbeiterWahl] = useState(() => lesen("skanu_mobil_mitarbeiter") ?? "");
-  const [kameraAktiv, setKameraAktiv] = useState(false);
   const [startNoetig, setStartNoetig] = useState(false);
   const [kameraHinweis, setKameraHinweis] = useState<string>();
-  const [lage, setLage] = useState("");
-  const [stabil, setStabil] = useState(0);
   const [belichtet, setBelichtet] = useState(false);
   const [blitz, setBlitz] = useState(0);
   const [stapel, setStapel] = useState<Eintrag[]>([]);
   const [genommen, setGenommen] = useState(0);
 
-  autoRef.current = auto;
   zuordnungRef.current = { abteilung, mitarbeiter: mitarbeiterWahl };
-  const stand = auto ? stabil / STABIL_NOETIG : 0;
   const zuordnungText = [abteilung, mitarbeiterWahl].filter(Boolean).join(" · ");
 
   const nachladen = useCallback((id: string) => {
@@ -338,17 +285,14 @@ export default function Mobil() {
   );
 
   const aufnehmen = useCallback(
-    (grund: "auto" | "hand") => {
+    (grund: "auto" | "hand" = "hand") => {
       if (aufnahmeRef.current) return;
-      if (grund === "auto" && (Date.now() < cooldownRef.current || bewegungRef.current || !autoRef.current)) return;
       const video = videoRef.current;
       if (!video || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || video.videoWidth < 2) {
         if (grund === "hand") dateiRef.current?.click();
         return;
       }
       aufnahmeRef.current = true;
-      cooldownRef.current = Date.now() + COOLDOWN_MS;
-      bewegungRef.current = true;
       setBelichtet(true);
       setBlitz((n) => n + 1);
       const canvas = document.createElement("canvas");
@@ -357,8 +301,6 @@ export default function Mobil() {
       const ctx = canvas.getContext("2d");
       if (!ctx) {
         aufnahmeRef.current = false;
-        cooldownRef.current = 0;
-        bewegungRef.current = false;
         setBelichtet(false);
         return;
       }
@@ -368,9 +310,7 @@ export default function Mobil() {
           aufnahmeRef.current = false;
           if (lebendig.current) setBelichtet(false);
           if (!blob) {
-            cooldownRef.current = 0;
-            bewegungRef.current = false;
-            if (lebendig.current) setLage("Foto konnte nicht erzeugt werden.");
+            if (lebendig.current) setKameraHinweis("Foto konnte nicht erzeugt werden.");
             return;
           }
           void senden(new File([blob], `kamera_${Date.now()}.jpg`, { type: "image/jpeg", lastModified: Date.now() }), {
@@ -385,7 +325,6 @@ export default function Mobil() {
     },
     [senden],
   );
-  aufnehmenRef.current = aufnehmen;
 
   useEffect(() => {
     lebendig.current = true;
@@ -420,7 +359,6 @@ export default function Mobil() {
         kameraNameRef.current = track?.label?.trim() ?? "";
         track?.addEventListener("ended", () => {
           if (weg) return;
-          setKameraAktiv(false);
           setKameraHinweis("Die Kamera wurde beendet. Foto geht über die Kamera-Taste.");
         });
         video.srcObject = stream;
@@ -428,7 +366,6 @@ export default function Mobil() {
         try {
           await video.play();
           if (weg) return;
-          setKameraAktiv(true);
           setStartNoetig(false);
           setKameraHinweis(undefined);
         } catch {
@@ -446,54 +383,6 @@ export default function Mobil() {
     };
   }, []);
 
-  useEffect(() => {
-    if (!kameraAktiv) return;
-    const video = videoRef.current;
-    const probe = document.createElement("canvas");
-    probe.width = PROBE_BREITE;
-    probe.height = PROBE_HOEHE;
-    const ctx = probe.getContext("2d", { willReadFrequently: true });
-    if (!ctx || !video) return;
-    let vorher: Uint8Array | null = null;
-    let zaehler = 0;
-    const timer = window.setInterval(() => {
-      if (document.hidden || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || video.videoWidth < 2) {
-        zaehler = 0;
-        vorher = null;
-        setStabil(0);
-        return;
-      }
-      ctx.drawImage(video, 0, 0, PROBE_BREITE, PROBE_HOEHE);
-      const bild = ctx.getImageData(0, 0, PROBE_BREITE, PROBE_HOEHE);
-      const aktuell = luminanz(bild.data);
-      const vorherig = vorher;
-      vorher = aktuell.werte;
-      const differenz = vorherig ? mad(vorherig, aktuell.werte) : Number.POSITIVE_INFINITY;
-      const kontrastOk = aktuell.kontrast >= KONTRAST_MIN && aktuell.mittel >= HELLIGKEIT_MIN && aktuell.mittel <= HELLIGKEIT_MAX;
-      const ruhig = vorherig !== null && differenz < MAD_RUHIG && kontrastOk;
-      if (vorherig && bewegungRef.current && differenz >= BEWEGUNG_MIN) bewegungRef.current = false;
-      const frei = autoRef.current && !bewegungRef.current && Date.now() >= cooldownRef.current && !aufnahmeRef.current;
-      if (!autoRef.current) setLage("Manueller Auslöser");
-      else if (!kontrastOk && vorherig !== null && differenz < MAD_RUHIG) setLage("Zu wenig Kontrast");
-      else if (ruhig && frei) setLage("Ruhig halten …");
-      else setLage("Kamera ruhig halten");
-      if (!frei || !ruhig) {
-        zaehler = 0;
-        setStabil(0);
-        return;
-      }
-      zaehler += 1;
-      if (zaehler >= STABIL_NOETIG) {
-        setStabil(STABIL_NOETIG);
-        zaehler = 0;
-        aufnehmenRef.current("auto");
-        return;
-      }
-      setStabil(zaehler);
-    }, PROBE_MS);
-    return () => window.clearInterval(timer);
-  }, [kameraAktiv]);
-
   useEreignisse((e) => {
     const id = e.runId;
     if (!id || !bekanntRef.current.has(id)) return;
@@ -507,8 +396,6 @@ export default function Mobil() {
     const datei = e.target.files?.[0];
     e.target.value = "";
     if (!datei) return;
-    cooldownRef.current = Date.now() + COOLDOWN_MS;
-    bewegungRef.current = true;
     setBlitz((n) => n + 1);
     const name = dateiName(datei);
     void senden(new File([datei], name, { type: datei.type || "image/jpeg", lastModified: datei.lastModified || Date.now() }), {
@@ -522,7 +409,6 @@ export default function Mobil() {
     void video
       .play()
       .then(() => {
-        setKameraAktiv(true);
         setStartNoetig(false);
       })
       .catch(() => setKameraHinweis("Sucher konnte nicht gestartet werden. Foto geht über die Kamera-Taste."));
@@ -542,32 +428,10 @@ export default function Mobil() {
         <span className="mobil-kuerzel">
           <Initialen kuerzel={nutzer.kuerzel} title={nutzer.name} />
         </span>
-        <button
-          type="button"
-          className="mobil-auto"
-          aria-pressed={auto}
-          onClick={() =>
-            setAuto((v) => {
-              const neu = !v;
-              merken("skanu_mobil_auto", neu ? "1" : "0");
-              return neu;
-            })
-          }
-        >
-          {`Stabil: ${auto ? "AN" : "AUS"}`}
-        </button>
       </header>
 
       <section className="mobil-sucher" aria-label="Kamerasucher">
         <video ref={videoRef} className="mobil-video" autoPlay muted playsInline disablePictureInPicture />
-        {auto ? (
-          <div className="mobil-stabil-overlay">
-            {lage ? <p className="mobil-lage">{lage}</p> : null}
-            <div className="mobil-balken" aria-hidden="true">
-              <span style={{ width: `${Math.round(stand * 100)}%` }} />
-            </div>
-          </div>
-        ) : null}
         {blitz > 0 ? <div key={blitz} className="mobil-blitz" /> : null}
         {kameraHinweis ? (
           <p className="mobil-kamera-hinweis" role="status">
@@ -666,10 +530,6 @@ export default function Mobil() {
             <input type="file" accept="image/*" aria-label={t("Galerie", "Gallery")} onChange={dateiGewaehlt("galerie")} />
           </label>
           <div className="mobil-ausloeser-feld">
-            <svg className="mobil-ring" viewBox="0 0 88 88" aria-hidden="true">
-              <circle className="mobil-ring-spur" cx="44" cy="44" r="40" />
-              <circle className="mobil-ring-stand" cx="44" cy="44" r="40" strokeDasharray={RING_UMFANG} strokeDashoffset={RING_UMFANG * (1 - stand)} />
-            </svg>
             <button type="button" className="mobil-ausloeser" aria-label="Foto auslösen" disabled={belichtet} onClick={() => aufnehmen("hand")}>
               <span />
             </button>
