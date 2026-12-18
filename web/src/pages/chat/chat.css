@@ -40,10 +40,12 @@
 }
 .ch-beispiele {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: stretch;
   gap: var(--abstand-2);
 }
 .ch-beispiel {
+  width: 100%;
   padding: var(--abstand-2) var(--abstand-3);
   border: var(--linie-fein) solid var(--farbe-linie-stark);
   border-radius: var(--radius-2);
@@ -103,22 +105,20 @@
   background: var(--farbe-flaeche-erhoben);
 }
 
-/* ---------- Werkzeugaufrufe (zusammenklappbare Zeile) ---------- */
+/* ---------- Prüfschritte: eine zugeklappte Zeile ---------- */
 .ch-werkzeuge {
-  border: var(--linie-fein) solid var(--farbe-linie);
-  border-radius: var(--radius-2);
-  background: var(--farbe-flaeche);
-  overflow: hidden;
+  border: 0;
+  background: transparent;
 }
 .ch-werkzeuge-kopf {
   width: 100%;
   display: flex;
   align-items: center;
   gap: var(--abstand-2);
-  padding: var(--abstand-2) var(--abstand-3);
+  padding: var(--abstand-1) 0;
   border: 0;
   background: none;
-  color: var(--farbe-text-gedaempft);
+  color: var(--farbe-text-schwach);
   font-size: var(--schrift-groesse-xs);
   text-align: left;
   cursor: pointer;
@@ -132,14 +132,7 @@
   height: 14px;
   flex: none;
 }
-.ch-werkzeuge-titel {
-  font-weight: var(--schrift-staerke-mittel);
-  color: var(--farbe-text);
-  white-space: nowrap;
-}
-.ch-werkzeuge-namen {
-  font-family: var(--schrift-daten);
-  color: var(--farbe-text-schwach);
+.ch-werkzeuge-zeile {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

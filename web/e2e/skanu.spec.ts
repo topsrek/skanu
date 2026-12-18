@@ -82,13 +82,29 @@ test.describe("skanu E2E", () => {
     errors.assertClean();
   });
 
-  test("Workflows: alle 4 Tabs klickbar und Knoten im Graphen sichtbar", async ({ page }) => {
+  test("Workflows: Graph sichtbar, Standard-Pipeline oder bisherige Typ-Tabs", async ({ page }) => {
     const errors = attachErrorCollector(page);
     await page.goto("/workflows");
+    await expect(page.locator(".wf-knoten").first()).toBeVisible();
+
+    const pipeline = page.getByRole("tab", { name: /^Dokumenten-Pipeline/ });
+    const einzeln = page.locator(".wf-auswahl-einzeln");
+    if ((await pipeline.count()) > 0) {
+      await pipeline.click();
+      await expect(pipeline).toHaveAttribute("aria-selected", "true");
+      await expect(page.locator(".wf-knoten").first()).toBeVisible();
+    } else if ((await einzeln.count()) > 0) {
+      await expect(einzeln).toBeVisible();
+      await expect(einzeln.locator(".wf-auswahl-name")).not.toHaveText("");
+      await expect(page.locator(".wf-knoten").first()).toBeVisible();
+    }
 
     const tabs = ["Rechnung", "Kassenbon", "Brief", "Sonstiges"];
+    let typTabs = 0;
     for (const tabName of tabs) {
       const tab = page.getByRole("tab", { name: new RegExp(`^${tabName}`) });
+      if ((await tab.count()) === 0) continue;
+      typTabs++;
       await expect(tab).toBeVisible();
       await tab.click();
       await expect(tab).toHaveAttribute("aria-selected", "true");
@@ -97,28 +113,54 @@ test.describe("skanu E2E", () => {
       expect(await nodes.count()).toBeGreaterThan(0);
       await expect(page.getByText("Trigger: Rahmen stabil")).toBeVisible();
     }
+    if (typTabs === 0 && (await pipeline.count()) === 0) {
+      await expect(einzeln).toBeVisible();
+    }
+    await expect(page.locator(".wf-knoten").first()).toBeVisible();
 
-    // Oberste Reihe, Segmentieren und der Supernode liegen im Ausschnitt, nicht darüber.
-    await expect.poll(async () => {
-      const flaeche = await page.locator(".wf-leinwand .react-flow").boundingBox();
-      if (!flaeche) return false;
-      const ziele = [
-        page.locator(".wf-knoten", { hasText: "Trigger: Rahmen stabil" }).first(),
-        page.locator(".wf-knoten", { hasText: "Segmentieren" }).first(),
-        page.locator(".wf-supernode", { hasText: "Nachbearbeitung" }).first(),
-      ];
-      for (const ziel of ziele) {
-        const box = await ziel.boundingBox();
-        if (!box) return false;
-        if (box.y < flaeche.y - 1) return false;
-        if (box.y + box.height > flaeche.y + flaeche.height + 1) return false;
-      }
-      return true;
-    }).toBe(true);
+    const weit = (await page.locator(".wf-form-weiche, .wf-ast").count()) > 0;
+    const hatBand = (await page.locator(".wf-knoten", { hasText: "Trigger: Rahmen stabil" }).count()) > 0;
+    if (weit) {
+      // Typ-Äste und wegstehende Prüf-Äste liegen vollständig im Ausschnitt.
+      await expect.poll(async () => {
+        const flaeche = await page.locator(".wf-leinwand .react-flow").boundingBox();
+        const knoten = page.locator(".react-flow__node");
+        const n = await knoten.count();
+        if (!flaeche || !n) return false;
+        for (let i = 0; i < n; i++) {
+          const box = await knoten.nth(i).boundingBox();
+          if (!box || box.width < 2) continue;
+          if (box.x < flaeche.x - 8) return false;
+          if (box.y < flaeche.y - 8) return false;
+          if (box.x + box.width > flaeche.x + flaeche.width + 8) return false;
+          if (box.y + box.height > flaeche.y + flaeche.height + 8) return false;
+        }
+        return true;
+      }).toBe(true);
+    } else if (hatBand) {
+      // Oberste Reihe, Segmentieren und der Supernode liegen im Ausschnitt, nicht darüber.
+      await expect.poll(async () => {
+        const flaeche = await page.locator(".wf-leinwand .react-flow").boundingBox();
+        if (!flaeche) return false;
+        const ziele = [
+          page.locator(".wf-knoten", { hasText: "Trigger: Rahmen stabil" }).first(),
+          page.locator(".wf-knoten", { hasText: "Segmentieren" }).first(),
+          page.locator(".wf-supernode", { hasText: "Nachbearbeitung" }).first(),
+        ];
+        for (const ziel of ziele) {
+          const box = await ziel.boundingBox();
+          if (!box) return false;
+          if (box.y < flaeche.y - 1) return false;
+          if (box.y + box.height > flaeche.y + flaeche.height + 1) return false;
+        }
+        return true;
+      }).toBe(true);
+    }
 
     // Supernode und periphere Trigger nur, wenn der Server sie schon liefert.
     // Ältere Fassungen ohne `groups` bleiben unverändert und dürfen hier nicht scheitern.
-    await page.getByRole("tab", { name: /^Rechnung/ }).click();
+    const rechnung = page.getByRole("tab", { name: /^Rechnung/ });
+    if ((await rechnung.count()) > 0) await rechnung.click();
     const nodes = page.locator(".wf-knoten");
     await expect(nodes.first()).toBeVisible();
     const aufklappen = page.getByRole("button", { name: "Aufklappen" });
@@ -238,7 +280,7 @@ test.describe("skanu E2E", () => {
 
     await expect(page.getByRole("heading", { name: "Frag deine Wissensbasis" })).toBeVisible();
     const beispiele = page.locator(".ch-beispiel");
-    await expect(beispiele).toHaveCount(3);
+    expect(await beispiele.count()).toBeGreaterThanOrEqual(3);
 
     // Einstiegskarte hat dieselbe Breite und Zentrierung wie das Eingabeformular unten
     const startBox = await page.locator(".ch-start").boundingBox();

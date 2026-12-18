@@ -23,7 +23,7 @@ export interface BlockSpec {
   type: string;
   label: string;
   description: string;
-  /** "eingang" | "nachbearbeitung" | "analyse" | "mensch" | "ablage" */
+  /** "eingang" | "nachbearbeitung" | "analyse" | "pruefung" | "mensch" | "ablage" */
   category?: string;
   inputs: Port[];
   outputs: Port[];
@@ -117,7 +117,22 @@ export type RueckfrageGrund =
   | "kein_dokument"
   | "typ_unbekannt"
   | "feld_unsicher"
-  | "feld_fehlt";
+  | "feld_fehlt"
+  | "duplikat"
+  | "betrag_abweichung"
+  | "seiten_fehlen"
+  | "daten_aenderung";
+
+/** Hinweis einer Prüfung. Liegt am Knoten, am Lauf und im abgelegten Dokument. */
+export interface Warning {
+  nodeId?: string;
+  block?: string;
+  severity: "warnung" | "kritisch";
+  code: string;
+  title: string;
+  detail: string;
+  refDocId?: string;
+}
 export interface Question {
   text: string;
   image?: string;
@@ -135,6 +150,7 @@ export interface NodeState {
   outputs?: Record<string, Value>;
   question?: Question;
   answer?: Answer;
+  warnings?: Warning[];
   error?: string;
   started?: string;
   ended?: string;
@@ -154,6 +170,7 @@ export interface RunSummary {
 }
 export interface Run extends RunSummary {
   nodes: Record<string, NodeState>;
+  warnings?: Warning[];
   workflow?: Workflow;
 }
 export interface OffeneFrage {
@@ -318,13 +335,21 @@ export interface KbFeldDetail {
   bbox?: [number, number, number, number]; // x, y, breite, höhe in Bildpunkten
   [k: string]: unknown;
 }
+/** Feld-Details der Wissensbasis. Prüfhinweise stehen unter `_warnungen`. */
+export interface DocDetails {
+  _warnungen?: Warning[];
+  _sicherheit?: Record<string, number>;
+  _unbekannt?: Record<string, unknown>;
+  _rahmen?: Record<string, { left?: number; top?: number; right?: number; bottom?: number }>;
+  [k: string]: KbFeldDetail | Warning[] | Record<string, unknown> | unknown;
+}
 export interface KbFelder {
   version: number;
   schema_version: number;
   created_by: string;
   created_at: string;
   data: Record<string, string>;
-  details?: Record<string, KbFeldDetail | any>;
+  details?: DocDetails;
   ocr_text?: string;
 }
 export interface KbDokumentKurz {
@@ -336,6 +361,9 @@ export interface KbDokumentKurz {
   updated_at: string;
   fields_version?: number;
   data?: Record<string, string>;
+  /** Manche Listen liefern die Feld-Details direkt, andere unter `fields.details`. */
+  details?: DocDetails;
+  fields?: Pick<KbFelder, "data" | "details"> | null;
 }
 export interface KbDokument extends KbDokumentKurz {
   renditions: Partial<Record<RenditionArt, KbRendition[]>>;

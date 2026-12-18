@@ -1,27 +1,177 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, ArrowRight, Check, FileUp, LoaderCircle, MessageCircleQuestion, Minus, Upload, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, Check, FileUp, LoaderCircle, MessageCircleQuestion, Minus, Sparkles, Upload, X } from "lucide-react";
 import { api, bildUrl } from "@/api/client";
 import type { Answer, KbSchema, KbTyp, NodeState, Run } from "@/api/types";
 import { Seite } from "@/components/Layout";
 import { Fehler, Laedt, Passermarken, Sicherheit, StatusMarke, Zeit } from "@/components/bausteine";
 import { useAbfrage, meldung } from "@/lib/abfrage";
 import { frageFelder } from "@/lib/felder";
-import { GRUND_NAMEN, bausteinName, dauer, doktyp, feldName, feldwert, feldwertEingabe, feldwertRoh, prozent } from "@/lib/format";
+import { GRUND_NAMEN, GRUND_SATZ, bausteinName, dauer, doktyp, feldName, feldwert, feldwertEingabe, feldwertRoh, prozent } from "@/lib/format";
+import { useAbteilungen, useMitarbeiter } from "@/lib/organisation";
+import { NUTZER_PRESETS, setzeAktivenNutzer, useAktiverNutzer } from "@/lib/nutzer";
+import { REGIONEN, lokaleRegion, setzeRegionLokal, type RegionId } from "@/lib/regionen";
 import { bilderAus, knotenFolge, offeneFrage, useLaeufe, type LaufBild } from "./laeufe";
 import "./scannen.css";
 
 const ERLAUBT = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
 const ENDUNGEN = /\.(jpe?g|png|webp|pdf)$/i;
 const QUALITAET_GRUENDE = new Set(["unscharf", "abgeschnitten", "kein_dokument"]);
+const PRUEF_GRUENDE = new Set(["duplikat", "betrag_abweichung", "seiten_fehlen", "daten_aenderung"]);
+const ONBOARDING = "skanu_onboarding_done";
+
+/** Zwei Initialen: ein Wort ergibt die ersten zwei Buchstaben, sonst die Anfangsbuchstaben der ersten beiden Wörter. */
+function initialenAusName(roh: string): string | null {
+  const vorbereitet = roh
+    .trim()
+    .replace(/ß/g, "ss")
+    .replace(/ä/g, "a")
+    .replace(/ö/g, "o")
+    .replace(/ü/g, "u")
+    .replace(/Ä/g, "A")
+    .replace(/Ö/g, "O")
+    .replace(/Ü/g, "U");
+  const worte = vorbereitet.split(/\s+/).filter(Boolean);
+  if (!worte.length) return null;
+  const buchstaben = (wort: string) => (wort.match(/[A-Za-z]/g) ?? []).join("");
+  if (worte.length === 1) {
+    const b = buchstaben(worte[0]);
+    return b.length >= 2 ? b.slice(0, 2).toUpperCase() : null;
+  }
+  const erstes = buchstaben(worte[0]);
+  const zweites = buchstaben(worte[1]);
+  if (!erstes || !zweites) return null;
+  return (erstes[0] + zweites[0]).toUpperCase();
+}
+
+/** Auswahlwert für den Upload. Leer bleibt weg; bei „Sonstige“ zählt der Freitext, sonst der Schlüssel. */
+function zuordnung(wahl: string, frei: string): string | undefined {
+  const wert = wahl.trim();
+  if (!wert) return undefined;
+  if (wert === "sonstige") {
+    const text = frei.trim();
+    return text || "sonstige";
+  }
+  return wert;
+}
+
+function onboardingOffen(): boolean {
+  try {
+    return localStorage.getItem(ONBOARDING) !== "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Eine Zeile: Region, Kürzel oder Name, dann weg. Bestehende Seiten bleiben darunter unangetastet. */
+function Onboarding() {
+  const nutzer = useAktiverNutzer();
+  const [sichtbar, setSichtbar] = useState(() => onboardingOffen());
+  const [region, setRegion] = useState<RegionId>(lokaleRegion);
+  const [kuerzel, setKuerzel] = useState(nutzer.kuerzel);
+  const [name, setName] = useState("");
+  const [speichert, setSpeichert] = useState(false);
+  const [fehler, setFehler] = useState<string>();
+  if (!sichtbar) return null;
+  const ausName = initialenAusName(name);
+  const kuerzelAktiv = ausName ?? kuerzel;
+  const uebernehmen = async () => {
+    if (speichert) return;
+    const ziel = initialenAusName(name) ?? kuerzel;
+    setSpeichert(true);
+    setFehler(undefined);
+    if (!setzeAktivenNutzer(ziel)) {
+      setFehler("Bitte einen Namen mit zwei Initialen angeben.");
+      setSpeichert(false);
+      return;
+    }
+    setzeRegionLokal(region);
+    try {
+      await api.einstellungenSpeichern({ rechnungs_region: region });
+      try {
+        localStorage.setItem(ONBOARDING, "1");
+      } catch {
+        /* privater Modus */
+      }
+      setSichtbar(false);
+    } catch (f) {
+      setFehler(meldung(f));
+      setSpeichert(false);
+    }
+  };
+  return (
+    <div className="sc-onboarding" role="region" aria-label="Steuerrecht und Kürzel">
+      <span className="sc-onboarding-label">Steuerrecht &amp; Kürzel:</span>
+      <span className="sc-onboarding-gruppe" role="group" aria-label="Rechnungsregion">
+        {REGIONEN.map((r) => (
+          <button key={r.id} type="button" className="sc-wahl" aria-pressed={region === r.id} title={r.name} onClick={() => setRegion(r.id)}>
+            {r.id}
+          </button>
+        ))}
+      </span>
+      <span className="sc-onboarding-punkt" aria-hidden="true">
+        ·
+      </span>
+      <span>Kürzel</span>
+      <span className="sc-onboarding-gruppe" role="group" aria-label="Kürzel">
+        {NUTZER_PRESETS.map((p) => (
+          <button
+            key={p.kuerzel}
+            type="button"
+            className="sc-wahl"
+            aria-pressed={kuerzelAktiv === p.kuerzel}
+            title={p.name}
+            onClick={() => {
+              setName("");
+              setKuerzel(p.kuerzel);
+            }}
+          >
+            {p.kuerzel}
+          </button>
+        ))}
+      </span>
+      <input
+        className="eingabe sc-onboarding-name"
+        type="text"
+        value={name}
+        placeholder="Name oder Kürzel, z. B. Anna Berg"
+        aria-label="Name oder Kürzel"
+        autoComplete="off"
+        spellCheck={false}
+        onChange={(e) => {
+          const wert = e.target.value;
+          setName(wert);
+          const abgeleitet = initialenAusName(wert);
+          if (abgeleitet) setKuerzel(abgeleitet);
+        }}
+      />
+      {!NUTZER_PRESETS.some((p) => p.kuerzel === kuerzelAktiv) ? (
+        <span className="sc-onboarding-initialen" title="Abgeleitete Initialen">
+          {kuerzelAktiv}
+        </span>
+      ) : null}
+      <button type="button" className="knopf knopf-klein" onClick={() => void uebernehmen()} disabled={speichert}>
+        {speichert ? "Speichert …" : "Übernehmen"}
+      </button>
+      {fehler ? <span className="sc-onboarding-fehler">{fehler}</span> : null}
+    </div>
+  );
+}
 
 export default function Scannen() {
   const { laeufe, laedt, fehler, anlegen, beantwortet } = useLaeufe();
   const typen = useAbfrage(() => api.kb.typen(), []);
   const [zieht, setZieht] = useState(false);
   const [sendet, setSendet] = useState(false);
+  const [beispiel, setBeispiel] = useState(false);
   const [meld, setMeld] = useState<string>();
   const [typVorgabe, setTypVorgabe] = useState("");
+  const [abteilungWahl, setAbteilungWahl] = useState("");
+  const [abteilungFrei, setAbteilungFrei] = useState("");
+  const [mitarbeiterWahl, setMitarbeiterWahl] = useState("");
+  const [mitarbeiterFrei, setMitarbeiterFrei] = useState("");
+  const abteilungen = useAbteilungen();
+  const mitarbeiter = useMitarbeiter();
   const [gross, setGross] = useState<{ url: string; titel: string }>();
   const eingabe = useRef<HTMLInputElement>(null);
   const tiefe = useRef(0);
@@ -41,7 +191,7 @@ export default function Scannen() {
       setMeld(hinweise.length ? hinweise.join(" ") : undefined);
       setSendet(true);
       try {
-        const ergebnis = await api.scan(dateien, typVorgabe || undefined);
+        const ergebnis = await api.scan(dateien, typVorgabe || undefined, zuordnung(abteilungWahl, abteilungFrei), zuordnung(mitarbeiterWahl, mitarbeiterFrei));
         const gestartet = ergebnis.filter((r) => !!r.id);
         const fehlgeschlagen = ergebnis.filter((r) => !r.id || r.error);
         if (gestartet.length) anlegen(gestartet);
@@ -59,8 +209,30 @@ export default function Scannen() {
         setSendet(false);
       }
     },
-    [anlegen, typVorgabe],
+    [anlegen, typVorgabe, abteilungWahl, abteilungFrei, mitarbeiterWahl, mitarbeiterFrei],
   );
+
+  const beispielLaeuft = useRef(false);
+  const beispielScannen = useCallback(async () => {
+    if (beispielLaeuft.current || sendet) return;
+    beispielLaeuft.current = true;
+    setBeispiel(true);
+    setMeld(undefined);
+    try {
+      const ergebnis = await api.demoScanRandom(1);
+      const gestartet = (ergebnis.runs ?? []).filter((r) => !!r.id);
+      if (!gestartet.length) {
+        setMeld("Es wurde kein Beispiel-Beleg gestartet.");
+        return;
+      }
+      anlegen(gestartet);
+    } catch (f) {
+      setMeld(`Der Beispiel-Beleg konnte nicht gestartet werden: ${meldung(f)}`);
+    } finally {
+      beispielLaeuft.current = false;
+      setBeispiel(false);
+    }
+  }, [anlegen, sendet]);
 
   // Dateien dürfen überall auf der Seite fallen gelassen werden.
   const ziehen = {
@@ -93,6 +265,7 @@ export default function Scannen() {
   return (
     <Seite titel="Scannen">
       <div className="sc-seite" {...ziehen}>
+        <Onboarding />
         <div className={`sc-ablage passer${zieht ? " sc-zieht" : ""}${klein ? " sc-klein" : ""}`}>
           <Passermarken />
           <div className="sc-ablage-innen raster">
@@ -117,6 +290,86 @@ export default function Scannen() {
                 {sendet ? <LoaderCircle className="dreht" aria-hidden="true" /> : <Upload aria-hidden="true" />}
                 Dateien wählen
               </button>
+              <details className="sc-erweitert">
+                <summary>Erweitert · Abteilung &amp; Mitarbeiter</summary>
+                <div className="sc-erweitert-inhalt">
+                  <div className="sc-erweitert-feld">
+                    <label className="feldname" htmlFor="sc-abteilung">
+                      Abteilung
+                    </label>
+                    <select
+                      id="sc-abteilung"
+                      className="auswahl"
+                      value={abteilungWahl}
+                      onChange={(e) => {
+                        const wert = e.target.value;
+                        setAbteilungWahl(wert);
+                        if (wert !== "sonstige") setAbteilungFrei("");
+                      }}
+                    >
+                      <option value="">Keine Angabe</option>
+                      {abteilungen.liste
+                        .filter((name) => name !== "alle" && name !== "sonstige")
+                        .map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
+                      <option value="alle">Alle Abteilungen</option>
+                      <option value="sonstige">Sonstige</option>
+                    </select>
+                    {abteilungWahl === "sonstige" ? (
+                      <input
+                        className="eingabe"
+                        type="text"
+                        value={abteilungFrei}
+                        placeholder="Abteilung angeben"
+                        aria-label="Andere Abteilung"
+                        autoComplete="off"
+                        onChange={(e) => setAbteilungFrei(e.target.value)}
+                      />
+                    ) : null}
+                  </div>
+                  <div className="sc-erweitert-feld">
+                    <label className="feldname" htmlFor="sc-mitarbeiter">
+                      Mitarbeiter
+                    </label>
+                    <select
+                      id="sc-mitarbeiter"
+                      className="auswahl"
+                      value={mitarbeiterWahl}
+                      onChange={(e) => {
+                        const wert = e.target.value;
+                        setMitarbeiterWahl(wert);
+                        if (wert !== "sonstige") setMitarbeiterFrei("");
+                      }}
+                    >
+                      <option value="">Weiß nicht</option>
+                      <option value="keiner">Keiner</option>
+                      <option value="alle">Alle</option>
+                      {mitarbeiter.liste
+                        .filter((name) => name !== "keiner" && name !== "alle" && name !== "sonstige")
+                        .map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
+                      <option value="sonstige">Sonstige</option>
+                    </select>
+                    {mitarbeiterWahl === "sonstige" ? (
+                      <input
+                        className="eingabe"
+                        type="text"
+                        value={mitarbeiterFrei}
+                        placeholder="Name angeben"
+                        aria-label="Anderer Mitarbeiter"
+                        autoComplete="off"
+                        onChange={(e) => setMitarbeiterFrei(e.target.value)}
+                      />
+                    ) : null}
+                  </div>
+                </div>
+              </details>
             </div>
             <input
               ref={eingabe}
@@ -131,6 +384,13 @@ export default function Scannen() {
               }}
             />
           </div>
+        </div>
+
+        <div className="reihe">
+          <button type="button" className="knopf" onClick={() => void beispielScannen()} disabled={beispiel || sendet}>
+            {beispiel ? <LoaderCircle className="dreht" aria-hidden="true" /> : <Sparkles aria-hidden="true" />}
+            Zufälligen Beispiel-Beleg scannen
+          </button>
         </div>
 
         {meld ? <Fehler text={meld} /> : null}
@@ -307,6 +567,7 @@ function schemaLaden(typ: string) {
 function Rueckfrage(p: { erste: boolean; lauf: Run; nodeId: string; typen: KbTyp[]; beiAntwort: () => void; beiBild: (b: { url: string; titel: string }) => void }) {
   const frage = p.lauf.nodes[p.nodeId].question!;
   const qualitaetsFrage = !!frage.reason && QUALITAET_GRUENDE.has(frage.reason);
+  const pruefFrage = !!frage.reason && PRUEF_GRUENDE.has(frage.reason);
   const felder = useMemo(() => (qualitaetsFrage ? [] : frageFelder(frage.fields)), [frage.fields, qualitaetsFrage]);
   const typFrage = frage.reason === "typ_unbekannt" || p.nodeId === "vorstufe";
   const [typ, setTyp] = useState(p.lauf.docType ?? "");
@@ -363,7 +624,7 @@ function Rueckfrage(p: { erste: boolean; lauf: Run; nodeId: string; typen: KbTyp
   const fehltTyp = typFrage && !typ;
   return (
     <form
-      className="sc-frage"
+      className={`sc-frage${pruefFrage ? " sc-frage-pruef" : ""}`}
       onSubmit={(e) => {
         e.preventDefault();
         if (!fehltTyp && !sendet && !sendetRef.current) void senden("weiter");
@@ -378,10 +639,14 @@ function Rueckfrage(p: { erste: boolean; lauf: Run; nodeId: string; typen: KbTyp
       <div className="sc-frage-text stapel">
         <div className="stapel-eng">
           <div className="reihe umbruch">
-            {frage.reason ? <span className="marke marke-signal">{GRUND_NAMEN[frage.reason] ?? frage.reason}</span> : null}
+            {frage.reason ? (
+              <span className={`marke ${pruefFrage ? "marke-warnung" : "marke-signal"}`}>{GRUND_NAMEN[frage.reason] ?? frage.reason}</span>
+            ) : null}
             <span className="klein gedaempft kuerzen">{p.lauf.fileName}</span>
           </div>
-          <p className="sc-frage-satz">{frage.text || (typFrage ? "Dokumententyp wählen." : "Werte prüfen.")}</p>
+          <p className="sc-frage-satz">
+            {frage.text || (pruefFrage && frage.reason ? GRUND_SATZ[frage.reason] : undefined) || (typFrage ? "Dokumententyp wählen." : "Werte prüfen.")}
+          </p>
         </div>
 
         {typFrage ? (
@@ -441,10 +706,10 @@ function Rueckfrage(p: { erste: boolean; lauf: Run; nodeId: string; typen: KbTyp
         <div className="reihe">
           <button type="submit" className={`knopf${p.erste ? " knopf-haupt" : ""}`} disabled={sendet || fehltTyp}>
             {sendet ? <LoaderCircle className="dreht" aria-hidden="true" /> : <Check aria-hidden="true" />}
-            Fortsetzen
+            {pruefFrage ? "Trotzdem ablegen" : "Fortsetzen"}
           </button>
           <button type="button" className="knopf knopf-still" disabled={sendet} onClick={() => void senden("verwerfen")}>
-            Datei verwerfen
+            {pruefFrage ? "Verwerfen" : "Datei verwerfen"}
           </button>
         </div>
       </div>

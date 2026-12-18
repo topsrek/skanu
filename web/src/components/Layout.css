@@ -4,6 +4,8 @@
   height: 100%;
 }
 .leiste {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   background: var(--farbe-flaeche-vertieft);
@@ -97,6 +99,82 @@
   flex-direction: column;
   gap: 1px;
 }
+.leiste-nutzer {
+  position: relative;
+}
+.leiste-nutzer-knopf {
+  display: flex;
+  align-items: center;
+  gap: var(--abstand-2);
+  width: 100%;
+  height: 2.125rem;
+  padding: 0 var(--abstand-2);
+  border: 0;
+  border-radius: var(--radius-2);
+  background: transparent;
+  color: var(--farbe-text-gedaempft);
+  font-size: var(--schrift-groesse-sm);
+  font-weight: var(--schrift-staerke-mittel);
+  cursor: pointer;
+  text-align: left;
+}
+.leiste-nutzer-knopf:hover,
+.leiste-nutzer-knopf[aria-expanded="true"] {
+  color: var(--farbe-text);
+  background: var(--farbe-flaeche);
+}
+.leiste-nutzer-wahl {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 4px);
+  z-index: 30;
+  min-width: 11.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-2);
+  padding: var(--abstand-3);
+  background: var(--farbe-flaeche-erhoben);
+  border: var(--linie-fein) solid var(--farbe-linie);
+  border-radius: var(--radius-2);
+  box-shadow: var(--schatten-2);
+}
+.leiste-nutzer-titel {
+  font-size: var(--schrift-groesse-xs);
+  color: var(--farbe-text-gedaempft);
+}
+.leiste-nutzer-presets {
+  display: flex;
+  gap: var(--abstand-1);
+}
+.leiste-nutzer-presets button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--abstand-1);
+  height: 1.75rem;
+  padding: 0 var(--abstand-2) 0 var(--abstand-1);
+  border: var(--linie-fein) solid var(--farbe-linie);
+  border-radius: var(--radius-1);
+  background: var(--farbe-flaeche);
+  color: var(--farbe-text-gedaempft);
+  font-size: var(--schrift-groesse-xs);
+  font-weight: var(--schrift-staerke-mittel);
+  cursor: pointer;
+}
+.leiste-nutzer-presets button.aktiv,
+.leiste-nutzer-presets button[aria-pressed="true"] {
+  color: var(--farbe-text);
+  border-color: var(--farbe-text);
+}
+.leiste-nutzer-eigen {
+  display: flex;
+  gap: var(--abstand-1);
+}
+.leiste-nutzer-eigen .eingabe {
+  width: 3.25rem;
+  height: 1.75rem;
+  text-align: center;
+  text-transform: uppercase;
+}
 .leiste-zustand {
   display: flex;
   align-items: center;
@@ -177,9 +255,14 @@
   }
   .leiste-marke .wortblock,
   .leiste a.punkt-nav span.name,
+  .leiste-nutzer .name,
   .leiste-gruppe,
   .leiste-zustand span.text {
     display: none;
+  }
+  .leiste-nutzer-knopf {
+    justify-content: center;
+    padding: 0;
   }
   .leiste-marke {
     padding: var(--abstand-3) var(--abstand-2);

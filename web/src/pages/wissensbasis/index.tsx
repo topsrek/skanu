@@ -1,19 +1,60 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Search, X } from "lucide-react";
+import { Check, LoaderCircle, Search, X } from "lucide-react";
 import { api } from "@/api/client";
 import type { KbDokumentKurz, KbTreffer, KbTyp } from "@/api/types";
 import { Seite } from "@/components/Layout";
 import { Fehler, Laedt, Leer } from "@/components/bausteine";
-import { useAbfrage } from "@/lib/abfrage";
+import { meldung, useAbfrage } from "@/lib/abfrage";
 import { useEreignisse } from "@/lib/events";
-import { betrag, datum, doktyp } from "@/lib/format";
+import { betrag, datum, doktyp, dokumentWarnungen, hinweisKritisch, hinweisZahl, zahl } from "@/lib/format";
 import { Dokument } from "./Dokument";
 import "./wissensbasis.css";
 
 /** Werte der Liste: je nach Antwortform unter `data` oder unter `fields.data`. */
 function werte(d: KbDokumentKurz): Record<string, string> {
   return d.data ?? (d as any).fields?.data ?? {};
+}
+
+const DEMO_MENGEN = [10, 100, 1000] as const;
+const DEMO_TYP_REIHENFOLGE = ["rechnung", "kassenbon", "brief", "sonstiges"];
+
+function demoGeladenText(ergebnis: { created: number; byType?: Record<string, number> }): string {
+  const n = ergebnis.created ?? 0;
+  const kopf = `${zahl(n)} ${n === 1 ? "Beleg" : "Belege"} geladen`;
+  const eintraege = Object.entries(ergebnis.byType ?? {}).filter(([, v]) => typeof v === "number" && v > 0);
+  eintraege.sort((a, b) => {
+    const rang = (typ: string) => {
+      const i = DEMO_TYP_REIHENFOLGE.indexOf(typ);
+      return i < 0 ? DEMO_TYP_REIHENFOLGE.length : i;
+    };
+    const d = rang(a[0]) - rang(b[0]);
+    return d !== 0 ? d : a[0].localeCompare(b[0], "de");
+  });
+  if (!eintraege.length) return `${kopf}.`;
+  return `${kopf} (${eintraege.map(([typ, v]) => `${doktyp(typ)}: ${zahl(v)}`).join(", ")}).`;
+}
+
+function DemoKnopfzeile(p: { laedt: number | null; hinweis?: string; fehler?: string; laden: (n: number) => void; meldungZeigen?: boolean }) {
+  return (
+    <div className="stapel-eng">
+      <div className="reihe umbruch">
+        {DEMO_MENGEN.map((n) => (
+          <button key={n} type="button" className="knopf knopf-klein" disabled={p.laedt !== null} onClick={() => p.laden(n)}>
+            {p.laedt === n ? <LoaderCircle className="dreht" aria-hidden="true" /> : null}
+            {zahl(n)} Demo-Belege laden
+          </button>
+        ))}
+      </div>
+      {p.meldungZeigen && p.fehler ? <Fehler text={p.fehler} /> : null}
+      {p.meldungZeigen && p.hinweis && !p.fehler ? (
+        <div className="hinweis hinweis-erfolg" role="status">
+          <Check aria-hidden="true" />
+          <div>{p.hinweis}</div>
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 function Ausschnitt({ text }: { text?: string }) {
@@ -36,6 +77,10 @@ export default function Wissensbasis() {
   const [typ, setTyp] = useState("");
   const [eingabe, setEingabe] = useState("");
   const [frage, setFrage] = useState("");
+  const [demoLaedt, setDemoLaedt] = useState<number | null>(null);
+  const [demoHinweis, setDemoHinweis] = useState<string>();
+  const [demoFehler, setDemoFehler] = useState<string>();
+  const demoLaeuft = useRef(false);
   useEffect(() => {
     const uhr = setTimeout(() => setFrage(eingabe.trim()), 250);
     return () => clearTimeout(uhr);
@@ -73,8 +118,27 @@ export default function Wissensbasis() {
   const gesamt = (typen.daten ?? []).reduce((s, t) => s + (t.count ?? 0), 0);
   const zaehlt = (typen.daten ?? []).some((t) => t.count !== undefined);
   const typName = (id?: string | null) => typen.daten?.find((t) => t.id === id)?.label ?? doktyp(id);
-  const ganzLeer = !typ && !frage && !liste.laedt && !liste.fehler && dokumente.length === 0;
+  const bestandLeer = !typ && !frage && !liste.fehler && liste.daten !== undefined && dokumente.length === 0;
   const oeffnen = (id: string) => navigieren(`/wissensbasis/${encodeURIComponent(id)}`);
+
+  const demoLaden = async (count: number) => {
+    if (demoLaeuft.current) return;
+    demoLaeuft.current = true;
+    setDemoLaedt(count);
+    setDemoFehler(undefined);
+    setDemoHinweis(undefined);
+    try {
+      const ergebnis = await api.demoSeedDataset(count);
+      setDemoHinweis(demoGeladenText(ergebnis));
+      typen.neu();
+      liste.neu();
+    } catch (f) {
+      setDemoFehler(`Demo-Belege konnten nicht geladen werden: ${meldung(f)}`);
+    } finally {
+      demoLaeuft.current = false;
+      setDemoLaedt(null);
+    }
+  };
 
   return (
     <Seite titel="Wissensbasis" fest>
@@ -143,16 +207,24 @@ export default function Wissensbasis() {
               <Laedt />
             ) : dokumente.length === 0 ? (
               <Leer titel={typ ? `Keine Dokumente vom Typ ${typName(typ)}.` : "Keine Dokumente."}>
+                {bestandLeer ? (
+                  <DemoKnopfzeile laedt={demoLaedt} hinweis={demoHinweis} fehler={demoFehler} laden={(n) => void demoLaden(n)} meldungZeigen />
+                ) : null}
                 <Link to="/">Beleg scannen</Link>
               </Leer>
             ) : (
               dokumente.map((d) => {
                 const w = werte(d);
                 const kern = w.brutto ? betrag(w.brutto, w.waehrung || undefined) : undefined;
+                const hinweise = dokumentWarnungen(d);
+                const kritisch = hinweisKritisch(hinweise);
                 return (
                   <button key={d.id} type="button" className="kb-zeile" aria-current={d.id === docId ? "true" : undefined} onClick={() => oeffnen(d.id)}>
                     <span className="kb-zeile-oben">
                       <span className="kb-zeile-titel kuerzen">{d.title || d.source_name || "Ohne Titel"}</span>
+                      {hinweise.length ? (
+                        <span className={`kb-warnmarke ${kritisch ? "kb-warnmarke-kritisch" : ""}`}>{hinweisZahl(hinweise.length)}</span>
+                      ) : null}
                       {kern ? <span className="daten kb-zeile-betrag" title={kern}>{kern}</span> : null}
                     </span>
                     <span className="kb-zeile-unten">
@@ -182,9 +254,10 @@ export default function Wissensbasis() {
                 liste.neu();
               }}
             />
-          ) : ganzLeer ? (
+          ) : bestandLeer ? (
             <div className="kb-platz raster">
               <Leer titel="Noch keine Dokumente.">
+                <DemoKnopfzeile laedt={demoLaedt} hinweis={demoHinweis} fehler={demoFehler} laden={(n) => void demoLaden(n)} meldungZeigen />
                 <Link className="knopf" to="/">
                   Beleg scannen
                 </Link>

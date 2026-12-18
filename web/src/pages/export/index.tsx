@@ -119,7 +119,7 @@ export default function Export() {
 
   // Aktionen-Zustände
   const [speichert, setSpeichert] = useState(false);
-  const [exportiert, setExportiert] = useState<"xlsx" | "csv" | null>(null);
+  const [exportiert, setExportiert] = useState<"xlsx" | "csv" | "pdf" | "bericht" | null>(null);
   const [beraterLaeuft, setBeraterLaeuft] = useState(false);
   const [beraterMeldung, setBeraterMeldung] = useState<string | undefined>();
   const [entscheidetId, setEntscheidetId] = useState<string | null>(null);
@@ -440,8 +440,8 @@ export default function Export() {
     }
   };
 
-  const exportStarten = async (format: "xlsx" | "csv") => {
-    if (!docType || !spalten.length) return;
+  const exportStarten = async (format: "xlsx" | "csv" | "pdf" | "bericht") => {
+    if (!docType || (!spalten.length && format !== "pdf" && format !== "bericht")) return;
     setExportiert(format);
     setFehler(undefined);
     try {
@@ -453,12 +453,18 @@ export default function Export() {
           header: c.header.trim() || feldName(c.field),
           format: c.format || "text",
         })),
-        format,
+        format: format as "xlsx" | "csv",
         from: von || undefined,
         to: bis || undefined,
       };
       const { blob, name } = await api.exportAusfuehren(auftrag);
-      herunterladen(blob, name);
+      if (format === "bericht") {
+        const url = URL.createObjectURL(blob);
+        window.open(url, "_blank", "noopener");
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      } else {
+        herunterladen(blob, name);
+      }
     } catch (f) {
       setFehler(meldung(f));
     } finally {
@@ -559,6 +565,26 @@ export default function Export() {
                 <button
                   type="button"
                   className="knopf"
+                  onClick={() => exportStarten("bericht")}
+                  disabled={!docType || exportiert !== null}
+                  title="Druckfertiger Ausgaben- und Prüfbericht im neuen Tab"
+                >
+                  {exportiert === "bericht" ? <LoaderCircle className="dreht" aria-hidden="true" /> : <Download aria-hidden="true" />}
+                  Bericht
+                </button>
+                <button
+                  type="button"
+                  className="knopf"
+                  onClick={() => exportStarten("pdf")}
+                  disabled={!docType || exportiert !== null}
+                  title="Bereinigte Belege als mehrseitige PDF-Mappe"
+                >
+                  {exportiert === "pdf" ? <LoaderCircle className="dreht" aria-hidden="true" /> : <Download aria-hidden="true" />}
+                  PDF
+                </button>
+                <button
+                  type="button"
+                  className="knopf"
                   onClick={() => exportStarten("csv")}
                   disabled={!spalten.length || exportiert !== null}
                 >
@@ -604,7 +630,11 @@ export default function Export() {
                             {tpl?.docType ? <span className="marke">{doktyp(tpl.docType)}</span> : null}
                             <StatusMarke status={p.status} />
                           </div>
-                          {p.reason ? <p className="ex-vorschlag-grund">{p.reason}</p> : null}
+                          {p.reason ? (
+                            <p className="ex-vorschlag-grund">
+                              {p.reason.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))}
+                            </p>
+                          ) : null}
                           {tpl?.columns?.length ? (
                             <div className="ex-vorschlag-spalten">
                               {tpl.columns.map((c, idx) => (

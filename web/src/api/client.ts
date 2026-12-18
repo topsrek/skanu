@@ -1,6 +1,11 @@
 // Typisierter Zugriff auf die API der App (docs/contracts/api.md).
 // Im Scheinbetrieb beantwortet api/mock dieselben Aufrufe mit Beispieldaten.
 import type * as T from "./types";
+import { aktiverNutzer } from "@/lib/nutzer";
+
+function akteurKopf(): Record<string, string> {
+  return { "X-Skanu-Actor": aktiverNutzer().actor };
+}
 
 export class ApiFehler extends Error {
   constructor(
@@ -52,9 +57,9 @@ export async function anfrage<A = unknown>(
   body?: unknown,
   extraHeaders?: Record<string, string>,
 ): Promise<A> {
-  if (schein && scheinHandler) return (await scheinHandler(methode, pfad, body, extraHeaders)) as A;
+  const headers: Record<string, string> = { ...akteurKopf(), ...(extraHeaders ?? {}) };
+  if (schein && scheinHandler) return (await scheinHandler(methode, pfad, body, headers)) as A;
   const istForm = typeof FormData !== "undefined" && body instanceof FormData;
-  const headers: Record<string, string> = { ...(extraHeaders ?? {}) };
   if (body !== undefined && !istForm && !headers["Content-Type"]) {
     headers["Content-Type"] = "application/json";
   }
@@ -140,11 +145,53 @@ export const api = {
   health: () => anfrage<T.Health>("GET", "/api/health"),
 
   // Scannen, Läufe, Rückfragen
-  scan(dateien: File[], docType?: string) {
+  scan(dateien: File[], docType?: string, abteilung?: string, mitarbeiter?: string) {
     const form = new FormData();
     for (const d of dateien) form.append("files", d, d.name);
     if (docType) form.append("docType", docType);
+    const abt = abteilung?.trim();
+    const ma = mitarbeiter?.trim();
+    if (abt) form.append("abteilung", abt);
+    if (ma) form.append("mitarbeiter", ma);
+    form.append("quelle", "upload");
+    const pfad = (dateien[0] as File & { webkitRelativePath?: string })?.webkitRelativePath || dateien[0]?.name;
+    if (pfad) form.append("original_pfad", pfad);
+    if (dateien[0]?.lastModified) form.append("datei_geaendert", new Date(dateien[0].lastModified).toISOString());
+    if (typeof navigator !== "undefined" && navigator.userAgent) {
+      const ua = navigator.userAgent;
+      const os = /iPhone|iPad/.test(ua)
+        ? "iOS"
+        : /Android/.test(ua)
+          ? "Android"
+          : /Windows/.test(ua)
+            ? "Windows"
+            : /Mac OS X/.test(ua)
+              ? "macOS"
+              : /Linux/.test(ua)
+                ? "Linux"
+                : "Browser";
+      form.append("geraet_os", os);
+    }
     return anfrage<{ runs: T.RunSummary[] }>("POST", "/api/scans", form).then((a) => alsListe<T.RunSummary>(a, "runs"));
+  },
+  /** Startet zufällige, bereits vorbereitete Beispiel-Belege ohne Datei-Upload. */
+  demoScanRandom(count = 1) {
+    return anfrage<{ runs: T.Run[] }>("POST", "/api/demo/scan-random", { count }).then((a) => ({
+      runs: alsListe<T.Run>(a, "runs"),
+    }));
+  },
+  /** Legt analysierte Beispiel-Belege zur gewählten Rechnungsregion in der Wissensbasis ab. */
+  demoSeedDataset(count: number) {
+    return anfrage<Record<string, unknown>>("POST", "/api/demo/seed-dataset", { count }).then((a) => {
+      const by = a?.byType ?? a?.by_type;
+      const dauer = a?.durationMs ?? a?.duration_ms;
+      return {
+        created: typeof a?.created === "number" ? a.created : 0,
+        byType: by && typeof by === "object" ? (by as Record<string, number>) : undefined,
+        region: typeof a?.region === "string" ? a.region : undefined,
+        durationMs: typeof dauer === "number" ? dauer : undefined,
+      };
+    });
   },
   runs: (f?: { limit?: number; docType?: string; status?: string }) =>
     anfrage("GET", mitAbfrage("/api/runs", f)).then((a) => alsListe<T.RunSummary>(a, "runs")),
@@ -166,7 +213,7 @@ export const api = {
     anfrage("GET", `/api/workflows/${encodeURIComponent(id)}/versions`).then((a) => alsListe<T.WfVersion>(a, "versions")),
   workflowAendern: (id: string, auftrag: T.ChangeRequest) =>
     anfrage<T.ChangeResult>("POST", `/api/workflows/${encodeURIComponent(id)}/changes`, auftrag),
-  workflowWiederherstellen: (id: string, version: number, reason: string, author: T.Urheber = "user:peter") =>
+  workflowWiederherstellen: (id: string, version: number, reason: string, author: T.Urheber = aktiverNutzer().actor) =>
     anfrage<T.ChangeResult>("POST", `/api/workflows/${encodeURIComponent(id)}/restore`, { version, author, reason }),
 
   // Vorschläge, Agenten, Chat
@@ -233,10 +280,10 @@ export const api = {
   exportVorlageLoeschen: (id: string) => anfrage("DELETE", `/api/export/templates/${encodeURIComponent(id)}`),
   /** Liefert die Datei als Blob samt Dateiname. */
   async exportAusfuehren(auftrag: T.ExportAuftrag): Promise<{ blob: Blob; name: string }> {
-    if (schein && scheinHandler) return (await scheinHandler("POST", "/api/export/run", auftrag)) as any;
+    if (schein && scheinHandler) return (await scheinHandler("POST", "/api/export/run", auftrag, akteurKopf())) as any;
     const r = await fetch("/api/export/run", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...akteurKopf() },
       body: JSON.stringify(auftrag),
     });
     if (!r.ok) {
@@ -285,7 +332,7 @@ export async function chatSenden(
   }
   const r = await fetch("/api/chat", {
     method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+    headers: { "Content-Type": "application/json", Accept: "text/event-stream", ...akteurKopf() },
     body: JSON.stringify({ conversationId, message }),
     signal,
   });

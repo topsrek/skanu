@@ -65,6 +65,45 @@ export function feldSicherheit(details: Record<string, any> | undefined | null, 
   return undefined;
 }
 
+/** Anzeigenamen, wenn das Schema keinen eigenen Titel liefert. */
+export const FELD_NAMEN: Record<string, string> = {
+  ust: "USt",
+  uid: "UID",
+  iban: "IBAN",
+  bic: "BIC",
+  waehrung: "Währung",
+  haendler: "Händler",
+  positionen: "Einzelpositionen",
+  lieferant_adresse: "Lieferantenadresse",
+  empfaenger: "Empfänger",
+  faellig_am: "Fällig am",
+  leistungszeitraum: "Leistungszeitraum",
+  steuersatz: "Steuersatz",
+  skonto: "Skonto",
+  bestellnummer: "Bestellnummer",
+  kundennummer: "Kundennummer",
+  kategorie: "Kategorie",
+  filiale_adresse: "Filialadresse",
+  trinkgeld: "Trinkgeld",
+  bon_nummer: "Bonnummer",
+  absender_adresse: "Absenderadresse",
+  aktenzeichen: "Aktenzeichen",
+  ansprechpartner: "Ansprechpartner",
+  kontakt: "Kontakt",
+  dokumentart: "Dokumentart",
+  aussteller: "Aussteller",
+  referenznummer: "Referenznummer",
+  betrag: "Betrag",
+  weitere_angaben: "Weitere Angaben",
+};
+
+/** "rechnungsnummer" → "Rechnungsnummer", bekannte Schlüssel aus der Tabelle oben. */
+export function feldAnzeigename(schluessel: string): string {
+  const fest = FELD_NAMEN[schluessel];
+  if (fest) return fest;
+  return schluessel.replace(/_/g, " ").replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase());
+}
+
 /** Stufe für die Anzeige: unter 0,6 niedrig, unter 0,8 mittel, sonst hoch. */
 export function sicherheitStufe(wert: number | undefined): "hoch" | "mittel" | "niedrig" | "unbekannt" {
   if (wert === undefined || !Number.isFinite(wert)) return "unbekannt";

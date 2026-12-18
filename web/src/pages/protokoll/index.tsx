@@ -7,22 +7,39 @@ import { Seite } from "@/components/Layout";
 import { Fehler, Laedt, Leer, UrheberMarke, VorherNachherListe, Zeit } from "@/components/bausteine";
 import { meldung } from "@/lib/abfrage";
 import { useEreignisse } from "@/lib/events";
-import { datumZeit, urheber as urheberLesen, zahl } from "@/lib/format";
+import { datumZeit, modellAus, urheber as urheberLesen, zahl } from "@/lib/format";
+import { NUTZER_PRESETS, useAktiverNutzer } from "@/lib/nutzer";
 import { AKTIONEN, aktionName, flach, gegenstandName, gegenstandZiel } from "./aktionen";
 import "./protokoll.css";
 
 const SEITENGROESSE = 60;
 
-const URHEBER_WAHL: { wert: string; name: string }[] = [
+const URHEBER_FEST: { wert: string; name: string }[] = [
   { wert: "", name: "Alle" },
-  { wert: "user:peter", name: "Peter" },
+  ...NUTZER_PRESETS.map((p) => ({ wert: `user:${p.kuerzel}`, name: p.name })),
   { wert: "agent:workflow-analyst", name: "Workflow-Analyst" },
   { wert: "agent:schema-kurator", name: "Schema-Kurator" },
   { wert: "agent:export-berater", name: "Export-Berater" },
   { wert: "agent:dokumenten-chat", name: "Dokumenten-Chat" },
+  { wert: "agent:mcp-pruefer:", name: "MCP-Prüfer" },
   { wert: "workflow:", name: "Workflows" },
   { wert: "system", name: "System" },
 ];
+
+function urheberWahl(eintraege: LogEntry[], selbst: string): { wert: string; name: string }[] {
+  const bekannt = new Set(URHEBER_FEST.map((u) => u.wert));
+  const extra: { wert: string; name: string }[] = [];
+  const merken = (actor: string) => {
+    if (!actor.startsWith("user:") || bekannt.has(actor)) return;
+    bekannt.add(actor);
+    extra.push({ wert: actor, name: urheberLesen(actor).name });
+  };
+  merken(selbst);
+  for (const e of eintraege) merken(e.actor ?? "");
+  extra.sort((a, b) => a.name.localeCompare(b.name, "de"));
+  const kopf = URHEBER_FEST.slice(0, 1 + NUTZER_PRESETS.length);
+  return [...kopf, ...extra, ...URHEBER_FEST.slice(kopf.length)];
+}
 
 function hashKurz(h?: string | null): string {
   if (!h) return "–";
@@ -182,7 +199,7 @@ function Eintrag(p: { e: LogEntry; offen: boolean; neu: boolean; ziel: boolean; 
           <Zeit wert={e.at} />
         </span>
         <span className="pr-wer">
-          <UrheberMarke wert={e.actor} />
+          <UrheberMarke wert={e.actor} modell={modellAus(e)} />
         </span>
         <span className="pr-was">
           {name ? <span className="pr-was-name">{name}</span> : null}
@@ -259,6 +276,7 @@ function Eintrag(p: { e: LogEntry; offen: boolean; neu: boolean; ziel: boolean; 
 
 // ---------- Seite ----------
 export default function Protokoll() {
+  const nutzer = useAktiverNutzer();
   const [adresse, setAdresse] = useSearchParams();
   const quelle = (adresse.get("source") ?? "alle") as "alle" | "app" | "kb";
   const wer = adresse.get("actor") ?? "";
@@ -451,6 +469,8 @@ export default function Protokoll() {
     return [...[...vorsilben].sort(), ...[...menge].sort()];
   }, [eintraege]);
 
+  const wahl = useMemo(() => urheberWahl(eintraege, nutzer.actor), [eintraege, nutzer.actor]);
+
   const umschalten = (id: string) =>
     setOffen((alt) => {
       const n = new Set(alt);
@@ -476,12 +496,12 @@ export default function Protokoll() {
           <label>
             <span className="feldname">Urheber</span>
             <select className="auswahl" value={wer} onChange={(t) => setze("actor", t.target.value)}>
-              {URHEBER_WAHL.map((u) => (
+              {wahl.map((u) => (
                 <option key={u.wert} value={u.wert}>
                   {u.name}
                 </option>
               ))}
-              {wer && !URHEBER_WAHL.some((u) => u.wert === wer) ? <option value={wer}>{urheberLesen(wer).name}</option> : null}
+              {wer && !wahl.some((u) => u.wert === wer) ? <option value={wer}>{urheberLesen(wer).name}</option> : null}
             </select>
           </label>
           <label>

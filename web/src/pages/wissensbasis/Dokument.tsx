@@ -1,11 +1,34 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Check, Pencil, Save, Undo2 } from "lucide-react";
+import { Link } from "react-router-dom";
+import { AlertTriangle, Check, FileDown, Pencil, Save, Undo2 } from "lucide-react";
 import { api, kbBildUrl } from "@/api/client";
 import type { KbDokument, KbFelder, KbFeldSchema, KbSchema, KbTyp, RenditionArt } from "@/api/types";
-import { Fehler, Laedt, Passermarken, Sicherheit, UrheberMarke, VorherNachher, Zeit } from "@/components/bausteine";
+import { Fehler, Laedt, ModellMarke, Passermarken, Sicherheit, UrheberMarke, VorherNachher, Zeit } from "@/components/bausteine";
 import { meldung, useAbfrage } from "@/lib/abfrage";
 import { feldSicherheit, sicherheitStufe } from "@/lib/felder";
-import { doktyp, feldName, feldwert, feldwertEingabe, feldwertRoh } from "@/lib/format";
+import { bausteinName, doktyp, dokumentWarnungen, feldName, feldwert, feldwertEingabe, feldwertRoh } from "@/lib/format";
+
+function positionenTeile(wert: string): string[] {
+  const roh = wert.replace(/\r\n/g, "\n").trim();
+  if (!roh) return [];
+  const teile = roh.includes("\n") ? roh.split("\n") : roh.includes(";") ? roh.split(";") : [roh];
+  return teile.map((z) => z.trim()).filter(Boolean);
+}
+
+function PositionenListe({ wert }: { wert: string }) {
+  const zeilen = positionenTeile(wert);
+  if (!zeilen.length) return <span className="daten schwach">–</span>;
+  return (
+    <ol className="kb-positionen">
+      {zeilen.map((z, i) => (
+        <li key={`${i}-${z}`}>
+          <span className="kb-positionen-nr">{i + 1}</span>
+          <span>{z}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
 
 const ARTEN: { art: RenditionArt; name: string }[] = [
   { art: "original", name: "Original" },
@@ -259,9 +282,26 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
                   <span>abgelegt</span>{" "}
                   <Zeit wert={d.created_at} immerDatum />
                 </span>
-                <span className="daten schwach">{d.id}</span>
+                {gezeigt?.details?._slug ? (
+                  <span className="daten schwach" title="Kurz-Slug">
+                    {String(gezeigt.details._slug)}
+                  </span>
+                ) : (
+                  <span className="daten schwach">{d.id}</span>
+                )}
               </div>
             </div>
+            {bild ? (
+              <a
+                className="knopf knopf-still"
+                href={`/api/kb/documents/${encodeURIComponent(d.id)}/pdf?kind=${art}`}
+                download
+                title="Gewählte Bildfassung als PDF herunterladen"
+              >
+                <FileDown aria-hidden="true" />
+                PDF
+              </a>
+            ) : null}
             <button
               type="button"
               className="knopf knopf-still"
@@ -402,6 +442,9 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
             </p>
           ) : null}
 
+          <Pruefplakette details={gezeigt?.details} />
+          <Pruefhinweise details={gezeigt?.details} />
+
           {fassung && alt.fehler ? <Fehler text={`Fassung nicht geladen: ${alt.fehler}`} /> : null}
           {schema.fehler ? <Fehler text={`Schema nicht geladen: ${schema.fehler}`} /> : null}
           {fassung && !alteFelder && !alt.fehler ? <Laedt text="Lädt Fassung" /> : null}
@@ -446,20 +489,46 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
                       </th>
                       <td>
                         {inArbeit === z.key ? (
-                          <input
-                            className="eingabe daten kb-eingabe"
-                            value={text}
-                            autoFocus
-                            aria-label={`${z.label || z.key} korrigieren`}
-                            placeholder={dt === "datum" ? "TT.MM.JJJJ" : dt === "betrag" ? "0,00" : ""}
-                            inputMode={dt === "betrag" || dt === "zahl" ? "decimal" : undefined}
-                            onChange={(e) => setText(e.target.value)}
-                            onBlur={() => uebernehmen(z)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") uebernehmen(z);
-                              if (e.key === "Escape") setInArbeit(undefined);
-                            }}
-                          />
+                          z.key === "positionen" ? (
+                            <textarea
+                              className="eingabe daten kb-eingabe kb-positionen-eingabe"
+                              value={text}
+                              autoFocus
+                              rows={Math.min(8, Math.max(3, text.split("\n").length + 1))}
+                              aria-label="Einzelpositionen korrigieren"
+                              placeholder={"Eine Position je Zeile"}
+                              onChange={(e) => setText(e.target.value)}
+                              onBlur={() => uebernehmen(z)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) uebernehmen(z);
+                                if (e.key === "Escape") setInArbeit(undefined);
+                              }}
+                            />
+                          ) : (
+                            <input
+                              className="eingabe daten kb-eingabe"
+                              value={text}
+                              autoFocus
+                              aria-label={`${z.label || z.key} korrigieren`}
+                              placeholder={dt === "datum" ? "TT.MM.JJJJ" : dt === "betrag" ? "0,00" : ""}
+                              inputMode={dt === "betrag" || dt === "zahl" ? "decimal" : undefined}
+                              onChange={(e) => setText(e.target.value)}
+                              onBlur={() => uebernehmen(z)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") uebernehmen(z);
+                                if (e.key === "Escape") setInArbeit(undefined);
+                              }}
+                            />
+                          )
+                        ) : z.key === "positionen" && positionenTeile(neu ?? wert).length ? (
+                          fassung ? (
+                            <PositionenListe wert={wert} />
+                          ) : (
+                            <button type="button" className="kb-wert kb-wert-block" onClick={() => bearbeiten(z)} title="Klicken zum Korrigieren">
+                              <PositionenListe wert={neu ?? wert} />
+                              <Pencil aria-hidden="true" className="kb-stift" />
+                            </button>
+                          )
                         ) : fassung ? (
                           weichtAb ? (
                             <VorherNachher vorher={wert ? feldwert(wert, dt) : "leer"} nachher={daten[z.key] ? feldwert(daten[z.key], dt) : "leer"} />
@@ -546,5 +615,65 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
         </div>
       </div>
     </div>
+  );
+}
+
+function Pruefplakette({ details }: { details?: KbFelder["details"] }) {
+  const roh = details?._pruefung;
+  if (!roh || typeof roh !== "object" || Array.isArray(roh)) return null;
+  const p = roh as Record<string, unknown>;
+  const verdict = typeof p.verdict === "string" ? p.verdict : "";
+  const kommentar = typeof p.comment === "string" ? p.comment.trim() : "";
+  const modell = typeof p.model === "string" ? p.model.trim() : "";
+  const zeit = typeof p.reviewed_at === "string" ? p.reviewed_at : undefined;
+  if (!verdict && !kommentar && !modell) return null;
+  const ok = verdict === "ok";
+  const korrektur = verdict === "korrektur_noetig";
+  const text = ok
+    ? "MCP-Prüfung: OK"
+    : korrektur
+      ? "MCP-Prüfung: Korrektur nötig"
+      : verdict === "abgelehnt"
+        ? "MCP-Prüfung: abgelehnt"
+        : verdict
+          ? `MCP-Prüfung: ${verdict}`
+          : "MCP-Prüfung";
+  const klasse = ok ? "kb-pruefung-ok" : korrektur || verdict === "abgelehnt" ? "kb-pruefung-korrektur" : "";
+  return (
+    <section className={`kb-pruefung ${klasse}`} aria-label="MCP-Prüfung">
+      <div className="kb-pruefung-kopf">
+        <strong>{text}</strong>
+        <ModellMarke modell={modell} />
+        {p.applied === true ? <span className="marke marke-erfolg">übernommen</span> : null}
+        {zeit ? <Zeit wert={zeit} /> : null}
+      </div>
+      {kommentar ? <p className="kb-pruefung-kommentar">{kommentar}</p> : null}
+    </section>
+  );
+}
+
+function Pruefhinweise({ details }: { details?: KbFelder["details"] }) {
+  const liste = dokumentWarnungen({ details });
+  if (!liste.length) return null;
+  return (
+    <section className="kb-hinweise" aria-label="Prüfhinweise">
+      <h3>Prüfhinweise</h3>
+      <ul>
+        {liste.map((w, i) => (
+          <li key={`${w.code}-${w.nodeId ?? i}`} className={`kb-hinweis${w.severity === "kritisch" ? " kb-hinweis-kritisch" : ""}`}>
+            <div className="kb-hinweis-kopf">
+              <strong>{w.title}</strong>
+              {w.block ? <span className={`marke ${w.severity === "kritisch" ? "marke-fehler" : "marke-warnung"}`}>{bausteinName(w.block)}</span> : null}
+            </div>
+            <p>{w.detail}</p>
+            {w.refDocId ? (
+              <Link className="kb-hinweis-link" to={`/wissensbasis/${encodeURIComponent(w.refDocId)}`}>
+                Vergleichsdokument öffnen
+              </Link>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

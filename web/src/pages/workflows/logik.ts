@@ -156,6 +156,36 @@ export function diffAnwenden(g: Workflow, d: WfDiff): Workflow {
 // ---------- Knotenmaße und Anordnung ----------
 export const MASS = { breite: 232, kopf: 44, port: 22, param: 20, rand: 8, zustand: 28, paramHoechstens: 3 };
 
+/** Die vier wegstehenden Prüf-Äste der Dokumenten-Pipeline. */
+export const PRUEF_TYPEN = new Set(["duplikat_pruefen", "betrag_pruefen", "seiten_pruefen", "aenderung_pruefen"]);
+/** Höhe von Badge und Zusatzzeile auf einem Prüf-Knoten. Passt zu `.wf-pruef-zeile` und `.wf-pruef-hinweis`. */
+export const PRUEF_BADGE = 22;
+export const PRUEF_HINWEIS = 16;
+
+export function istPruefung(typ: string, category?: string): boolean {
+  return category === "pruefung" || PRUEF_TYPEN.has(typ);
+}
+
+export function pruefZusatz(typ: string, category?: string): number {
+  if (!istPruefung(typ, category)) return 0;
+  return PRUEF_BADGE + (typ === "betrag_pruefen" ? PRUEF_HINWEIS : 0);
+}
+
+/** `blockierend` steht als Badge auf der Karte, außer der Wert hat sich geändert. */
+export function pruefOhne(n: WfNode, category: string | undefined, aenderungen?: ParamAenderung[]): Set<string> {
+  if (!istPruefung(n.type, category)) return new Set();
+  const ohne = new Set<string>();
+  if (!aenderungen?.some((a) => a.param === "blockierend")) ohne.add("blockierend");
+  return ohne;
+}
+
+/** Zusatz auf `betrag_pruefen`: „> 0,5 % blockiert“, der Wert kommt aus `block_prozent`. */
+export function betragSperre(params: Record<string, unknown> | undefined): string {
+  const roh = params?.block_prozent;
+  const n = typeof roh === "number" ? roh : typeof roh === "string" && roh.trim() ? Number(roh.replace(",", ".")) : 0.5;
+  return `> ${Number.isFinite(n) ? zahl(n) : "0,5"} % blockiert`;
+}
+
 export interface KnotenPorts {
   ein: string[];
   aus: string[];
@@ -241,6 +271,80 @@ export function anordnen(nodes: { id: string; hoehe: number }[], edges: WfEdge[]
     platz[n.id] = { x: Math.round(p.x - MASS.breite / 2), y: Math.round(p.y - n.hoehe / 2), breite: MASS.breite, hoehe: n.hoehe };
   }
   return platz;
+}
+
+/**
+ * Kanten für die Anordnung ohne die Prüf-Knoten. Eine Brücke hält die Reihenfolge,
+ * wenn ein Prüf-Knoten mitten in der Kette sitzt. Die Knoten selbst stehen daneben.
+ */
+export function layoutKantenOhnePruefung(edges: WfEdge[], pruef: ReadonlySet<string>): WfEdge[] {
+  if (!pruef.size) return edges;
+  const gerade: WfEdge[] = [];
+  const rein = new Map<string, string[]>();
+  const raus = new Map<string, string[]>();
+  for (const k of edges) {
+    const a = knotenVon(k.from);
+    const b = knotenVon(k.to);
+    const aP = pruef.has(a);
+    const bP = pruef.has(b);
+    if (!aP && !bP) {
+      gerade.push(k);
+      continue;
+    }
+    if (!aP && bP) {
+      const liste = rein.get(b) ?? [];
+      if (!liste.includes(a)) liste.push(a);
+      rein.set(b, liste);
+    }
+    if (aP && !bP) {
+      const liste = raus.get(a) ?? [];
+      if (!liste.includes(b)) liste.push(b);
+      raus.set(a, liste);
+    }
+  }
+  const gesehen = new Set(gerade.map((k) => `${knotenVon(k.from)}->${knotenVon(k.to)}`));
+  const bruecken: WfEdge[] = [];
+  for (const id of pruef) {
+    for (const a of rein.get(id) ?? []) {
+      for (const b of raus.get(id) ?? []) {
+        if (a === b) continue;
+        const key = `${a}->${b}`;
+        if (gesehen.has(key)) continue;
+        gesehen.add(key);
+        bruecken.push({ from: `${a}.layout`, to: `${b}.layout` });
+      }
+    }
+  }
+  return [...gerade, ...bruecken];
+}
+
+/** Stellt Prüf-Knoten als Spalte rechts neben den Hauptgraphen. */
+export function pruefZurSeite(
+  platz: Record<string, Platz>,
+  pruef: { id: string; hoehe: number }[],
+  quelle: Record<string, string | undefined>,
+): Record<string, Platz> {
+  if (!pruef.length) return platz;
+  const neu: Record<string, Platz> = {};
+  for (const [id, p] of Object.entries(platz)) neu[id] = { ...p };
+  let maxX = 0;
+  for (const p of Object.values(neu)) maxX = Math.max(maxX, p.x + p.breite);
+  const x = Math.round(maxX + 56);
+  const sortiert = [...pruef].sort((a, b) => {
+    const qa = quelle[a.id];
+    const qb = quelle[b.id];
+    const ya = qa && neu[qa] ? neu[qa].y : 0;
+    const yb = qb && neu[qb] ? neu[qb].y : 0;
+    if (ya !== yb) return ya - yb;
+    return a.id.localeCompare(b.id);
+  });
+  const ersteQuelle = quelle[sortiert[0]?.id ?? ""];
+  let y = ersteQuelle && neu[ersteQuelle] ? neu[ersteQuelle].y : 24;
+  for (const p of sortiert) {
+    neu[p.id] = { x, y: Math.round(y), breite: MASS.breite, hoehe: p.hoehe };
+    y += p.hoehe + 24;
+  }
+  return neu;
 }
 
 // ---------- Eingänge, Gruppen, Supernode ----------

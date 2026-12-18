@@ -12,6 +12,56 @@
   gap: var(--abstand-5);
 }
 
+.ei-region {
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-3);
+  padding: var(--abstand-4);
+}
+
+.ei-region-wahl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--abstand-2);
+}
+
+.ei-region-wahl button {
+  min-width: 3rem;
+  height: 2rem;
+  padding: 0 var(--abstand-3);
+  border: var(--linie-fein) solid var(--farbe-linie);
+  border-radius: var(--radius-1);
+  background: var(--farbe-flaeche);
+  color: var(--farbe-text-gedaempft);
+  font-size: var(--schrift-groesse-sm);
+  font-weight: var(--schrift-staerke-mittel);
+  cursor: pointer;
+}
+
+.ei-region-wahl button.aktiv,
+.ei-region-wahl button[aria-pressed="true"] {
+  color: var(--farbe-text);
+  border-color: var(--farbe-text);
+  background: var(--farbe-flaeche-erhoben);
+}
+
+.ei-region-wahl button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.ei-region-satz {
+  margin: 0;
+  max-width: 78ch;
+  font-size: var(--schrift-groesse-sm);
+  color: var(--farbe-text-gedaempft);
+}
+
+.ei-region-satz strong {
+  color: var(--farbe-text);
+  font-weight: var(--schrift-staerke-mittel);
+}
+
 .ei-gruppe {
   overflow: hidden;
 }
@@ -174,7 +224,123 @@
   color: var(--farbe-text-schwach);
 }
 
+/* ---------- Abteilungen & Mitarbeiter ---------- */
+.ei-verzeichnis > summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--abstand-3);
+  padding: var(--abstand-3) var(--abstand-4);
+  background: var(--farbe-flaeche-vertieft);
+  cursor: pointer;
+}
+
+.ei-verzeichnis[open] > summary {
+  border-bottom: var(--linie-fein) solid var(--farbe-linie);
+}
+
+.ei-verzeichnis-titel {
+  font-family: var(--schrift-titel);
+  font-size: var(--schrift-groesse-md);
+  font-weight: var(--schrift-staerke-fett);
+  letter-spacing: var(--laufweite-titel);
+  line-height: var(--zeilenhoehe-eng);
+}
+
+.ei-verzeichnis-rumpf {
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-4);
+  padding: var(--abstand-4);
+}
+
+.ei-verzeichnis-raster {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--abstand-5);
+}
+
+.ei-verzeichnis-spalte {
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-3);
+  min-width: 0;
+}
+
+.ei-verzeichnis-spalte h3 {
+  font-size: var(--schrift-groesse-sm);
+}
+
+.ei-verzeichnis-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--abstand-2);
+}
+
+.ei-verzeichnis-form .eingabe {
+  flex: 1 1 8rem;
+  width: auto;
+  min-width: 0;
+}
+
+.ei-verzeichnis-form .eingabe.ei-verzeichnis-kuerzel {
+  flex: 0 0 4.5rem;
+  width: 4.5rem;
+  text-transform: uppercase;
+}
+
+.ei-verzeichnis-liste {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-1);
+}
+
+.ei-verzeichnis-zeile {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--abstand-2);
+  min-height: 1.75rem;
+}
+
+.ei-verzeichnis-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--schrift-groesse-sm);
+}
+
+.ei-verzeichnis-x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-1);
+  background: transparent;
+  color: var(--farbe-text-gedaempft);
+  font-size: var(--schrift-groesse-md);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ei-verzeichnis-x:hover {
+  color: var(--farbe-text);
+  background: var(--farbe-flaeche-vertieft);
+}
+
 @media (max-width: 820px) {
+  .ei-verzeichnis-raster {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .ei-feld {
     grid-template-columns: minmax(0, 1fr);
   }

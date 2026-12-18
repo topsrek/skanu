@@ -284,6 +284,36 @@ textarea.eingabe {
   height: 12px;
   flex: none;
 }
+.urheber {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--abstand-1);
+  max-width: 100%;
+  min-width: 0;
+  vertical-align: middle;
+}
+.urheber-klein .marke {
+  height: 1.25rem;
+}
+.initialen {
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  font-size: 0.5625rem;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  line-height: 1;
+}
+.initialen-klein {
+  width: 1rem;
+  height: 1rem;
+  font-size: 0.5rem;
+}
 .marke-daten {
   font-family: var(--schrift-daten);
   font-weight: var(--schrift-staerke-normal);

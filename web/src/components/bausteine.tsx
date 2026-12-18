@@ -1,18 +1,34 @@
 // Gemeinsame kleine Bausteine der Oberfläche. Nur F0 ändert diese Datei.
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, Bot, Check, CircleDashed, Cog, LoaderCircle, MessageCircleQuestion, SkipForward, User, Workflow, X } from "lucide-react";
-import { datum, datumZeit, prozent, statusName, uhrzeit, urheber as urheberLesen } from "@/lib/format";
+import { AlertTriangle, Bot, Check, CircleDashed, Cog, LoaderCircle, MessageCircleQuestion, SkipForward, Workflow, X } from "lucide-react";
+import { datum, datumZeit, modellAusActor, prozent, statusName, uhrzeit, urheber as urheberLesen } from "@/lib/format";
 import { sicherheitStufe } from "@/lib/felder";
+import { farbeFuerKuerzel, initialenVon } from "@/lib/nutzer";
+
+/** Runder Kreis mit zwei Initialen. Farbe bleibt je Kürzel gleich. */
+export function Initialen({ kuerzel, klein, title }: { kuerzel: string; klein?: boolean; title?: string }) {
+  const farbe = farbeFuerKuerzel(kuerzel);
+  const text = (kuerzel || "??").slice(0, 2).toUpperCase();
+  return (
+    <span className={`initialen${klein ? " initialen-klein" : ""}`} style={{ background: farbe.bg, color: farbe.fg }} title={title} aria-hidden={title ? undefined : true}>
+      {text}
+    </span>
+  );
+}
 
 /** Wer: Mensch, Agent, Workflow oder System, mit Zeichen und Name. */
-export function UrheberMarke({ wert, klein }: { wert?: string | null; klein?: boolean }) {
+export function UrheberMarke({ wert, klein, modell }: { wert?: string | null; klein?: boolean; modell?: string | null }) {
   const u = urheberLesen(wert);
-  const Icon = u.art === "agent" ? Bot : u.art === "user" ? User : u.art === "workflow" ? Workflow : Cog;
+  const chip = (modell ?? "").trim() || modellAusActor(wert);
+  const Icon = u.art === "agent" ? Bot : u.art === "workflow" ? Workflow : Cog;
   return (
-    <span className={`marke${u.art === "agent" ? " marke-signal" : ""}`} title={u.roh || "system"} style={klein ? { height: "1.25rem" } : undefined}>
-      <Icon aria-hidden="true" />
-      {u.name}
+    <span className={`urheber${klein ? " urheber-klein" : ""}`} title={u.roh || "system"}>
+      <span className={`marke${u.art === "agent" ? " marke-signal" : ""}`}>
+        {u.art === "user" ? <Initialen kuerzel={initialenVon(u.roh)} klein={klein} /> : <Icon aria-hidden="true" />}
+        {u.name}
+      </span>
+      {chip ? <ModellMarke modell={chip} /> : null}
     </span>
   );
 }

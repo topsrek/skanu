@@ -6,14 +6,17 @@ import { ProtokollVerweis } from "@/components/bausteine";
 import { dauer } from "@/lib/format";
 import "./schritte.css";
 
+function unicodeLesbar(text: string): string {
+  return text.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+}
 function argumenteKurz(args: unknown): string {
   if (args === undefined || args === null) return "";
-  if (typeof args === "string") return args;
+  if (typeof args === "string") return unicodeLesbar(args);
   if (typeof args === "object" && !Array.isArray(args)) {
-    const teile = Object.entries(args as Record<string, unknown>).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`);
+    const teile = Object.entries(args as Record<string, unknown>).map(([k, v]) => `${k}: ${typeof v === "string" ? unicodeLesbar(v) : unicodeLesbar(JSON.stringify(v))}`);
     return teile.join(" · ");
   }
-  return JSON.stringify(args);
+  return unicodeLesbar(JSON.stringify(args));
 }
 function hatArgumente(args: unknown): boolean {
   if (args === undefined || args === null || args === "") return false;
@@ -46,7 +49,7 @@ function Schritt({ s, schreibt }: { s: AgentStep; schreibt: boolean }) {
             <span className="ag-argumente-leer">–</span>
           )}
         </div>
-        {offen && args ? <pre className="ag-json">{typeof s.args === "string" ? s.args : JSON.stringify(s.args, null, 2)}</pre> : null}
+        {offen && args ? <pre className="ag-json">{unicodeLesbar(typeof s.args === "string" ? s.args : JSON.stringify(s.args, null, 2))}</pre> : null}
         <div className="ag-ergebnis">
           {laeuft ? (
             <>

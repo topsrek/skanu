@@ -3,15 +3,16 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { useNavigate, useParams } from "react-router-dom";
 import { Check, Eye, EyeOff, RotateCcw, X } from "lucide-react";
 import { api } from "@/api/client";
-import type { BlockSpec, NodeStatus, Op, Proposal, Run, WfDiff, WfVersion, Workflow } from "@/api/types";
+import type { BlockSpec, NodeStatus, Op, Proposal, Run, Warning, WfDiff, WfVersion, Workflow } from "@/api/types";
 import { Seite } from "@/components/Layout";
 import { Fehler, Laedt, Leer, ProtokollVerweis, StatusMarke, UrheberMarke, Zeit } from "@/components/bausteine";
 import { useAbfrage, meldung } from "@/lib/abfrage";
 import { useEreignisse } from "@/lib/events";
-import { bausteinName, urheber } from "@/lib/format";
+import { bausteinKurz, bausteinName, paramKurz, paramName, urheber } from "@/lib/format";
+import { aktiverNutzer } from "@/lib/nutzer";
 import { FORM_NAMEN, Graph, formVon, zeichenVon } from "./graph";
 import {
-  befehlZeilen, befehleAnwenden, diffAnwenden, hatUnterschied, portsVon, unterschied, unterschiedSatz, vereinigung, wertText,
+  befehlZeilen, befehleAnwenden, diffAnwenden, hatUnterschied, istPruefung, portsVon, unterschied, unterschiedSatz, vereinigung, wertText,
   type BefehlZeile, type Unterschied,
 } from "./logik";
 import "./workflows.css";
@@ -23,6 +24,7 @@ interface Lauf {
   datei?: string;
   status: string;
   knoten: Record<string, NodeStatus>;
+  warnungen: Record<string, Warning[]>;
 }
 
 const EREIGNIS_ZUSTAND: Record<string, NodeStatus> = {
@@ -36,8 +38,18 @@ const LAEUFT = new Set(["laeuft", "wartet_auf_antwort"]);
 
 function laufAus(r: Run): Lauf {
   const knoten: Record<string, NodeStatus> = {};
-  for (const [id, z] of Object.entries(r.nodes ?? {})) knoten[id] = z.status;
-  return { id: r.id, datei: r.fileName, status: r.status, knoten };
+  const warnungen: Record<string, Warning[]> = {};
+  for (const [nid, z] of Object.entries(r.nodes ?? {})) {
+    knoten[nid] = z.status;
+    if (z.warnings?.length) warnungen[nid] = z.warnings;
+  }
+  for (const w of r.warnings ?? []) {
+    if (!w.nodeId) continue;
+    const liste = warnungen[w.nodeId] ? [...warnungen[w.nodeId]] : [];
+    if (!liste.some((x) => x.code === w.code && x.title === w.title)) liste.push(w);
+    warnungen[w.nodeId] = liste;
+  }
+  return { id: r.id, datei: r.fileName, status: r.status, knoten, warnungen };
 }
 
 /** Satz mit Platzhaltern {0}, {1}: die Daten stehen in Dicktenschrift. */
@@ -45,7 +57,7 @@ function Satz({ zeile }: { zeile: BefehlZeile }) {
   if (zeile.art === "param") {
     return (
       <li className="wf-befehl">
-        <code>{zeile.knoten}</code>: <code>{zeile.param}</code>{" "}
+        <code>{zeile.knoten}</code>: <code title={zeile.param}>{paramName(zeile.param)}</code>{" "}
         {zeile.vorher !== undefined && zeile.vorher !== null ? <span className="vorher">{wertText(zeile.vorher)}</span> : null}{" "}
         <span className="nachher">{wertText(zeile.nachher)}</span>
       </li>
@@ -86,7 +98,7 @@ export default function Workflows() {
     return m;
   }, [verzeichnis.daten]);
 
-  const id = pfadId ?? liste.daten?.find((w) => w.id === "rechnung")?.id ?? liste.daten?.[0]?.id;
+  const id = pfadId ?? liste.daten?.find((w) => w.id === "standard")?.id ?? liste.daten?.find((w) => w.id === "rechnung")?.id ?? liste.daten?.[0]?.id;
   const kurz = liste.daten?.find((w) => w.id === id);
 
   const fassungen = useAbfrage(
@@ -247,7 +259,7 @@ export default function Workflows() {
       if (e.type === "run.started") {
         if (e.data?.workflowId === idRef.current) {
           clearTimeout(laufUhr.current);
-          setLauf({ id: runId, datei: e.data?.fileName, status: "laeuft", knoten: {} });
+          setLauf({ id: runId, datei: e.data?.fileName, status: "laeuft", knoten: {}, warnungen: {} });
         }
         return;
       }
@@ -267,7 +279,13 @@ export default function Workflows() {
       const z = EREIGNIS_ZUSTAND[e.type];
       if (z && e.nodeId) {
         const knoten = e.nodeId;
-        setLauf((alt) => (alt && alt.id === runId ? { ...alt, status: z === "rueckfrage" ? "wartet_auf_antwort" : "laeuft", knoten: { ...alt.knoten, [knoten]: z } } : alt));
+        const hinweise = Array.isArray(e.data?.warnings) ? (e.data.warnings as Warning[]) : undefined;
+        setLauf((alt) => {
+          if (!alt || alt.id !== runId) return alt;
+          const warnungen = hinweise?.length ? { ...alt.warnungen, [knoten]: hinweise } : alt.warnungen;
+          return { ...alt, status: z === "rueckfrage" ? "wartet_auf_antwort" : "laeuft", knoten: { ...alt.knoten, [knoten]: z }, warnungen };
+        });
+        if (e.type === "node.finished") laufLaden(runId);
       }
     },
     ["run.", "node.", "workflow.changed", "agent.proposal", "agent.finished"],
@@ -344,27 +362,36 @@ export default function Workflows() {
   const gewaehlterKnoten = gewaehlt ? bild?.nodes.find((n) => n.id === gewaehlt) : undefined;
   const istAktuell = gezeigtV === aktuell;
   const andereFassungen = (fassungenListe ?? []).filter((f) => f.version !== gezeigtV);
+  const einzeln = liste.daten.length === 1;
 
   return (
     <Seite titel="Workflows" fest>
       <div className="wf-seite">
         <section className="wf-mitte">
-          <div className="wf-auswahl" role="tablist" aria-label="Workflow wählen">
-            {liste.daten.map((w) => {
-              const n = (vorschlaege.daten ?? []).filter((v) => v.target === w.id && v.status === "offen").length;
-              return (
-                <button key={w.id} type="button" role="tab" aria-selected={w.id === id} onClick={() => navigieren(`/workflows/${encodeURIComponent(w.id)}`)}>
-                  <span className="wf-auswahl-name">{w.name || w.id}</span>
-                  <span className="wf-auswahl-fassung">Fassung {w.version}</span>
-                  {n ? (
-                    <span className="wf-auswahl-offen" title={n === 1 ? "Ein offener Vorschlag" : `${n} offene Vorschläge`}>
-                      {n}
-                    </span>
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
+          {einzeln ? (
+            <div className="wf-auswahl wf-auswahl-einzeln">
+              <span className="wf-auswahl-name">{kurz?.name || "Dokumenten-Pipeline"}</span>
+              <span className="wf-auswahl-fassung">Fassung {gezeigtV ?? kurz?.version ?? "–"}</span>
+              {istAktuell ? <span className="marke">aktuell</span> : <span className="marke">ältere Fassung</span>}
+            </div>
+          ) : (
+            <div className="wf-auswahl" role="tablist" aria-label="Workflow wählen">
+              {liste.daten.map((w) => {
+                const n = (vorschlaege.daten ?? []).filter((v) => v.target === w.id && v.status === "offen").length;
+                return (
+                  <button key={w.id} type="button" role="tab" aria-selected={w.id === id} onClick={() => navigieren(`/workflows/${encodeURIComponent(w.id)}`)}>
+                    <span className="wf-auswahl-name">{w.name || w.id}</span>
+                    <span className="wf-auswahl-fassung">Fassung {w.version}</span>
+                    {n ? (
+                      <span className="wf-auswahl-offen" title={n === 1 ? "Ein offener Vorschlag" : `${n} offene Vorschläge`}>
+                        {n}
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           <div className="wf-leiste">
             {vorschlag ? (
@@ -432,6 +459,7 @@ export default function Workflows() {
                 bausteine={bausteine}
                 unterschied={bild.u}
                 zustand={lauf ? lauf.knoten : null}
+                warnungen={lauf ? lauf.warnungen : null}
                 gewaehlt={gewaehlt}
                 beiWahl={setGewaehlt}
               />
@@ -456,11 +484,15 @@ export default function Workflows() {
 
             {gewaehlterKnoten ? (
               <KnotenAngaben
+                key={gewaehlterKnoten.id}
                 knoten={gewaehlterKnoten}
                 spec={bausteine[gewaehlterKnoten.type]}
                 edges={bild?.edges ?? []}
                 u={bild?.u ?? null}
                 zustand={lauf?.knoten[gewaehlterKnoten.id]}
+                workflowId={id}
+                fassung={aktuell}
+                aenderbar={istAktuell && !vorschlag}
                 schliessen={() => setGewaehlt(null)}
               />
             ) : null}
@@ -615,6 +647,9 @@ function KnotenAngaben(p: {
   edges: Workflow["edges"];
   u: Unterschied | null;
   zustand?: NodeStatus;
+  workflowId: string;
+  fassung?: number;
+  aenderbar: boolean;
   schliessen: () => void;
 }) {
   const { knoten, spec } = p;
@@ -625,6 +660,32 @@ function KnotenAngaben(p: {
   const gesetzt = knoten.params ?? {};
   const namen = [...new Set([...Object.keys(gesetzt), ...(spec?.params ?? []).map((x) => x.name)])];
   const typ = (name: string, liste?: { name: string; type: string }[]) => liste?.find((x) => x.name === name)?.type;
+  const pruefung = istPruefung(knoten.type, spec?.category);
+  const blockierend = gesetzt.blockierend === true;
+  const [speichert, setSpeichert] = useState(false);
+  const [schalterFehler, setSchalterFehler] = useState<string>();
+  const name = spec?.label || bausteinName(knoten.type);
+
+  const blockieren = async () => {
+    if (!p.aenderbar || speichert || p.fassung === undefined) return;
+    const neu = !blockierend;
+    setSpeichert(true);
+    setSchalterFehler(undefined);
+    try {
+      await api.workflowAendern(p.workflowId, {
+        baseVersion: p.fassung,
+        author: aktiverNutzer().actor,
+        reason: neu
+          ? `Prüfung „${name}“ blockiert bei Abweichung und stellt eine Rückfrage.`
+          : `Prüfung „${name}“ warnt nur noch und stellt keine Rückfrage.`,
+        ops: [{ op: "set_params", id: knoten.id, params: { blockierend: neu } }],
+      });
+    } catch (f) {
+      setSchalterFehler(meldung(f));
+    } finally {
+      setSpeichert(false);
+    }
+  };
   return (
     <div className="wf-angaben" role="region" aria-label={`Angaben zum Knoten ${knoten.id}`}>
       <div className="wf-angaben-kopf">
@@ -632,7 +693,7 @@ function KnotenAngaben(p: {
         <div className="fuellt">
           <strong>{spec?.label || bausteinName(knoten.type)}</strong>
           <div className="wf-angaben-id">
-            <code>{knoten.id}</code> · {FORM_NAMEN[formVon(knoten.type)]}
+            <code>{knoten.id}</code> · {FORM_NAMEN[pruefung ? "pruefung" : formVon(knoten.type)]}
             {art === "neu" ? " · neu in dieser Fassung" : art === "entfernt" ? " · in dieser Fassung entfernt" : art === "geaendert" ? " · geändert" : ""}
           </div>
         </div>
@@ -641,7 +702,30 @@ function KnotenAngaben(p: {
           <X aria-hidden="true" />
         </button>
       </div>
-      {spec?.description ? <p className="wf-angaben-text">{spec.description}</p> : null}
+      {spec?.description ? <p className="wf-angaben-text">{spec.description}</p> : bausteinKurz(knoten.type) ? <p className="wf-angaben-text">{bausteinKurz(knoten.type)}</p> : null}
+      {pruefung ? (
+        <label className="wf-schalter">
+          <input
+            type="checkbox"
+            role="switch"
+            checked={blockierend}
+            disabled={!p.aenderbar || speichert || p.fassung === undefined}
+            onChange={() => void blockieren()}
+          />
+          <span className="wf-schalter-knopf" aria-hidden="true" />
+          <span className="wf-schalter-text">
+            <span>Bei Abweichung blockieren (Rückfrage)</span>
+            <span className="winzig schwach">
+              {!p.aenderbar
+                ? "Nur in der aktuellen Fassung änderbar."
+                : blockierend
+                  ? "Der Lauf hält an und fragt nach."
+                  : "Nur eine Warnung, der Lauf läuft weiter."}
+            </span>
+          </span>
+        </label>
+      ) : null}
+      {schalterFehler ? <div className="wf-schalter-fehler"><Fehler text={schalterFehler} /></div> : null}
       {namen.length ? (
         <dl className="wf-angaben-liste">
           {namen.map((k) => {
@@ -650,7 +734,7 @@ function KnotenAngaben(p: {
             const leer = !(k in gesetzt);
             return (
               <Fragment key={k}>
-                <dt>{k}</dt>
+                <dt title={paramKurz(k) ?? k}>{paramName(k)}</dt>
                 <dd>
                   {a ? (
                     <>

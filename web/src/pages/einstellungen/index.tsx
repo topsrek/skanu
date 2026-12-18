@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Check, LoaderCircle, RefreshCw, RotateCcw, Save } from "lucide-react";
 import { api } from "@/api/client";
 import type { Einstellungen, EinstellungenWerte, Health } from "@/api/types";
 import { Seite } from "@/components/Layout";
 import { Fehler, Laedt, StatusMarke } from "@/components/bausteine";
 import { meldung } from "@/lib/abfrage";
-import { statusName, uhrzeit } from "@/lib/format";
+import { doktyp, statusName, uhrzeit, zahl } from "@/lib/format";
+import { mitarbeiterZusammensetzen, useAbteilungen, useMitarbeiter } from "@/lib/organisation";
+import { REGIONEN, istRegion, lokaleRegion, regionVon, setzeRegionLokal, type RegionId } from "@/lib/regionen";
 import "./einstellungen.css";
 
 interface FeldDef {
@@ -100,11 +102,299 @@ function istMaskiert(wert: string): boolean {
   return wert.trim().startsWith("••••");
 }
 
+const DEMO_MENGEN = [10, 100, 1000] as const;
+const DEMO_TYP_REIHENFOLGE = ["rechnung", "kassenbon", "brief", "sonstiges"];
+
+function demoGeladenText(ergebnis: { created: number; byType?: Record<string, number> }): string {
+  const n = ergebnis.created ?? 0;
+  const kopf = `${zahl(n)} ${n === 1 ? "Beleg" : "Belege"} geladen`;
+  const eintraege = Object.entries(ergebnis.byType ?? {}).filter(([, v]) => typeof v === "number" && v > 0);
+  eintraege.sort((a, b) => {
+    const rang = (typ: string) => {
+      const i = DEMO_TYP_REIHENFOLGE.indexOf(typ);
+      return i < 0 ? DEMO_TYP_REIHENFOLGE.length : i;
+    };
+    const d = rang(a[0]) - rang(b[0]);
+    return d !== 0 ? d : a[0].localeCompare(b[0], "de");
+  });
+  if (!eintraege.length) return `${kopf}.`;
+  return `${kopf} (${eintraege.map(([typ, v]) => `${doktyp(typ)}: ${zahl(v)}`).join(", ")}).`;
+}
+
+function DemoDatensatz() {
+  const [laedt, setLaedt] = useState<number | null>(null);
+  const [hinweis, setHinweis] = useState<string>();
+  const [fehler, setFehler] = useState<string>();
+  const laeuft = useRef(false);
+
+  const laden = async (count: number) => {
+    if (laeuft.current) return;
+    laeuft.current = true;
+    setLaedt(count);
+    setFehler(undefined);
+    setHinweis(undefined);
+    try {
+      const ergebnis = await api.demoSeedDataset(count);
+      setHinweis(demoGeladenText(ergebnis));
+    } catch (f) {
+      setFehler(`Demo-Datensatz konnte nicht geladen werden: ${meldung(f)}`);
+    } finally {
+      laeuft.current = false;
+      setLaedt(null);
+    }
+  };
+
+  return (
+    <section className="karte ei-gruppe" aria-label="Demo-Datensatz laden">
+      <div className="ei-gruppe-kopf">
+        <h2>Demo-Datensatz laden</h2>
+      </div>
+      <div className="ei-region">
+        <p className="ei-region-satz">Lädt bereits analysierte Beispiel-Belege passend zur gewählten Rechnungsregion für Chat, Export und Prüfhinweise (0 API-Kosten).</p>
+        <div className="reihe umbruch">
+          {DEMO_MENGEN.map((n) => (
+            <button key={n} type="button" className="knopf" disabled={laedt !== null} onClick={() => void laden(n)}>
+              {laedt === n ? <LoaderCircle className="dreht" aria-hidden="true" /> : null}
+              {zahl(n)} Belege
+            </button>
+          ))}
+        </div>
+        {fehler ? <span className="ei-warnung">{fehler}</span> : null}
+        {hinweis && !fehler ? (
+          <div className="hinweis hinweis-erfolg" role="status">
+            <Check aria-hidden="true" />
+            <div>{hinweis}</div>
+          </div>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+const ABTEILUNG_VORBEHALTEN = new Set(["alle", "sonstige", "keine angabe", "alle abteilungen"]);
+
+function VerzeichnisKarte() {
+  const abteilungen = useAbteilungen();
+  const mitarbeiter = useMitarbeiter();
+  const [abtName, setAbtName] = useState("");
+  const [maName, setMaName] = useState("");
+  const [maKuerzel, setMaKuerzel] = useState("");
+  const [abtHinweis, setAbtHinweis] = useState<string>();
+  const [maHinweis, setMaHinweis] = useState<string>();
+
+  const abteilungHinzu = (e: FormEvent) => {
+    e.preventDefault();
+    const name = abtName.trim().replace(/\s+/g, " ");
+    if (!name) {
+      setAbtHinweis("Bitte eine Abteilung angeben.");
+      return;
+    }
+    if (ABTEILUNG_VORBEHALTEN.has(name.toLocaleLowerCase("de"))) {
+      setAbtHinweis("Dieser Name ist für die Auswahl vorbehalten.");
+      return;
+    }
+    if (!abteilungen.hinzufuegen(name)) {
+      setAbtHinweis("Diese Abteilung gibt es schon.");
+      return;
+    }
+    setAbtName("");
+    setAbtHinweis(undefined);
+  };
+
+  const mitarbeiterHinzu = (e: FormEvent) => {
+    e.preventDefault();
+    const eintrag = mitarbeiterZusammensetzen(maName, maKuerzel);
+    if (!eintrag) {
+      setMaHinweis("Name und ein Kürzel aus zwei Buchstaben angeben.");
+      return;
+    }
+    if (!mitarbeiter.hinzufuegen(eintrag)) {
+      setMaHinweis("Diesen Mitarbeiter gibt es schon.");
+      return;
+    }
+    setMaName("");
+    setMaKuerzel("");
+    setMaHinweis(undefined);
+  };
+
+  return (
+    <section className="karte ei-gruppe" aria-label="Abteilungen und Mitarbeiter-Verzeichnis">
+      <details className="ei-verzeichnis">
+        <summary>
+          <span className="ei-verzeichnis-titel">Abteilungen &amp; Mitarbeiter-Verzeichnis</span>
+          <span className="winzig gedaempft">
+            {zahl(abteilungen.liste.length)} {abteilungen.liste.length === 1 ? "Abteilung" : "Abteilungen"}
+            {" · "}
+            {zahl(mitarbeiter.liste.length)} Mitarbeiter
+          </span>
+        </summary>
+        <div className="ei-verzeichnis-rumpf">
+          <p className="winzig gedaempft">Nur in diesem Browser. Abteilung und Mitarbeiter sind unabhängig und werden beim Scannen mitgegeben.</p>
+          <div className="ei-verzeichnis-raster">
+            <div className="ei-verzeichnis-spalte">
+              <h3>Abteilungen</h3>
+              <form className="ei-verzeichnis-form" onSubmit={abteilungHinzu}>
+                <input
+                  className="eingabe"
+                  type="text"
+                  value={abtName}
+                  placeholder="Neue Abteilung"
+                  aria-label="Neue Abteilung"
+                  autoComplete="off"
+                  maxLength={80}
+                  onChange={(ev) => {
+                    setAbtName(ev.target.value);
+                    setAbtHinweis(undefined);
+                  }}
+                />
+                <button type="submit" className="knopf knopf-klein">
+                  Hinzufügen
+                </button>
+              </form>
+              {abtHinweis ? <span className="ei-warnung">{abtHinweis}</span> : null}
+              {abteilungen.liste.length ? (
+                <ul className="ei-verzeichnis-liste">
+                  {abteilungen.liste.map((name) => (
+                    <li key={name} className="ei-verzeichnis-zeile">
+                      <span className="ei-verzeichnis-name" title={name}>
+                        {name}
+                      </span>
+                      <button type="button" className="ei-verzeichnis-x" aria-label={`${name} entfernen`} title="Entfernen" onClick={() => abteilungen.entfernen(name)}>
+                        ×
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <span className="klein gedaempft">Noch keine Abteilung.</span>
+              )}
+            </div>
+            <div className="ei-verzeichnis-spalte">
+              <h3>Mitarbeiter</h3>
+              <form className="ei-verzeichnis-form" onSubmit={mitarbeiterHinzu}>
+                <input
+                  className="eingabe"
+                  type="text"
+                  value={maName}
+                  placeholder="Name"
+                  aria-label="Name des Mitarbeiters"
+                  autoComplete="off"
+                  maxLength={80}
+                  onChange={(ev) => {
+                    setMaName(ev.target.value);
+                    setMaHinweis(undefined);
+                  }}
+                />
+                <input
+                  className="eingabe ei-verzeichnis-kuerzel"
+                  type="text"
+                  value={maKuerzel}
+                  placeholder="SL"
+                  aria-label="Kürzel"
+                  autoComplete="off"
+                  spellCheck={false}
+                  maxLength={2}
+                  onChange={(ev) => {
+                    setMaKuerzel(ev.target.value.toUpperCase());
+                    setMaHinweis(undefined);
+                  }}
+                />
+                <button type="submit" className="knopf knopf-klein">
+                  Hinzufügen
+                </button>
+              </form>
+              {maHinweis ? <span className="ei-warnung">{maHinweis}</span> : null}
+              {mitarbeiter.liste.length ? (
+                <ul className="ei-verzeichnis-liste">
+                  {mitarbeiter.liste.map((name) => (
+                    <li key={name} className="ei-verzeichnis-zeile">
+                      <span className="ei-verzeichnis-name" title={name}>
+                        {name}
+                      </span>
+                      <button type="button" className="ei-verzeichnis-x" aria-label={`${name} entfernen`} title="Entfernen" onClick={() => mitarbeiter.entfernen(name)}>
+                        ×
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <span className="klein gedaempft">Noch keine Mitarbeiter.</span>
+              )}
+            </div>
+          </div>
+        </div>
+      </details>
+    </section>
+  );
+}
+
 function punktKlasse(status?: string): string {
   if (status === "ok") return "ei-punkt-ok";
   if (status === "fehlt") return "ei-punkt-fehlt";
   if (status === "fehler") return "ei-punkt-fehler";
   return "ei-punkt-unbekannt";
+}
+
+function RegionKarte({ serverWert }: { serverWert?: string }) {
+  const [aktiv, setAktiv] = useState<RegionId>(() => (istRegion(serverWert) ? serverWert : lokaleRegion()));
+  const [speichert, setSpeichert] = useState(false);
+  const [hinweis, setHinweis] = useState<string>();
+  const [fehler, setFehler] = useState<string>();
+
+  useEffect(() => {
+    if (!istRegion(serverWert)) return;
+    setzeRegionLokal(serverWert);
+    setAktiv(serverWert);
+  }, [serverWert]);
+
+  const waehlen = async (id: RegionId) => {
+    if (speichert) return;
+    setAktiv(id);
+    setzeRegionLokal(id);
+    setSpeichert(true);
+    setFehler(undefined);
+    setHinweis(undefined);
+    try {
+      await api.einstellungenSpeichern({ rechnungs_region: id });
+      setHinweis(`${regionVon(id).name} gespeichert.`);
+    } catch (f) {
+      setFehler(meldung(f));
+    } finally {
+      setSpeichert(false);
+    }
+  };
+
+  const region = regionVon(aktiv);
+  return (
+    <section className="karte ei-gruppe" aria-label="Rechnungsregion und Steuerrecht">
+      <div className="ei-gruppe-kopf">
+        <h2>Rechnungsregion &amp; Steuerrecht</h2>
+      </div>
+      <div className="ei-region">
+        <div className="ei-region-wahl" role="group" aria-label="Rechnungsregion">
+          {REGIONEN.map((r) => (
+            <button
+              key={r.id}
+              type="button"
+              className={r.id === aktiv ? "aktiv" : ""}
+              aria-pressed={r.id === aktiv}
+              title={r.name}
+              disabled={speichert}
+              onClick={() => void waehlen(r.id)}
+            >
+              {r.id}
+            </button>
+          ))}
+        </div>
+        <p className="ei-region-satz">
+          <strong>{region.name}</strong>
+          <span> · {region.regeln}</span>
+        </p>
+        {fehler ? <span className="ei-warnung">{fehler}</span> : null}
+        {hinweis && !fehler ? <span className="winzig gedaempft">{hinweis}</span> : null}
+      </div>
+    </section>
+  );
 }
 
 export default function EinstellungenSeite() {
@@ -248,6 +538,9 @@ export default function EinstellungenSeite() {
   return (
     <Seite titel="Einstellungen">
       <div className="ei-seite">
+        <RegionKarte serverWert={geladen?.settings?.rechnungs_region} />
+        <DemoDatensatz />
+        <VerzeichnisKarte />
         {fehler ? <Fehler text={`Einstellungen konnten nicht geladen werden: ${fehler}`} /> : null}
         {speicherFehler ? <Fehler text={`Speichern fehlgeschlagen: ${speicherFehler}`} /> : null}
         {gespeichertText ? (

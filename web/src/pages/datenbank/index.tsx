@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { RefreshCw } from "lucide-react";
+import { AlertTriangle, ExternalLink, FileDown, RefreshCw, X } from "lucide-react";
 import { api } from "@/api/client";
-import type { KbDokument, KbSchema, KbTyp } from "@/api/types";
+import type { KbDokument, KbSchema, KbTyp, LogEntry } from "@/api/types";
 import { Seite } from "@/components/Layout";
-import { Fehler, Laedt, Leer } from "@/components/bausteine";
+import { Fehler, Laedt, Leer, UrheberMarke, Zeit } from "@/components/bausteine";
 import { meldung } from "@/lib/abfrage";
 import { useEreignisse } from "@/lib/events";
-import { datumZeit, doktyp, feldName, feldwert, zahl } from "@/lib/format";
+import { datumZeit, doktyp, dokumentWarnungen, feldName, feldwert, modellAus, zahl } from "@/lib/format";
+import { aktionName } from "@/pages/protokoll/aktionen";
 import "./datenbank.css";
 
 interface Spalte {
@@ -40,6 +41,11 @@ export default function Datenbank() {
   const [datenLaedt, setDatenLaedt] = useState(false);
   const [datenFehler, setDatenFehler] = useState<string | undefined>();
 
+  const [gewaehltId, setGewaehltId] = useState<string | null>(null);
+  const [detailDok, setDetailDok] = useState<KbDokument | undefined>();
+  const [detailLog, setDetailLog] = useState<LogEntry[]>([]);
+  const [detailLaedt, setDetailLaedt] = useState(false);
+
   const typenLaden = useCallback(() => {
     setTypenLaedt(true);
     api.kb.typen().then(
@@ -65,8 +71,31 @@ export default function Datenbank() {
   }, [typParam, typen]);
 
   const typWaehlen = (id: string) => {
+    setGewaehltId(null);
     setAdresse({ type: id }, { replace: true });
   };
+
+  useEffect(() => {
+    if (!gewaehltId) {
+      setDetailDok(undefined);
+      setDetailLog([]);
+      return;
+    }
+    let aktiv = true;
+    setDetailLaedt(true);
+    Promise.all([
+      api.kb.dokument(gewaehltId).catch(() => dokumente.find((x) => x.id === gewaehltId)),
+      api.protokoll({ entity: gewaehltId, limit: 40 }).catch(() => [] as LogEntry[]),
+    ]).then(([dok, logs]) => {
+      if (!aktiv) return;
+      setDetailDok(dok);
+      setDetailLog(logs);
+      setDetailLaedt(false);
+    });
+    return () => {
+      aktiv = false;
+    };
+  }, [gewaehltId, dokumente]);
 
   const typDatenLaden = useCallback(() => {
     if (!gewaehlterTyp) return;
@@ -258,13 +287,14 @@ export default function Datenbank() {
                         return (
                           <tr
                             key={doc.id}
-                            className="waehlbar"
+                            className={`waehlbar${gewaehltId === doc.id ? " aktiv" : ""}`}
                             tabIndex={0}
-                            onClick={() => dokumentOeffnen(doc.id)}
+                            onClick={() => setGewaehltId((prev) => (prev === doc.id ? null : doc.id))}
+                            onDoubleClick={() => dokumentOeffnen(doc.id)}
                             onKeyDown={(ev) => {
                               if (ev.key === "Enter" || ev.key === " ") {
                                 ev.preventDefault();
-                                dokumentOeffnen(doc.id);
+                                setGewaehltId(doc.id);
                               }
                             }}
                           >
@@ -306,6 +336,143 @@ export default function Datenbank() {
             <Leer titel="Kein Dokumententyp gewählt." />
           )}
         </section>
+
+        {gewaehltId ? (
+          <aside className="db-detail" aria-label="Dokumentendetails und Protokoll">
+            <div className="db-detail-kopf">
+              <div className="fuellt" style={{ minWidth: 0 }}>
+                <strong className="kuerzen" title={detailDok?.title ?? gewaehltId}>
+                  {detailDok?.title || gewaehltId}
+                </strong>
+                <div className="klein gedaempft daten kuerzen">
+                  {detailDok?.fields?.details?._slug ? String(detailDok.fields.details._slug) : gewaehltId}
+                </div>
+              </div>
+              <button type="button" className="knopf knopf-still knopf-klein" onClick={() => setGewaehltId(null)} aria-label="Details schließen">
+                <X aria-hidden="true" />
+              </button>
+            </div>
+
+            {detailLaedt && !detailDok ? (
+              <Laedt text="Lädt Details" />
+            ) : detailDok ? (
+              <div className="db-detail-inhalt">
+                <div className="db-detail-aktionen">
+                  <button type="button" className="knopf knopf-klein" onClick={() => dokumentOeffnen(detailDok.id)}>
+                    <ExternalLink aria-hidden="true" />
+                    In Wissensbasis
+                  </button>
+                  <a
+                    className="knopf knopf-still knopf-klein"
+                    href={`/api/kb/documents/${encodeURIComponent(detailDok.id)}/pdf?kind=cleaned`}
+                    download
+                  >
+                    <FileDown aria-hidden="true" />
+                    PDF
+                  </a>
+                </div>
+
+                <div className="db-detail-meta">
+                  <span className="marke">{doktyp(detailDok.type)}</span>
+                  {detailDok.fields?.details?._abteilung ? <span className="marke">{String(detailDok.fields.details._abteilung)}</span> : null}
+                  {detailDok.fields?.details?._mitarbeiter ? <span className="marke">{String(detailDok.fields.details._mitarbeiter)}</span> : null}
+                </div>
+
+                {(() => {
+                  const q = detailDok.fields?.details?._quelle as Record<string, unknown> | undefined;
+                  if (!q || typeof q !== "object") return null;
+                  const roh: [string, string][] = [
+                    ["Eingang", String(q.eingang ?? "")],
+                    ["Originalpfad", String(q.originalPfad ?? "")],
+                    ["Gerät", String(q.geraet ?? "")],
+                    ["OS / Software", String(q.os ?? "")],
+                    ["Aufnahme", q.aufgenommenAm ? datumZeit(String(q.aufgenommenAm)) : ""],
+                    ["Geändert", q.dateiGeaendert ? datumZeit(String(q.dateiGeaendert)) : ""],
+                    ["Abmessungen", String(q.abmessungen ?? "")],
+                    ["MIME", String(q.mime ?? "")],
+                  ];
+                  const zeilen = roh.filter(([, v]) => Boolean(v));
+                  if (!zeilen.length) return null;
+                  return (
+                    <section className="db-detail-block">
+                      <h3>Datenquelle &amp; Herkunft</h3>
+                      <dl className="db-detail-felder">
+                        {zeilen.map(([k, v]) => (
+                          <div key={k} className="db-detail-feld">
+                            <dt>{k}</dt>
+                            <dd className="daten">{v}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </section>
+                  );
+                })()}
+
+                {(() => {
+                  const warnungen = dokumentWarnungen(detailDok);
+                  if (!warnungen.length) return null;
+                  return (
+                    <section className="db-detail-block">
+                      <h3>Prüfhinweise ({warnungen.length})</h3>
+                      <ul className="db-detail-warnungen">
+                        {warnungen.map((w, i) => (
+                          <li key={i} className={`db-warn db-warn-${w.severity}`}>
+                            <AlertTriangle width={13} height={13} aria-hidden="true" />
+                            <div>
+                              <strong>{w.title}</strong>
+                              <p>{w.detail}</p>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  );
+                })()}
+
+                <section className="db-detail-block">
+                  <h3>Felder</h3>
+                  <dl className="db-detail-felder">
+                    {Object.entries(detailDok.fields?.data ?? detailDok.data ?? {})
+                      .filter(([, v]) => v !== "" && v !== null && v !== undefined)
+                      .map(([k, v]) => (
+                        <div key={k} className="db-detail-feld">
+                          <dt>{feldName(k)}</dt>
+                          <dd className="daten">{feldwert(v, schema?.fields.find((f) => f.key === k)?.datatype)}</dd>
+                        </div>
+                      ))}
+                  </dl>
+                </section>
+
+                <section className="db-detail-block">
+                  <h3>Audit-Log dieser Datei ({zahl(detailLog.length)})</h3>
+                  {detailLaedt && !detailLog.length ? (
+                    <Laedt text="Lädt Protokoll" />
+                  ) : !detailLog.length ? (
+                    <p className="klein gedaempft">Keine eigenen Protokolleinträge gefunden.</p>
+                  ) : (
+                    <ol className="db-detail-log">
+                      {detailLog.map((e) => (
+                        <li key={e.id} className="db-log-zeile">
+                          <div className="db-log-kopf">
+                            <UrheberMarke wert={e.actor} modell={modellAus(e)} klein />
+                            <Zeit wert={e.at} />
+                          </div>
+                          <div className="db-log-aktion">{aktionName(e.action)}</div>
+                          {e.reason ? <div className="db-log-grund klein gedaempft">{e.reason}</div> : null}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </section>
+
+                <details className="db-detail-json">
+                  <summary className="klein gedaempft">Rohdaten (JSON)</summary>
+                  <pre>{JSON.stringify(detailDok, null, 2)}</pre>
+                </details>
+              </div>
+            ) : null}
+          </aside>
+        ) : null}
       </div>
     </Seite>
   );

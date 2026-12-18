@@ -1,10 +1,12 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { NavLink, Outlet, Link } from "react-router-dom";
 import {
   ScanLine, Workflow, Bot, FolderOpen, Database, ScrollText, MessageSquare, FileSpreadsheet, Settings, Moon, Sun,
 } from "lucide-react";
 import { api, istScheinbetrieb } from "@/api/client";
+import { Initialen } from "@/components/bausteine";
 import { useEreignisse, useLiveVerbunden } from "@/lib/events";
+import { NUTZER_PRESETS, kuerzelGueltig, setzeAktivenNutzer, useAktiverNutzer } from "@/lib/nutzer";
 import mark from "@/assets/mark.svg";
 import "./Layout.css";
 
@@ -45,6 +47,89 @@ function useOffenes() {
   return { fragen, vorschlaege };
 }
 
+/** Kompakter Wechsel zwischen PM, AK, MK oder einem eigenen Kürzel. */
+function NutzerWechsler() {
+  const nutzer = useAktiverNutzer();
+  const [offen, setOffen] = useState(false);
+  const [eigen, setEigen] = useState("");
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!offen) return;
+    const zu = (e: MouseEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOffen(false);
+    };
+    const taste = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOffen(false);
+    };
+    document.addEventListener("mousedown", zu);
+    document.addEventListener("keydown", taste);
+    return () => {
+      document.removeEventListener("mousedown", zu);
+      document.removeEventListener("keydown", taste);
+    };
+  }, [offen]);
+  const waehlen = (kuerzel: string) => {
+    if (!setzeAktivenNutzer(kuerzel)) return;
+    setEigen("");
+    setOffen(false);
+  };
+  const eigenSetzen = (e: FormEvent) => {
+    e.preventDefault();
+    waehlen(eigen);
+  };
+  return (
+    <div className="leiste-nutzer" ref={box}>
+      <button
+        type="button"
+        className="leiste-nutzer-knopf"
+        aria-expanded={offen}
+        aria-haspopup="dialog"
+        aria-label={`Nutzer ${nutzer.name}, wechseln`}
+        title={`${nutzer.name} (${nutzer.kuerzel})`}
+        onClick={() => setOffen((v) => !v)}
+      >
+        <Initialen kuerzel={nutzer.kuerzel} title={nutzer.name} />
+        <span className="name">{nutzer.kuerzel}</span>
+      </button>
+      {offen ? (
+        <div className="leiste-nutzer-wahl" role="dialog" aria-label="Nutzer wechseln">
+          <span className="leiste-nutzer-titel">{nutzer.name}</span>
+          <div className="leiste-nutzer-presets" role="group" aria-label="Kürzel">
+            {NUTZER_PRESETS.map((p) => (
+              <button
+                key={p.kuerzel}
+                type="button"
+                className={p.kuerzel === nutzer.kuerzel ? "aktiv" : ""}
+                aria-pressed={p.kuerzel === nutzer.kuerzel}
+                title={p.name}
+                onClick={() => waehlen(p.kuerzel)}
+              >
+                <Initialen kuerzel={p.kuerzel} />
+                <span>{p.kuerzel}</span>
+              </button>
+            ))}
+          </div>
+          <form className="leiste-nutzer-eigen" onSubmit={eigenSetzen}>
+            <input
+              className="eingabe daten"
+              value={eigen}
+              maxLength={2}
+              placeholder="SL"
+              aria-label="Eigenes Kürzel"
+              spellCheck={false}
+              autoCapitalize="characters"
+              onChange={(e) => setEigen(e.target.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 2))}
+            />
+            <button type="submit" className="knopf knopf-klein" disabled={!kuerzelGueltig(eigen)}>
+              Setzen
+            </button>
+          </form>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export function Layout() {
   const [thema, themaWechseln] = useThema();
   const live = useLiveVerbunden();
@@ -72,6 +157,7 @@ export function Layout() {
           ))}
         </nav>
         <div className="leiste-fuss">
+          <NutzerWechsler />
           <div className="leiste-zustand" title={live ? "Live-Verbindung aktiv" : "Keine Verbindung zur App"}>
             <span className={`punkt ${live ? "an" : "aus"}`} />
             <span className="text">{istScheinbetrieb() ? "Scheinbetrieb" : live ? "Live verbunden" : "Nicht verbunden"}</span>

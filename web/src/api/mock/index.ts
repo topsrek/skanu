@@ -5,6 +5,13 @@ import { ereignisVerteilen } from "@/lib/events";
 import * as D from "./daten";
 
 let seq = 0;
+let scheinNutzer = "user:peter";
+
+function nutzerAusKopf(headers?: Record<string, string>): string {
+  const a = headers?.["X-Skanu-Actor"]?.trim();
+  if (a && /^user:[A-Za-z][A-Za-z0-9._-]{0,40}$/.test(a)) return a;
+  return "user:peter";
+}
 function senden(type: T.EreignisTyp, o: Partial<T.Ereignis> = {}) {
   ereignisVerteilen({ seq: ++seq, type, at: D.jetzt(), data: {}, ...o });
 }
@@ -25,7 +32,7 @@ const BEISPIELE = [
 ];
 let beispielNr = 0;
 
-async function laufSpielen(run: T.Run, b: (typeof BEISPIELE)[number], nr: number) {
+async function laufSpielen(run: T.Run, b: (typeof BEISPIELE)[number], nr: number, actor = scheinNutzer) {
   const g = (run.workflow ?? (run as any)._graph) as T.Workflow;
   const datum = "2026-12-17";
   const bild: D.BelegBild = { titel: b.lieferant, zeilen: [["Rechnung Nr.", `2026-${nr}`], ["Datum", "17.12.2026"], ["Netto", b.netto.replace(".", ",")], ["USt 20 %", b.ust.replace(".", ",")], ["Brutto", b.brutto.replace(".", ",") + " €"]], rahmen: 4 };
@@ -58,7 +65,7 @@ async function laufSpielen(run: T.Run, b: (typeof BEISPIELE)[number], nr: number
     senden("node.finished", { runId: run.id, nodeId: "vorstufe", status: "fertig", data: { outputs: { typ: { type: "typ", data: run.docType } } } });
   }
   senden("run.started", { runId: run.id, status: "laeuft", data: { fileName: run.fileName, docType: run.docType, workflowId: run.workflowId, version: run.version } });
-  protokoll({ source: "app", actor: "user:peter", action: "run.start", entityType: "run", entityId: run.id, data: { fileName: run.fileName, docType: run.docType }, runId: run.id });
+  protokoll({ source: "app", actor, action: "run.start", entityType: "run", entityId: run.id, data: { fileName: run.fileName, docType: run.docType }, runId: run.id });
 
   const ausgaben: Record<string, Record<string, T.Value>> = {
     eingang: { bild: { type: "bild", ref: `blob:${bilder.original}` } },
@@ -137,7 +144,8 @@ function scanStarten(form: FormData): { runs: T.RunSummary[] } {
     (run as any)._graph = g;
     D.laeufe.unshift(run);
     runs.push({ id: run.id, fileName: run.fileName, status: run.status });
-    setTimeout(() => void laufSpielen(run, b, nr), 300 + i * 500);
+    const actor = scheinNutzer;
+    setTimeout(() => void laufSpielen(run, b, nr, actor), 300 + i * 500);
   });
   return { runs };
 }
@@ -283,7 +291,7 @@ function exportDatei(a: T.ExportAuftrag): { blob: Blob; name: string } {
   };
   const zeilen = D.dokumente.filter((d) => d.type === a.docType).map((d) => spalten.map((s) => zelle(d.fields?.data[s.field], s.format)).join(";"));
   const csv = "\uFEFF" + [spalten.map((s) => s.header).join(";"), ...zeilen].join("\r\n");
-  protokoll({ source: "app", actor: "user:peter", action: "export.run", entityType: "export", entityId: a.templateId ?? a.docType, data: { format: a.format, rows: zeilen.length } });
+  protokoll({ source: "app", actor: scheinNutzer, action: "export.run", entityType: "export", entityId: a.templateId ?? a.docType, data: { format: a.format, rows: zeilen.length } });
   return { blob: new Blob([csv], { type: "text/csv;charset=utf-8" }), name: `skanu-${a.docType}.csv` };
 }
 
@@ -295,6 +303,7 @@ export async function anfrage(methode: string, pfadMitAbfrage: string, body?: an
   const t = pfad.replace(/^\/api\//, "").split("/").map(decodeURIComponent);
   const M = methode.toUpperCase();
   const limit = Number(q.get("limit") ?? 200);
+  scheinNutzer = nutzerAusKopf(headers);
   const grundAusHeader = (() => {
     const roh = headers?.["X-Skanu-Reason"];
     if (!roh) return undefined;
@@ -317,7 +326,7 @@ export async function anfrage(methode: string, pfadMitAbfrage: string, body?: an
       const k = run.nodes[body.nodeId];
       if (!k || k.status !== "rueckfrage") throw fehler(409, "not_waiting", "Dieser Knoten wartet nicht auf eine Antwort.");
       k.answer = body.answer;
-      protokoll({ source: "app", actor: "user:peter", action: "question.answer", entityType: "question", entityId: `${run.id}/${body.nodeId}`, before: k.question?.fields, after: body.answer, runId: run.id });
+      protokoll({ source: "app", actor: scheinNutzer, action: "question.answer", entityType: "question", entityId: `${run.id}/${body.nodeId}`, before: k.question?.fields, after: body.answer, runId: run.id });
       senden("question.answered", { runId: run.id, nodeId: body.nodeId, data: { nodeId: body.nodeId, answer: body.answer } });
       wartende.get(run.id)?.();
       wartende.delete(run.id);
@@ -355,9 +364,9 @@ export async function anfrage(methode: string, pfadMitAbfrage: string, body?: an
       const version = letzte.version + 1;
       const graph = { ...D.kopie(ziel.graph), version };
       const diff = graphUnterschied(letzte.graph, graph);
-      const log = protokoll({ source: "app", actor: body.author ?? "user:peter", action: "workflow.restore", entityType: "workflow", entityId: t[1], reason: body.reason, before: { version: letzte.version }, after: { version, restoredFrom: body.version }, data: { diff } });
-      w.fassungen.push({ version, parent: letzte.version, author: body.author ?? "user:peter", confirmedBy: null, reason: body.reason, ops: [], diff, createdAt: D.jetzt(), logEntryId: log.id, graph });
-      senden("workflow.changed", { data: { workflowId: t[1], version, author: body.author ?? "user:peter", reason: body.reason, logEntryId: log.id, risk: "niedrig" } });
+      const log = protokoll({ source: "app", actor: body.author ?? scheinNutzer, action: "workflow.restore", entityType: "workflow", entityId: t[1], reason: body.reason, before: { version: letzte.version }, after: { version, restoredFrom: body.version }, data: { diff } });
+      w.fassungen.push({ version, parent: letzte.version, author: body.author ?? scheinNutzer, confirmedBy: null, reason: body.reason, ops: [], diff, createdAt: D.jetzt(), logEntryId: log.id, graph });
+      senden("workflow.changed", { data: { workflowId: t[1], version, author: body.author ?? scheinNutzer, reason: body.reason, logEntryId: log.id, risk: "niedrig" } });
       return { workflowId: t[1], version, previousVersion: letzte.version, logEntryId: log.id, risk: "niedrig", diff };
     }
   }
@@ -370,11 +379,11 @@ export async function anfrage(methode: string, pfadMitAbfrage: string, body?: an
     if (an && p.kind === "workflow") {
       const a = p.payload as T.ChangeRequest;
       const w = D.workflows[p.target];
-      workflowAendern(p.target, { ...a, baseVersion: w.fassungen[w.fassungen.length - 1].version, reason: p.reason, confirmedBy: "user:peter" });
+      workflowAendern(p.target, { ...a, baseVersion: w.fassungen[w.fassungen.length - 1].version, reason: p.reason, confirmedBy: scheinNutzer });
     }
     if (an && p.kind === "export") D.exportVorlagen.push({ id: D.neueId("tpl"), status: "aktiv", author: p.author, ...(p.payload as any) });
-    Object.assign(p, { status: an ? "angenommen" : "abgelehnt", decidedAt: D.jetzt(), decidedBy: "user:peter" });
-    protokoll({ source: "app", actor: "user:peter", action: an ? "proposal.accept" : "proposal.reject", entityType: "proposal", entityId: p.id, reason: p.reason });
+    Object.assign(p, { status: an ? "angenommen" : "abgelehnt", decidedAt: D.jetzt(), decidedBy: scheinNutzer });
+    protokoll({ source: "app", actor: scheinNutzer, action: an ? "proposal.accept" : "proposal.reject", entityType: "proposal", entityId: p.id, reason: p.reason });
     return D.kopie(p);
   }
   if (t[0] === "agents") {
@@ -412,11 +421,11 @@ export async function anfrage(methode: string, pfadMitAbfrage: string, body?: an
         const liste = D.feldFassungen[doc.id];
         if (M === "PUT") {
           const alt = liste[liste.length - 1];
-          const neu: T.KbFelder = { version: alt.version + 1, schema_version: body.schema_version ?? alt.schema_version, created_by: "peter", created_at: D.jetzt(), data: body.data, details: body.details ?? alt.details, ocr_text: alt.ocr_text };
+          const neu: T.KbFelder = { version: alt.version + 1, schema_version: body.schema_version ?? alt.schema_version, created_by: scheinNutzer, created_at: D.jetzt(), data: body.data, details: body.details ?? alt.details, ocr_text: alt.ocr_text };
           liste.push(neu);
           doc.fields = neu; doc.field_versions = liste.map((x) => x.version); doc.updated_at = neu.created_at;
           const geaendert = Object.keys(neu.data).filter((k) => neu.data[k] !== alt.data[k]);
-          protokoll({ source: "kb", actor: "user:peter", action: "fields.write", entityType: "fields", entityId: doc.id, reason: grundAusHeader ?? body.reason ?? "Korrektur in der Wissensbasis", before: Object.fromEntries(geaendert.map((k) => [k, alt.data[k]])), after: Object.fromEntries(geaendert.map((k) => [k, neu.data[k]])) });
+          protokoll({ source: "kb", actor: scheinNutzer, action: "fields.write", entityType: "fields", entityId: doc.id, reason: grundAusHeader ?? body.reason ?? "Korrektur in der Wissensbasis", before: Object.fromEntries(geaendert.map((k) => [k, alt.data[k]])), after: Object.fromEntries(geaendert.map((k) => [k, neu.data[k]])) });
           senden("document.corrected", { data: { docId: doc.id, docType: doc.type, changed: geaendert.map((k) => ({ field: k, before: alt.data[k], after: neu.data[k] })) } });
           return D.kopie(neu);
         }
@@ -427,7 +436,7 @@ export async function anfrage(methode: string, pfadMitAbfrage: string, body?: an
         const vorher = { title: doc.title, type: doc.type };
         if (body.title !== undefined) doc.title = body.title;
         if (body.type !== undefined) doc.type = body.type;
-        protokoll({ source: "kb", actor: "user:peter", action: "document.update", entityType: "document", entityId: doc.id, reason: grundAusHeader ?? body.reason, before: vorher, after: { title: doc.title, type: doc.type } });
+        protokoll({ source: "kb", actor: scheinNutzer, action: "document.update", entityType: "document", entityId: doc.id, reason: grundAusHeader ?? body.reason, before: vorher, after: { title: doc.title, type: doc.type } });
       }
       return D.kopie(doc);
     }
@@ -469,7 +478,7 @@ export async function anfrage(methode: string, pfadMitAbfrage: string, body?: an
       if (M === "POST") {
         const vorhanden = D.exportVorlagen.find((v) => v.id === body.id);
         if (vorhanden) return Object.assign(vorhanden, body);
-        const v = { id: D.neueId("tpl"), status: "aktiv", author: "user:peter", ...body } as T.ExportVorlage;
+        const v = { id: D.neueId("tpl"), status: "aktiv", author: scheinNutzer, ...body } as T.ExportVorlage;
         D.exportVorlagen.push(v);
         return v;
       }
@@ -491,7 +500,7 @@ export async function anfrage(methode: string, pfadMitAbfrage: string, body?: an
         if (k === "liquidApiKey") D.einstellungen.status!.liquid = v ? "ok" : "fehlt";
         if (k === "llmApiKey") D.einstellungen.status!.llm = v ? "ok" : "fehlt";
       }
-      protokoll({ source: "app", actor: "user:peter", action: "settings.update", entityType: "settings", entityId: "einstellungen", data: { felder: Object.keys(body) } });
+      protokoll({ source: "app", actor: scheinNutzer, action: "settings.update", entityType: "settings", entityId: "einstellungen", data: { felder: Object.keys(body) } });
     }
     return D.kopie(D.einstellungen);
   }

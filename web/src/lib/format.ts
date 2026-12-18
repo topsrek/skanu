@@ -1,4 +1,7 @@
 // Deutsche Schreibweise: Dezimalkomma, TT.MM.JJJJ. Werte kommen maschinenlesbar ("148.80", "2026-12-11").
+import type { DocDetails, Warning } from "@/api/types";
+import { feldAnzeigename } from "./felder";
+import { nameFuerKuerzel } from "./nutzer";
 
 const zahl2 = new Intl.NumberFormat("de-AT", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const zahl2OhneGruppe = new Intl.NumberFormat("de-AT", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
@@ -127,6 +130,7 @@ const AGENTEN: Record<string, string> = {
   "schema-kurator": "Schema-Kurator",
   "export-berater": "Export-Berater",
   "dokumenten-chat": "Dokumenten-Chat",
+  "mcp-pruefer": "MCP-Prüfer",
 };
 export function urheber(wert: string | null | undefined): { art: UrheberArt; name: string; roh: string } {
   const roh = wert ?? "";
@@ -135,15 +139,47 @@ export function urheber(wert: string | null | undefined): { art: UrheberArt; nam
   const nach = rest.join(":");
   if (!nach) {
     if (AGENTEN[roh]) return { art: "agent", name: AGENTEN[roh], roh };
-    return { art: "user", name: roh.charAt(0).toUpperCase() + roh.slice(1), roh };
+    return { art: "user", name: nameFuerKuerzel(roh), roh };
   }
-  if (vor === "agent") return { art: "agent", name: AGENTEN[nach] ?? nach, roh };
+  if (vor === "agent") {
+    const id = nach.split(":")[0];
+    return { art: "agent", name: AGENTEN[id] ?? nameFuerKuerzel(id), roh };
+  }
   if (vor === "workflow") return { art: "workflow", name: `Workflow ${nach.replace("@", " · Fassung ")}`, roh };
-  if (vor === "user") return { art: "user", name: nach.charAt(0).toUpperCase() + nach.slice(1), roh };
+  if (vor === "user") return { art: "user", name: nameFuerKuerzel(nach), roh };
   return { art: "system", name: roh, roh };
 }
+
+/** Modell am Ende von `agent:<name>:<modell>`, z. B. agent:mcp-pruefer:grok-4.7. */
+export function modellAusActor(wert?: string | null): string | undefined {
+  if (!wert) return undefined;
+  const teile = wert.split(":");
+  if (teile[0] !== "agent" || teile.length < 3) return undefined;
+  const modell = teile.slice(2).join(":").trim();
+  return modell || undefined;
+}
+
+const MODELL_FELDER = ["model", "modell", "ocrProvider", "provider"];
+
+function modellFeld(o: unknown): string | undefined {
+  if (!o || typeof o !== "object" || Array.isArray(o)) return undefined;
+  const rec = o as Record<string, unknown>;
+  for (const k of MODELL_FELDER) {
+    const v = rec[k];
+    if (typeof v !== "string") continue;
+    const s = v.trim();
+    if (s && s.length <= 80 && !/\s/.test(s)) return s;
+  }
+  return undefined;
+}
+
+/** Modell aus Protokollzeile: data, after, sonst das Suffix des Urhebers. */
+export function modellAus(quelle: { data?: unknown; after?: unknown; actor?: string | null }): string | undefined {
+  return modellFeld(quelle.data) ?? modellFeld(quelle.after) ?? modellAusActor(quelle.actor);
+}
 export function agentName(kurz: string): string {
-  return AGENTEN[kurz.replace(/^agent:/, "")] ?? kurz;
+  const id = kurz.replace(/^agent:/, "").split(":")[0];
+  return AGENTEN[id] ?? id;
 }
 
 // ---------- Benennungen ----------
@@ -152,6 +188,8 @@ export const DOKTYP_NAMEN: Record<string, string> = {
   kassenbon: "Kassenbon",
   brief: "Brief",
   sonstiges: "Sonstiges",
+  unsicher: "Unsicher",
+  "*": "Alle Typen",
 };
 export function doktyp(id?: string | null): string {
   if (!id) return "Unbestimmt";
@@ -170,14 +208,63 @@ export const BAUSTEIN_NAMEN: Record<string, string> = {
   umrandung_einzeichnen: "Umrandung einzeichnen",
   text_erkennen: "Text erkennen",
   typ_bestimmen: "Typ bestimmen",
+  typ_weiche: "Typ-Weiche",
   felder_auslesen: "Felder auslesen",
   rueckfrage: "Rückfrage",
   schema_pruefen: "Schema prüfen",
+  duplikat_pruefen: "Duplikat prüfen",
+  betrag_pruefen: "Beträge & Steuern",
+  seiten_pruefen: "Seiten vollständig",
+  aenderung_pruefen: "Preise & Änderungen",
   ablegen: "Ablegen",
   export_erzeugen: "Export erzeugen",
 };
+/** Ein Satz, was der Baustein tut, falls das Verzeichnis keine Beschreibung liefert. */
+export const BAUSTEIN_KURZ: Record<string, string> = {
+  typ_weiche: "Teilt den Lauf nach Dokumententyp auf.",
+  duplikat_pruefen: "Prüft, ob derselbe Beleg schon abgelegt ist.",
+  betrag_pruefen: "Prüft Summen, Steuern und Rundung.",
+  seiten_pruefen: "Prüft, ob alle Seiten vorhanden sind.",
+  aenderung_pruefen: "Vergleicht Preise und Stammdaten mit früheren Belegen.",
+};
 export function bausteinName(typ: string): string {
   return BAUSTEIN_NAMEN[typ] ?? typ.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+}
+export function bausteinKurz(typ: string): string | undefined {
+  return BAUSTEIN_KURZ[typ];
+}
+
+export const PARAM_NAMEN: Record<string, string> = {
+  blockierend: "Bei Abweichung blockieren",
+  kaufmaennisch_runden: "Kaufmännisch runden",
+  warn_cent: "Warnung ab Cent",
+  block_cent: "Blockieren ab Cent",
+  block_prozent: "Blockieren ab Prozent",
+  warn_prozent: "Warnung ab Prozent",
+  stammdaten_blockieren: "Stammdaten blockieren",
+  iban_pruefen: "IBAN prüfen",
+  ust_pruefen: "USt prüfen",
+  dateihash: "Dateihash vergleichen",
+  schluessel: "Schlüssel",
+};
+export const PARAM_KURZ: Record<string, string> = {
+  blockierend: "Rückfrage statt nur zu warnen",
+  kaufmaennisch_runden: "Cent kaufmännisch runden",
+  warn_cent: "Ab dieser Cent-Differenz warnen",
+  block_cent: "Ab dieser Cent-Differenz blockieren",
+  block_prozent: "Ab dieser Prozent-Abweichung blockieren",
+  warn_prozent: "Ab dieser Prozent-Abweichung warnen",
+  stammdaten_blockieren: "Geänderte Stammdaten halten den Lauf an",
+  iban_pruefen: "IBAN auf Prüfsumme prüfen",
+  ust_pruefen: "Steuersatz und USt-Betrag prüfen",
+  dateihash: "Dieselbe Datei gilt als Duplikat",
+  schluessel: "Felder, an denen ein Duplikat erkannt wird",
+};
+export function paramName(name: string): string {
+  return PARAM_NAMEN[name] ?? name.replace(/_/g, " ");
+}
+export function paramKurz(name: string): string | undefined {
+  return PARAM_KURZ[name];
 }
 
 export const STATUS_NAMEN: Record<string, string> = {
@@ -211,10 +298,41 @@ export const GRUND_NAMEN: Record<string, string> = {
   typ_unbekannt: "Dokumententyp unklar",
   feld_unsicher: "Feld unsicher gelesen",
   feld_fehlt: "Pflichtfeld fehlt",
+  duplikat: "Mögliches Duplikat",
+  betrag_abweichung: "Rechenabweichung erkannt",
+  seiten_fehlen: "Fehlende Seiten",
+  daten_aenderung: "Preis-/Datenänderung",
 };
+/** Satz unter der Marke, wenn die Rückfrage selbst keinen Text trägt. */
+export const GRUND_SATZ: Record<string, string> = {
+  duplikat: "Mögliches Duplikat. Bitte mit dem vorhandenen Beleg vergleichen.",
+  betrag_abweichung: "Rechenabweichung erkannt. Bitte Beträge und Steuern prüfen.",
+  seiten_fehlen: "Fehlende Seiten. Der Beleg scheint unvollständig.",
+  daten_aenderung: "Preis- oder Datenänderung gegenüber einem früheren Beleg.",
+};
+
+export function hinweisZahl(n: number): string {
+  return n === 1 ? "⚠ 1 Hinweis" : `⚠ ${n} Hinweise`;
+}
+
+function istWarnung(w: unknown): w is Warning {
+  if (!w || typeof w !== "object") return false;
+  const o = w as Warning;
+  return (o.severity === "warnung" || o.severity === "kritisch") && typeof o.code === "string" && typeof o.title === "string" && typeof o.detail === "string";
+}
+
+/** Prüfhinweise aus einer Dokumentliste oder einem Feld-Detail. */
+export function dokumentWarnungen(d: { details?: DocDetails | null; fields?: { details?: DocDetails | null } | null }): Warning[] {
+  const roh = d.details?._warnungen ?? d.fields?.details?._warnungen;
+  if (!Array.isArray(roh)) return [];
+  return roh.filter(istWarnung);
+}
+
+export function hinweisKritisch(liste: Warning[]): boolean {
+  return liste.some((w) => w.severity === "kritisch");
+}
 
 /** "rechnungsnummer" → "Rechnungsnummer", falls das Schema keinen Anzeigenamen liefert. */
 export function feldName(schluessel: string): string {
-  const fest: Record<string, string> = { ust: "USt", uid: "UID", iban: "IBAN", waehrung: "Währung", haendler: "Händler" };
-  return fest[schluessel] ?? schluessel.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+  return feldAnzeigename(schluessel);
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Bot, ChevronDown, ChevronRight, LoaderCircle, Plus, RotateCcw, Send, Square, User, Wrench } from "lucide-react";
+import { Bot, ChevronDown, ChevronRight, LoaderCircle, Plus, RotateCcw, Send, Square, User } from "lucide-react";
 import { api, ApiFehler, chatSenden } from "@/api/client";
 import type { AgentStep, ChatMessage, Citation, Ereignis } from "@/api/types";
 import { Seite } from "@/components/Layout";
@@ -15,9 +15,11 @@ import "./chat.css";
 const SPEICHER_KEY = "skanu-chat-conversation";
 
 const BEISPIEL_FRAGEN = [
-  "Welche Dokumente liegen in der Wissensbasis?",
-  "Wie hoch ist die Summe aller abgelegten Rechnungen?",
-  "Welche Lieferanten kommen in den Rechnungen vor?",
+  "Wie viel haben wir dieses Quartal für Mittagessen & Gastronomie ausgegeben?",
+  "Wie hoch ist unsere Vorsteuer (USt) nach Lieferant?",
+  "Wer sind unsere fünf größten Lieferanten nach Bruttobetrag?",
+  "Welche Belege haben Prüfhinweise, Preiserhöhungen oder Duplikate?",
+  "Welche Fristen oder offenen Beträge stehen in unseren Briefen?",
 ];
 
 interface ChatEintrag extends ChatMessage {
@@ -50,22 +52,19 @@ function gesamtDauerMs(steps: AgentStep[]): number | undefined {
   return hatWert ? summe : undefined;
 }
 
-// ---------- Zusammenklappbare Werkzeugaufrufe ----------
-function WerkzeugBlock(p: { steps: AgentStep[]; laeuft?: boolean; standardOffen?: boolean }) {
-  const [offen, setOffen] = useState(!!p.standardOffen);
-  const manuell = useRef(false);
-
-  // Während der Lauf aktiv ist, automatisch aufklappen; danach wieder einklappen, falls nicht manuell geändert.
-  useEffect(() => {
-    if (manuell.current) return;
-    setOffen(!!p.laeuft);
-  }, [p.laeuft]);
+// Prüfschritte bleiben zugeklappt, bis der Nutzer die Zeile öffnet.
+function WerkzeugBlock(p: { steps: AgentStep[]; laeuft?: boolean }) {
+  const [offen, setOffen] = useState(false);
 
   if (!p.steps.length) return null;
 
   const gesamt = gesamtDauerMs(p.steps);
-  const namen = [...new Set(p.steps.map((s) => s.tool))].join(", ");
-  const anzahlText = `${zahl(p.steps.length)} ${p.steps.length === 1 ? "Werkzeugaufruf" : "Werkzeugaufrufe"}`;
+  const namen = p.steps.reduce<string[]>((acc, s) => {
+    if (s.tool && !acc.includes(s.tool)) acc.push(s.tool);
+    return acc;
+  }, []).join(", ");
+  const n = p.steps.length;
+  const titel = `${zahl(n)} ${n === 1 ? "Prüfschritt" : "Prüfschritte"}${namen ? ` (${namen})` : ""}`;
 
   return (
     <div className="ch-werkzeuge">
@@ -73,15 +72,12 @@ function WerkzeugBlock(p: { steps: AgentStep[]; laeuft?: boolean; standardOffen?
         type="button"
         className="ch-werkzeuge-kopf"
         aria-expanded={offen}
-        onClick={() => {
-          manuell.current = true;
-          setOffen((o) => !o);
-        }}
+        title={titel}
+        onClick={() => setOffen((o) => !o)}
       >
         {offen ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
-        {p.laeuft ? <LoaderCircle className="dreht" aria-hidden="true" /> : <Wrench aria-hidden="true" />}
-        <span className="ch-werkzeuge-titel">{anzahlText}</span>
-        <span className="ch-werkzeuge-namen">{namen}</span>
+        {p.laeuft ? <LoaderCircle className="dreht" aria-hidden="true" /> : null}
+        <span className="ch-werkzeuge-zeile">{titel}</span>
         {gesamt !== undefined && !p.laeuft ? <span className="ch-werkzeuge-dauer">{dauer(gesamt)}</span> : null}
       </button>
       {offen ? (
@@ -441,7 +437,7 @@ export default function Chat() {
                       </span>
                     </div>
 
-                    {laufend.steps.length > 0 ? <WerkzeugBlock steps={laufend.steps} laeuft standardOffen /> : null}
+                    {laufend.steps.length > 0 ? <WerkzeugBlock steps={laufend.steps} laeuft /> : null}
 
                     {laufend.text ? (
                       <BelegText text={laufend.text} citations={laufend.citations} laeuft />

@@ -7,16 +7,18 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import {
-  Archive, Box, Camera, Contrast, Crop, FileInput, FileSpreadsheet, FolderInput, Frame, Layers, ListChecks, Maximize,
-  MessageCircleQuestion, Minus, Plus, Scan, ScanText, ShieldCheck, Sparkles, Tags,
+  Archive, ArrowLeftRight, BookOpen, Box, Calculator, Camera, Contrast, Copy, Crop, FileInput, FileSpreadsheet,
+  FolderInput, Frame, GitBranch, Layers, ListChecks, Maximize, MessageCircleQuestion, Minus, Plus, Scan, ScanText,
+  ShieldCheck, Sparkles, Tags,
 } from "lucide-react";
-import type { BlockSpec, NodeStatus, WfEdge, WfGroup, WfNode } from "@/api/types";
-import { bausteinName } from "@/lib/format";
+import type { BlockSpec, NodeStatus, Warning, WfEdge, WfGroup, WfNode } from "@/api/types";
+import { bausteinName, doktyp, paramKurz, paramName } from "@/lib/format";
 import { StatusMarke } from "@/components/bausteine";
 import {
-  MASS, TRIGGER_HOEHE, anordnen, eingangOhne, eingangPassiv, eingangsReihe, falteKanten, gruppeKantenAnders,
-  gruppenArt, gruppenFinden, gruppenZustand, istEingang, istFernKante, knotenHoehe, knotenVon, paramZeilen, platzMitRahmen,
-  portVon, portsAn, portsVon, supernodeBadge, supernodeHoehe, triggerZeile, wertText,
+  MASS, TRIGGER_HOEHE, anordnen, betragSperre, eingangOhne, eingangPassiv, eingangsReihe, falteKanten, gruppeKantenAnders,
+  gruppenArt, gruppenFinden, gruppenZustand, istEingang, istFernKante, istPruefung, knotenHoehe, knotenVon, layoutKantenOhnePruefung,
+  paramZeilen, platzMitRahmen, portVon, portsAn, portsVon, pruefOhne, pruefZurSeite, pruefZusatz, supernodeBadge, supernodeHoehe,
+  triggerZeile, wertText,
   type KnotenArt, type KnotenPorts, type ParamAenderung, type Unterschied,
 } from "./logik";
 
@@ -34,9 +36,14 @@ const ZEICHEN: Record<string, typeof Box> = {
   umrandung_einzeichnen: Frame,
   text_erkennen: ScanText,
   typ_bestimmen: Tags,
+  typ_weiche: GitBranch,
   felder_auslesen: ListChecks,
   rueckfrage: MessageCircleQuestion,
   schema_pruefen: ShieldCheck,
+  duplikat_pruefen: Copy,
+  betrag_pruefen: Calculator,
+  seiten_pruefen: BookOpen,
+  aenderung_pruefen: ArrowLeftRight,
   ablegen: Archive,
   export_erzeugen: FileSpreadsheet,
 };
@@ -49,9 +56,14 @@ const FORM: Record<string, string> = {
   segmentieren: "modell",
   text_erkennen: "modell",
   typ_bestimmen: "modell",
+  typ_weiche: "weiche",
   felder_auslesen: "modell",
   rueckfrage: "mensch",
   schema_pruefen: "pruefung",
+  duplikat_pruefen: "pruefung",
+  betrag_pruefen: "pruefung",
+  seiten_pruefen: "pruefung",
+  aenderung_pruefen: "pruefung",
 };
 export const FORM_NAMEN: Record<string, string> = {
   anfang: "Eingang",
@@ -59,8 +71,10 @@ export const FORM_NAMEN: Record<string, string> = {
   modell: "Modell",
   mensch: "Rückfrage",
   pruefung: "Prüfung",
+  weiche: "Weiche",
   bild: "Bildschritt",
 };
+const TYP_ZWEIGE = new Set(["rechnung", "kassenbon", "brief", "sonstiges", "unsicher"]);
 export const formVon = (typ: string) => FORM[typ] ?? "bild";
 export const zeichenVon = (typ: string) => ZEICHEN[typ] ?? Box;
 
@@ -78,6 +92,11 @@ interface KnotenDaten extends Record<string, unknown> {
   passiv?: boolean;
   zustand?: NodeStatus;
   gewaehlt: boolean;
+  /** Wegstehender Prüf-Ast. */
+  pruefung?: boolean;
+  blockierend?: boolean;
+  hinweis?: string;
+  warnungen?: Warning[];
 }
 type WfKnoten = Node<KnotenDaten, "baustein">;
 
@@ -99,19 +118,26 @@ interface RahmenDaten extends Record<string, unknown> {
 type RahmenKnoten = Node<RahmenDaten, "rahmen">;
 
 const Baustein = memo(function Baustein({ data }: NodeProps<WfKnoten>) {
-  const { knoten, name, ports, art, aenderungen, verborgen, trigger, passiv, zustand, gewaehlt } = data;
+  const { knoten, name, ports, art, aenderungen, verborgen, trigger, passiv, zustand, gewaehlt, pruefung, blockierend, hinweis, warnungen } = data;
   const Zeichen = zeichenVon(knoten.type);
+  const form = trigger ? "anfang" : pruefung ? "pruefung" : formVon(knoten.type);
   const weg = new Set(verborgen ?? []);
   const sichtbar = aenderungen?.filter((a) => !weg.has(a.param));
   const geaendert = new Set(sichtbar?.map((a) => a.param));
   const uebrige = Object.entries(knoten.params ?? {})
     .filter(([k]) => !geaendert.has(k) && !weg.has(k))
     .slice(0, Math.max(0, MASS.paramHoechstens - geaendert.size));
+  const kritisch = !!warnungen?.some((w) => w.severity === "kritisch");
   return (
     <div
-      className={`wf-knoten wf-form-${trigger ? "anfang" : formVon(knoten.type)} wf-art-${art}${trigger ? (passiv ? " wf-eingang-passiv" : " wf-eingang-aktiv") : ""}${zustand ? ` wf-z-${zustand}` : ""}${gewaehlt ? " wf-gewaehlt" : ""}`}
-      title={FORM_NAMEN[trigger ? "anfang" : formVon(knoten.type)]}
+      className={`wf-knoten wf-form-${form} wf-art-${art}${pruefung ? ` wf-ast ${blockierend ? "wf-ast-block" : "wf-ast-warn"}` : ""}${trigger ? (passiv ? " wf-eingang-passiv" : " wf-eingang-aktiv") : ""}${zustand ? ` wf-z-${zustand}` : ""}${gewaehlt ? " wf-gewaehlt" : ""}`}
+      title={FORM_NAMEN[form]}
     >
+      {pruefung && warnungen?.length ? (
+        <span className={`wf-plakette ${kritisch ? "wf-plakette-kritisch" : "wf-plakette-warnung"}`}>
+          {warnungen.length === 1 ? "⚠ 1 Hinweis" : `⚠ ${warnungen.length} Hinweise`}
+        </span>
+      ) : null}
       {ports.ein.length ? (
         <div className="wf-ports-band wf-ports-ein">
           {ports.ein.map((p) => (
@@ -132,11 +158,17 @@ const Baustein = memo(function Baustein({ data }: NodeProps<WfKnoten>) {
         {art === "geaendert" ? <span className="wf-stempel wf-stempel-neu">geändert</span> : null}
       </div>
       {trigger ? <div className="wf-trigger">{trigger}</div> : null}
+      {pruefung ? (
+        <div className="wf-pruef-zeile">
+          <span className={`wf-pruef-badge ${blockierend ? "wf-pruef-block" : "wf-pruef-warn"}`}>{blockierend ? "Blockierend" : "Warnung"}</span>
+        </div>
+      ) : null}
+      {hinweis ? <div className="wf-pruef-hinweis">{hinweis}</div> : null}
       {sichtbar?.length || uebrige.length ? (
         <div className="wf-params">
           {sichtbar?.map((a) => (
             <div className="wf-param wf-param-neu" key={a.param}>
-              <span className="wf-param-name">{a.param}</span>
+              <span className="wf-param-name" title={paramKurz(a.param) ?? a.param}>{paramName(a.param)}</span>
               <span className="wf-param-wert">
                 {a.vorher !== undefined ? <span className="vorher">{wertText(a.vorher)}</span> : null}
                 <span className="nachher">{wertText(a.nachher)}</span>
@@ -145,7 +177,7 @@ const Baustein = memo(function Baustein({ data }: NodeProps<WfKnoten>) {
           ))}
           {uebrige.map(([k, v]) => (
             <div className="wf-param" key={k}>
-              <span className="wf-param-name">{k}</span>
+              <span className="wf-param-name" title={paramKurz(k) ?? k}>{paramName(k)}</span>
               <span className="wf-param-wert">{wertText(v)}</span>
             </div>
           ))}
@@ -264,7 +296,7 @@ function istStartband(n: { id: string; type?: string; data: unknown }): boolean 
   return typ === "eingang" || typ === "eingang_kamera" || typ === "eingang_ordner" || typ === "segmentieren" || knoten?.group === "nachbearbeitung";
 }
 
-function Zoomknoepfe({ schluessel, brennpunkt }: { schluessel: string; brennpunkt: string[] }) {
+function Zoomknoepfe({ schluessel, brennpunkt, weit }: { schluessel: string; brennpunkt: string[]; weit: boolean }) {
   const rf = useReactFlow();
   const bereit = useNodesInitialized();
   const ziel = useRef(brennpunkt);
@@ -309,8 +341,8 @@ function Zoomknoepfe({ schluessel, brennpunkt }: { schluessel: string; brennpunk
     const lauf = () => {
       if (weg) return;
       const b = ziel.current;
-      if (b.length) void rf.fitView({ nodes: b.map((id) => ({ id })), padding: 0.2, duration: dauer(), maxZoom: 1.0, minZoom: 0.35 });
-      else ausschnitt("band", false);
+      if (b.length && !weit) void rf.fitView({ nodes: b.map((id) => ({ id })), padding: 0.2, duration: dauer(), maxZoom: 1.0, minZoom: 0.35 });
+      else ausschnitt(weit ? "alles" : "band", false);
     };
     const sofort = setTimeout(lauf, 0);
     const nach = setTimeout(lauf, 60);
@@ -320,7 +352,7 @@ function Zoomknoepfe({ schluessel, brennpunkt }: { schluessel: string; brennpunk
       clearTimeout(nach);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [schluessel, rf, bereit]);
+  }, [schluessel, rf, bereit, weit]);
   return (
     <div className="wf-zoom" role="group" aria-label="Ansicht">
       <button type="button" onClick={() => void rf.zoomIn({ duration: dauer() / 2 })} title="Größer" aria-label="Größer">
@@ -345,6 +377,8 @@ export interface GraphProps {
   bausteine: Record<string, BlockSpec>;
   unterschied?: Unterschied | null;
   zustand?: Record<string, NodeStatus> | null;
+  /** Hinweise des sichtbaren Laufs, je Knoten. */
+  warnungen?: Record<string, Warning[]> | null;
   gewaehlt?: string | null;
   beiWahl: (id: string | null) => void;
 }
@@ -376,16 +410,18 @@ function Leinwand(p: GraphProps) {
       .map((n) => {
         const spec = p.bausteine[n.type];
         const aenderungen = p.unterschied?.parameter[n.id];
-        const ohne = eingangOhne(n, spec?.category, aenderungen);
+        const ohne = new Set<string>([...eingangOhne(n, spec?.category, aenderungen), ...pruefOhne(n, spec?.category, aenderungen)]);
         const ports = portsVon(n, spec, p.edges);
         const eingang = istEingang(n.type, spec?.category);
+        const pruefung = istPruefung(n.type, spec?.category);
         return {
           n,
           ports,
           aenderungen,
           ohne,
           eingang,
-          hoehe: knotenHoehe(ports, paramZeilen(n, aenderungen, ohne), mitZustand, eingang ? TRIGGER_HOEHE : 0),
+          pruefung,
+          hoehe: knotenHoehe(ports, paramZeilen(n, aenderungen, ohne), mitZustand, eingang ? TRIGGER_HOEHE : pruefZusatz(n.type, spec?.category)),
         };
       });
     const sichtKanten = falteKanten(p.edges, zuGruppe, p.unterschied?.kanten);
@@ -407,14 +443,20 @@ function Leinwand(p: GraphProps) {
           hoehe: supernodeHoehe(ports, schritte.length, mitZustand),
         };
       });
-    const layoutKanten = sichtKanten.map((k) => ({ from: k.from, to: k.to }));
+    const pruefIds = new Set(atom.filter((a) => a.pruefung).map((a) => a.n.id));
+    const ohnePruef = atom.filter((a) => !a.pruefung);
+    const haupt = pruefIds.size && ohnePruef.length ? ohnePruef : atom;
+    const layoutKanten = layoutKantenOhnePruefung(
+      sichtKanten.map((k) => ({ from: k.from, to: k.to })),
+      pruefIds,
+    );
     let platz = anordnen(
-      [...atom.map((a) => ({ id: a.n.id, hoehe: a.hoehe })), ...supers.map((s) => ({ id: s.id, hoehe: s.hoehe }))],
+      [...haupt.map((a) => ({ id: a.n.id, hoehe: a.hoehe })), ...supers.map((s) => ({ id: s.id, hoehe: s.hoehe }))],
       layoutKanten,
     );
     platz = eingangsReihe(
       platz,
-      atom.filter((a) => a.eingang).map((a) => a.n.id),
+      haupt.filter((a) => a.eingang).map((a) => a.n.id),
       (id) => nachId.get(id)?.type ?? id,
     );
     const offen = gruppen.filter((g) => !zu(g.id, g.vorgabeZu) && g.mitglieder.some((id) => platz[id]));
@@ -422,16 +464,30 @@ function Leinwand(p: GraphProps) {
       platz,
       offen.map((g) => ({ mitglieder: g.mitglieder })),
     );
-    return { atom, supers, sichtKanten, platz: gerahmt.platz, offen, rahmen: gerahmt.rahmen, zuGruppe, gruppen };
+    const quelle: Record<string, string | undefined> = {};
+    for (const k of p.edges) {
+      const ziel = knotenVon(k.to);
+      const von = knotenVon(k.from);
+      if (pruefIds.has(ziel) && !pruefIds.has(von) && !quelle[ziel]) quelle[ziel] = von;
+    }
+    const seitlich = haupt === atom
+      ? gerahmt.platz
+      : pruefZurSeite(
+          gerahmt.platz,
+          atom.filter((a) => a.pruefung).map((a) => ({ id: a.n.id, hoehe: a.hoehe })),
+          quelle,
+        );
+    return { atom, supers, sichtKanten, platz: seitlich, offen, rahmen: gerahmt.rahmen, zuGruppe, gruppen, pruefIds };
     // Die Anordnung hängt nicht vom einzelnen Zustand ab, nur davon, ob es einen Lauf gibt.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.nodes, p.edges, p.bausteine, p.unterschied, p.groups, !!p.zustand, falz]);
 
   const knoten: Node[] = useMemo(() => {
-    const bloecke: Node[] = ansicht.atom.map(({ n, ports, aenderungen, ohne, eingang, hoehe }) => {
-      const zustand = p.zustand ? (p.zustand[n.id] ?? "wartet") : undefined;
+    const bloecke: Node[] = ansicht.atom.flatMap(({ n, ports, aenderungen, ohne, eingang, pruefung, hoehe }) => {
       const ort = ansicht.platz[n.id];
-      return {
+      if (!ort) return [];
+      const zustand = p.zustand ? (p.zustand[n.id] ?? "wartet") : undefined;
+      return [{
         id: n.id,
         type: "baustein",
         position: { x: ort.x, y: ort.y },
@@ -452,8 +508,12 @@ function Leinwand(p: GraphProps) {
           passiv: eingang ? eingangPassiv(n, zustand) : false,
           zustand,
           gewaehlt: p.gewaehlt === n.id,
+          pruefung,
+          blockierend: n.params?.blockierend === true,
+          hinweis: n.type === "betrag_pruefen" ? betragSperre(n.params) : undefined,
+          warnungen: p.warnungen?.[n.id],
         },
-      };
+      }];
     });
     const supers: Node[] = ansicht.supers.map((s) => {
       const ort = ansicht.platz[s.id];
@@ -499,7 +559,7 @@ function Leinwand(p: GraphProps) {
       ];
     });
     return [...rahmen, ...bloecke, ...supers];
-  }, [ansicht, p.bausteine, p.unterschied, p.zustand, p.gewaehlt, umschalten]);
+  }, [ansicht, p.bausteine, p.unterschied, p.zustand, p.warnungen, p.gewaehlt, umschalten]);
 
   const kanten: Edge[] = useMemo(() => {
     const status = (id: string): NodeStatus | undefined => {
@@ -508,6 +568,7 @@ function Leinwand(p: GraphProps) {
       if (gruppe) return gruppenZustand(gruppe.g.mitglieder, p.zustand);
       return p.zustand[id] ?? "wartet";
     };
+    const typVon = new Map(p.nodes.map((n) => [n.id, n.type]));
     return ansicht.sichtKanten.map((k) => {
       const quelle = knotenVon(k.from);
       const ziel = knotenVon(k.to);
@@ -515,22 +576,29 @@ function Leinwand(p: GraphProps) {
       const zz = status(ziel);
       const laeuft = zq === "fertig" && (zz === "laeuft" || zz === "rueckfrage");
       const tot = !!p.zustand && (zq === "uebersprungen" || zz === "uebersprungen");
-      const fern = istFernKante({ from: k.from, to: k.to }, ansicht.platz);
+      const ast = ansicht.pruefIds.has(quelle) || ansicht.pruefIds.has(ziel);
+      const port = portVon(k.from);
+      const zweig = typVon.get(quelle) === "typ_weiche" && TYP_ZWEIGE.has(port);
+      const fern = !ast && !zweig && istFernKante({ from: k.from, to: k.to }, ansicht.platz);
       return {
         id: k.key,
         source: quelle,
-        sourceHandle: portVon(k.from),
+        sourceHandle: port,
         target: ziel,
         targetHandle: portVon(k.to),
         type: "smoothstep",
         pathOptions: { borderRadius: 8 },
-        className: `wf-kante wf-kante-${k.art}${fern ? " wf-kante-fern" : ""}${laeuft ? " wf-kante-laeuft" : ""}${tot ? " wf-kante-tot" : ""}`,
+        label: zweig ? doktyp(port) : undefined,
+        labelShowBg: zweig,
+        labelBgPadding: [6, 3] as [number, number],
+        labelBgBorderRadius: 3,
+        className: `wf-kante wf-kante-${k.art}${ast ? " wf-kante-ast" : ""}${zweig ? " wf-kante-zweig" : ""}${fern ? " wf-kante-fern" : ""}${laeuft ? " wf-kante-laeuft" : ""}${tot ? " wf-kante-tot" : ""}`,
         selectable: false,
         focusable: false,
-        zIndex: k.art !== "gleich" || laeuft ? 2 : fern ? -1 : 0,
+        zIndex: k.art !== "gleich" || laeuft || zweig ? 2 : fern ? -1 : 0,
       } as Edge;
     });
-  }, [ansicht, p.zustand]);
+  }, [ansicht, p.nodes, p.zustand]);
 
   const falt = ansicht.gruppen.map((g) => `${g.id}:${ansicht.zuGruppe.has(g.mitglieder[0] ?? "") ? "zu" : "auf"}`).join(",");
   const menge = p.schluessel + "|" + p.nodes.map((n) => n.id).join(",") + (p.zustand ? "|lauf" : "") + "|" + falt;
@@ -564,7 +632,7 @@ function Leinwand(p: GraphProps) {
       edgesFocusable={false}
       zoomOnDoubleClick={false}
       panOnScroll
-      minZoom={0.2}
+      minZoom={0.1}
       maxZoom={1.75}
       proOptions={{ hideAttribution: true }}
       onNodeClick={(e, n) => {
@@ -576,7 +644,7 @@ function Leinwand(p: GraphProps) {
       aria-label="Graph des Workflows"
     >
       <Background variant={BackgroundVariant.Lines} gap={24} lineWidth={1} color="var(--farbe-raster)" />
-      <Zoomknoepfe schluessel={menge} brennpunkt={brennpunkt} />
+      <Zoomknoepfe schluessel={menge} brennpunkt={brennpunkt} weit={p.nodes.some((n) => n.type === "typ_weiche" || istPruefung(n.type, p.bausteine[n.type]?.category))} />
     </ReactFlow>
   );
 }

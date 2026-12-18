@@ -6,6 +6,80 @@
   min-height: 100%;
 }
 
+.sc-onboarding {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--abstand-2);
+  min-height: 2.25rem;
+  padding: var(--abstand-2) var(--abstand-3);
+  border: var(--linie-fein) solid var(--farbe-linie);
+  border-radius: var(--radius-2);
+  background: var(--farbe-flaeche-vertieft);
+  color: var(--farbe-text-gedaempft);
+  font-size: var(--schrift-groesse-sm);
+}
+
+.sc-onboarding-label {
+  color: var(--farbe-text);
+  font-weight: var(--schrift-staerke-mittel);
+}
+
+.sc-onboarding-gruppe {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.sc-wahl {
+  height: 1.5rem;
+  min-width: 1.85rem;
+  padding: 0 var(--abstand-2);
+  border: var(--linie-fein) solid var(--farbe-linie);
+  border-radius: var(--radius-1);
+  background: var(--farbe-flaeche-erhoben);
+  color: var(--farbe-text-gedaempft);
+  font-size: var(--schrift-groesse-xs);
+  font-weight: var(--schrift-staerke-mittel);
+  cursor: pointer;
+}
+
+.sc-wahl[aria-pressed="true"] {
+  color: var(--farbe-text);
+  border-color: var(--farbe-text);
+}
+
+.sc-onboarding-punkt {
+  color: var(--farbe-text-schwach);
+}
+
+.sc-onboarding-fehler {
+  color: var(--farbe-fehler);
+  font-size: var(--schrift-groesse-xs);
+}
+
+.sc-onboarding .eingabe.sc-onboarding-name {
+  width: 18.5rem;
+  max-width: 100%;
+  height: 1.5rem;
+  padding: 0 var(--abstand-2);
+  font-size: var(--schrift-groesse-xs);
+}
+
+.sc-onboarding-initialen {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.85rem;
+  height: 1.5rem;
+  padding: 0 var(--abstand-2);
+  border: var(--linie-fein) solid var(--farbe-text);
+  border-radius: var(--radius-1);
+  background: var(--farbe-flaeche-erhoben);
+  color: var(--farbe-text);
+  font-size: var(--schrift-groesse-xs);
+  font-weight: var(--schrift-staerke-mittel);
+}
+
 /* ---------- Ablagefläche ---------- */
 .sc-ablage {
   margin: 5px;
@@ -91,6 +165,38 @@
   font-size: var(--schrift-groesse-md);
   letter-spacing: var(--laufweite-titel);
 }
+.sc-erweitert {
+  flex: 1 1 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+.sc-erweitert summary {
+  width: fit-content;
+  color: var(--farbe-text-gedaempft);
+  font-size: var(--schrift-groesse-sm);
+  cursor: pointer;
+}
+.sc-erweitert summary:hover {
+  color: var(--farbe-text);
+}
+.sc-erweitert-inhalt {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--abstand-4);
+  margin-top: var(--abstand-3);
+}
+.sc-erweitert-feld {
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-2);
+  flex: 1 1 14rem;
+  min-width: 12rem;
+  max-width: 22rem;
+}
+.sc-erweitert-feld .auswahl,
+.sc-erweitert-feld .eingabe {
+  width: 100%;
+}
 
 /* ---------- Rückfrage ---------- */
 .sc-frage {
@@ -115,6 +221,10 @@
   width: 100%;
   max-height: 19rem;
   object-fit: contain;
+}
+.sc-frage-pruef {
+  border-color: var(--farbe-warnung);
+  background: var(--farbe-flaeche-erhoben);
 }
 .sc-frage-satz {
   font-size: var(--schrift-groesse-lg);

@@ -149,6 +149,48 @@ dokumentAnlegen({
   bild: { titel: "Hausverwaltung Kogler", zeilen: [["Datum", "01.12.2026"], ["Betreff", "Betriebskosten 2026"], ["Frist", "15.01.2027"]], rahmen: 2 },
 });
 
+(() => {
+  const setzen = (titel: string, warnungen: T.Warning[]) => {
+    const doc = dokumente.find((d) => d.title === titel);
+    const felder = doc?.fields;
+    if (!felder) return;
+    felder.details = { ...(felder.details ?? {}), _warnungen: warnungen };
+    const fassung = feldFassungen[doc.id]?.at(-1);
+    if (fassung) fassung.details = felder.details;
+  };
+  const vorher = dokumente.find((d) => d.title === "Rechnung Papierhaus Lindner");
+  setzen("Rechnung Papierhaus Lindner Dezember", [
+    { nodeId: "duplikat", block: "duplikat_pruefen", severity: "kritisch", code: "duplikat", title: "Mögliches Duplikat", detail: "Gleicher Lieferant wie ein bereits abgelegter Beleg.", refDocId: vorher?.id },
+  ]);
+  setzen("Rechnung Bohnenblick", [
+    { nodeId: "betrag", block: "betrag_pruefen", severity: "warnung", code: "summe", title: "Summe weicht ab", detail: "Netto plus USt ergibt nicht den Bruttobetrag." },
+  ]);
+  const meier = dokumente.find((d) => d.title.includes("Meier"));
+  if (meier?.fields) {
+    meier.fields.data = {
+      ...meier.fields.data,
+      positionen: "Beratung 3 h à 120,00\nAnfahrt pauschal 60,00\nLizenz 1 Jahr",
+      empfaenger: "skanu GmbH",
+      faellig_am: "2026-12-17",
+    };
+    meier.fields.details = {
+      ...(meier.fields.details ?? {}),
+      _pruefung: {
+        verdict: "ok",
+        comment: "Beträge und Positionen stimmen.",
+        model: "grok-4.7",
+        reviewed_at: meier.updated_at,
+        applied: false,
+      },
+    };
+    const fassung = feldFassungen[meier.id]?.at(-1);
+    if (fassung) {
+      fassung.data = meier.fields.data;
+      fassung.details = meier.fields.details;
+    }
+  }
+})();
+
 // ---------- Workflows ----------
 export const bausteine: T.BlockSpec[] = [
   { type: "eingang", label: "Eingang", category: "eingang", description: "Nimmt die hochgeladene Datei entgegen.", inputs: [], outputs: [{ name: "bild", type: "bild", required: true }], params: [] },
@@ -164,6 +206,11 @@ export const bausteine: T.BlockSpec[] = [
   { type: "felder_auslesen", label: "Felder auslesen", description: "Liest die Felder des Schemas aus und bewertet die Sicherheit.", inputs: [{ name: "text", type: "text", required: true }, { name: "bild", type: "bild", required: false }], outputs: [{ name: "sicher", type: "felder", required: false }, { name: "unsicher", type: "felder", required: false }], params: [{ name: "schema", kind: "string", required: true }, { name: "schwelle", kind: "number", required: false, default: 0.8, min: 0, max: 1 }, { name: "provider", kind: "enum", required: false, default: "liquid", enum: ["liquid"] }] },
   { type: "rueckfrage", label: "Rückfrage", description: "Hält den Lauf an und fragt den Nutzer.", inputs: [{ name: "felder", type: "felder", required: true }, { name: "bild", type: "bild", required: false }], outputs: [{ name: "felder", type: "felder", required: true }], params: [{ name: "frage", kind: "string", required: false }] },
   { type: "schema_pruefen", label: "Schema prüfen", description: "Prüft die Felder gegen das Schema des Dokumententyps.", inputs: [{ name: "felder", type: "felder", required: true }], outputs: [{ name: "felder", type: "felder", required: true }], params: [{ name: "schema", kind: "string", required: true }] },
+  { type: "typ_weiche", label: "Typ-Weiche", category: "analyse", description: "Verteilt den Lauf auf Rechnung, Kassenbon, Brief, Sonstiges oder Unsicher.", inputs: [{ name: "typ", type: "typ", required: true }], outputs: [{ name: "rechnung", type: "typ", required: false }, { name: "kassenbon", type: "typ", required: false }, { name: "brief", type: "typ", required: false }, { name: "sonstiges", type: "typ", required: false }, { name: "unsicher", type: "typ", required: false }], params: [] },
+  { type: "duplikat_pruefen", label: "Duplikat prüfen", category: "pruefung", description: "Prüft, ob derselbe Beleg schon abgelegt ist.", inputs: [{ name: "felder", type: "felder", required: true }, { name: "bild", type: "bild", required: false }], outputs: [{ name: "neu", type: "felder", required: false }, { name: "duplikat", type: "felder", required: false }], params: [{ name: "blockierend", kind: "bool", required: false, default: false }, { name: "dateihash", kind: "bool", required: false, default: true }, { name: "schluessel", kind: "string", required: false, default: "rechnungsnummer,lieferant,betrag_brutto" }] },
+  { type: "betrag_pruefen", label: "Beträge & Steuern", category: "pruefung", description: "Prüft Summen, Steuern, Rundung und IBAN.", inputs: [{ name: "felder", type: "felder", required: true }], outputs: [{ name: "ok", type: "felder", required: false }, { name: "abweichung", type: "felder", required: false }], params: [{ name: "kaufmaennisch_runden", kind: "bool", required: false, default: true }, { name: "warn_cent", kind: "number", required: false, default: 1 }, { name: "block_cent", kind: "number", required: false, default: 5 }, { name: "block_prozent", kind: "number", required: false, default: 0.5 }, { name: "blockierend", kind: "bool", required: false, default: true }, { name: "iban_pruefen", kind: "bool", required: false, default: true }, { name: "ust_pruefen", kind: "bool", required: false, default: true }] },
+  { type: "seiten_pruefen", label: "Seiten vollständig", category: "pruefung", description: "Prüft, ob alle Seiten des Belegs vorhanden sind.", inputs: [{ name: "bild", type: "bild", required: true }], outputs: [{ name: "bild", type: "bild", required: true }], params: [{ name: "blockierend", kind: "bool", required: false, default: false }] },
+  { type: "aenderung_pruefen", label: "Preise & Änderungen", category: "pruefung", description: "Vergleicht Preise und Stammdaten mit früheren Belegen.", inputs: [{ name: "felder", type: "felder", required: true }], outputs: [{ name: "ok", type: "felder", required: false }, { name: "aenderung", type: "felder", required: false }], params: [{ name: "warn_prozent", kind: "number", required: false, default: 5 }, { name: "block_prozent", kind: "number", required: false, default: 15 }, { name: "stammdaten_blockieren", kind: "bool", required: false, default: true }, { name: "blockierend", kind: "bool", required: false, default: false }] },
   { type: "ablegen", label: "Ablegen", description: "Legt Bilder und Felder in der Wissensbasis ab.", inputs: [{ name: "felder", type: "felder", required: true }, { name: "original", type: "bild", required: true }, { name: "bereinigt", type: "bild", required: false }, { name: "markiert", type: "bild", required: false }], outputs: [{ name: "ablage", type: "ablage", required: true }], params: [] },
 ];
 
@@ -339,7 +386,7 @@ export function protokollieren(e: Omit<T.LogEntry, "id" | "at"> & { at?: string;
 }
 (() => {
   const alt = (min: number, e: Omit<T.LogEntry, "id" | "at">, id?: string) => protokollieren({ ...e, at: vor(min), id });
-  alt(1700, { source: "app", actor: "agent:workflow-analyst", action: "agent.tool_call", entityType: "agent_run", entityId: "arun_0003", data: { tool: "laeufe_statistik", args: { typ: "rechnung", letzte_n: 10 } } }, "log_0010");
+  alt(1700, { source: "app", actor: "agent:workflow-analyst", action: "agent.tool_call", entityType: "agent_run", entityId: "arun_0003", data: { tool: "laeufe_statistik", model: "grok-4.7", args: { typ: "rechnung", letzte_n: 10 } } }, "log_0010");
   alt(1700, { source: "app", actor: "agent:workflow-analyst", action: "workflow.change", entityType: "workflow", entityId: "rechnung", reason: workflows.rechnung.fassungen[1].reason, before: { version: 1, felder: { schwelle: 0.8 } }, after: { version: 2, felder: { schwelle: 0.85 }, bereinigen2: { kontrast: 1.6 } }, data: { ops: workflows.rechnung.fassungen[1].ops, diff: workflows.rechnung.fassungen[1].diff, risk: "niedrig" } }, "log_0014");
   alt(2400, { source: "kb", actor: "workflow:rechnung@1", action: "fields.write", entityType: "fields", entityId: dokumente.find((d) => d.title.includes("Aumayr"))!.id, after: { brutto: "1082.00", lieferant: "Tischlerei Aumayr" } });
   alt(2398, { source: "kb", actor: "user:peter", action: "fields.write", entityType: "fields", entityId: dokumente.find((d) => d.title.includes("Aumayr"))!.id, reason: "Betrag vom Beleg abgelesen, 8 statt 3 erkannt.", before: { brutto: "1082.00" }, after: { brutto: "1032.00" } });
@@ -350,6 +397,7 @@ export function protokollieren(e: Omit<T.LogEntry, "id" | "at"> & { at?: string;
   alt(40, { source: "app", actor: "agent:workflow-analyst", action: "proposal.create", entityType: "proposal", entityId: "prop_0007", reason: vorschlaege[0].reason });
   alt(25, { source: "app", actor: "agent:schema-kurator", action: "proposal.create", entityType: "proposal", entityId: "prop_0008", reason: vorschlaege[1].reason }, "log_0035");
   alt(12, { source: "app", actor: "agent:export-berater", action: "proposal.create", entityType: "proposal", entityId: "prop_0009", reason: vorschlaege[2].reason });
+  alt(8, { source: "kb", actor: "agent:mcp-pruefer:grok-4.7", action: "fields.review", entityType: "fields", entityId: dokumente.find((d) => d.title.includes("Meier"))!.id, reason: "Beträge und Positionen stimmen.", data: { verdict: "ok", model: "grok-4.7" } });
 })();
 
 // ---------- Export, Einstellungen ----------
