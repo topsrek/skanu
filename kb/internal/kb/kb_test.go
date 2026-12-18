@@ -1049,8 +1049,10 @@ func TestMCPReview(t *testing.T) {
 	if sicherheit, _ := details["_sicherheit"].(map[string]any); sicherheit["stufe"] != "niedrig" {
 		t.Fatalf("Sicherheit verloren: %v", details["_sicherheit"])
 	}
-	if warn, _ := details["_warnungen"].([]any); len(warn) != 1 || warn[0] != "Summe prüfen" {
-		t.Fatalf("Warnungen verloren: %v", details["_warnungen"])
+	if warn, _ := details["_warnungen"].([]any); len(warn) != 2 || warn[0] != "Summe prüfen" {
+		t.Fatalf("Warnungen unerwartet: %v", details["_warnungen"])
+	} else if mw, _ := warn[1].(map[string]any); mw["code"] != "mcp_pruefung" || mw["severity"] != "warnung" {
+		t.Fatalf("MCP-Warnung fehlt: %v", warn[1])
 	}
 	suggested, _ := pr["suggested_fields"].(map[string]any)
 	if suggested["brutto"] != "99.50" {

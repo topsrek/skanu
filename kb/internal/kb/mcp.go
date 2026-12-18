@@ -350,6 +350,39 @@ func (s *Server) toolReviewFields(ctx context.Context, _ *mcp.CallToolRequest, i
 		return nil, nil, err
 	}
 	details["_pruefung"] = review
+	var warnungen []any
+	if rawW, ok := details["_warnungen"]; ok && len(rawW) > 0 {
+		_ = json.Unmarshal(rawW, &warnungen)
+	}
+	gefiltert := make([]any, 0, len(warnungen)+1)
+	for _, w := range warnungen {
+		if m, ok := w.(map[string]any); ok && fmt.Sprint(m["code"]) == "mcp_pruefung" {
+			continue
+		}
+		gefiltert = append(gefiltert, w)
+	}
+	if verdict == "korrektur_noetig" || verdict == "abgelehnt" {
+		sev := "warnung"
+		titel := "MCP-Prüfung: Korrektur nötig"
+		if verdict == "abgelehnt" {
+			sev = "kritisch"
+			titel = "MCP-Prüfung: Abgelehnt"
+		}
+		gefiltert = append(gefiltert, map[string]any{
+			"code":     "mcp_pruefung",
+			"severity": sev,
+			"title":    titel,
+			"detail":   comment,
+			"block":    "mcp_pruefer",
+		})
+	}
+	if len(gefiltert) > 0 {
+		if rawW, err := json.Marshal(gefiltert); err == nil {
+			details["_warnungen"] = rawW
+		}
+	} else {
+		delete(details, "_warnungen")
+	}
 	rawDetails, err := json.Marshal(details)
 	if err != nil {
 		return nil, nil, err
