@@ -104,29 +104,23 @@ func DrawQuad(img image.Image, quad Quad, c color.Color) *image.RGBA {
 }
 
 var (
-	faceMu sync.Mutex
-	faces  = map[int]font.Face{}
-	ttf    *opentype.Font
+	ttfOnce sync.Once
+	ttf     *opentype.Font
 )
 
-// faceFor liefert Go Bold in der Größe px; scheitert das, die feste Rasterschrift.
+// faceFor liefert eine neue Go-Bold-Face in der Größe px (je Aufruf eigenständig,
+// damit parallele DrawMarks-Aufrufe kein Datenrennen auf opentype.Face erzeugen);
+// scheitert das, die feste Rasterschrift.
 func faceFor(px int) font.Face {
-	faceMu.Lock()
-	defer faceMu.Unlock()
-	if f, ok := faces[px]; ok {
-		return f
-	}
-	var f font.Face = basicfont.Face7x13
-	if ttf == nil {
+	ttfOnce.Do(func() {
 		ttf, _ = opentype.Parse(gobold.TTF)
-	}
+	})
 	if ttf != nil {
 		if of, err := opentype.NewFace(ttf, &opentype.FaceOptions{Size: float64(px), DPI: 72, Hinting: font.HintingFull}); err == nil {
-			f = of
+			return of
 		}
 	}
-	faces[px] = f
-	return f
+	return basicfont.Face7x13
 }
 
 func drawText(dst *image.RGBA, x, baseline int, s string, f font.Face, c color.Color) {
@@ -142,6 +136,7 @@ func DrawMarks(img image.Image, marks []Mark) *image.RGBA {
 	t := max(2, strokeFor(out)*2/3)
 	px := max(13, int(math.Round(float64(max(W, H))/55)))
 	f := faceFor(px)
+	defer f.Close()
 	m := f.Metrics()
 	asc, lineH := m.Ascent.Ceil(), m.Ascent.Ceil()+m.Descent.Ceil()
 	pad := max(2, px/5)

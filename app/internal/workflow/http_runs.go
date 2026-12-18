@@ -10,12 +10,10 @@ import (
 	"strings"
 
 	"skanu/app/internal/blocks"
-	"skanu/app/internal/core"
 )
 
 func (e *engine) mount(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/scans", e.handleScan)
-	mux.HandleFunc("POST /api/runs", e.handleRunStart)
 	mux.HandleFunc("GET /api/runs", e.handleRunList)
 	mux.HandleFunc("GET /api/runs/stats", e.handleStats)
 	mux.HandleFunc("GET /api/runs/{id}", e.handleRunGet)
@@ -78,37 +76,6 @@ func (e *engine) handleScan(w http.ResponseWriter, r *http.Request) {
 		out = append(out, item{ID: run.ID, FileName: run.FileName, Status: run.Status})
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"runs": out})
-}
-
-// handleRunStart starts a run for a file that already lies in the blob store.
-func (e *engine) handleRunStart(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		FileRef  string `json:"fileRef"`
-		DocType  string `json:"docType"`
-		FileName string `json:"fileName"`
-	}
-	if er := readJSON(r, &req); er != nil {
-		writeErr(w, er)
-		return
-	}
-	if !strings.HasPrefix(req.FileRef, "blob:") {
-		writeErr(w, fail(http.StatusBadRequest, "bad_request", "fileRef braucht die Form blob:<sha256>."))
-		return
-	}
-	_, mime, err := e.s.deps.Blobs.Get(r.Context(), req.FileRef)
-	if err != nil {
-		writeErr(w, fail(http.StatusNotFound, "not_found", "Die Datei zu fileRef gibt es nicht."))
-		return
-	}
-	if req.FileName == "" {
-		req.FileName = "datei"
-	}
-	run, err := e.start(r.Context(), req.FileRef, mime, req.FileName, req.DocType)
-	if err != nil {
-		writeErr(w, fail(http.StatusInternalServerError, "internal", err.Error()))
-		return
-	}
-	writeJSON(w, http.StatusCreated, map[string]any{"id": run.ID, "fileName": run.FileName, "status": run.Status})
 }
 
 func limitOf(r *http.Request, name string, def, max int) int {
@@ -240,18 +207,28 @@ func (e *engine) handleAnswer(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, er)
 		return
 	}
-	if req.Author == "" {
-		req.Author = core.UserActor
-	}
+	req.Author, _ = e.s.requestActor(r) // Urheber bestimmt der Server, nie der Rumpf
 	id := r.PathValue("id")
 	if req.NodeID == "" {
 		// Ohne nodeId: der eine Knoten, der gerade fragt.
-		if run, err := e.load(r.Context(), id); err == nil {
-			for nid, st := range run.Nodes {
-				if st.Status == NRueckfrage {
-					req.NodeID = nid
-				}
+		run, err := e.load(r.Context(), id)
+		if err == errNotFound {
+			writeErr(w, fail(http.StatusNotFound, "not_found", fmt.Sprintf("Den Lauf %q gibt es nicht.", id)))
+			return
+		}
+		if err != nil {
+			writeErr(w, fail(http.StatusInternalServerError, "internal", err.Error()))
+			return
+		}
+		for nid, st := range run.Nodes {
+			if st.Status == NRueckfrage {
+				req.NodeID = nid
+				break
 			}
+		}
+		if req.NodeID == "" {
+			writeErr(w, fail(http.StatusConflict, "not_waiting", "Der Lauf wartet derzeit auf keine Antwort."))
+			return
 		}
 	}
 	if er := e.answer(r.Context(), id, req.NodeID, req.Author, req.Answer); er != nil {
@@ -263,7 +240,7 @@ func (e *engine) handleAnswer(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, fail(http.StatusInternalServerError, "internal", err.Error()))
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"id": run.ID, "status": run.Status, "nodeId": req.NodeID})
+	writeJSON(w, http.StatusAccepted, map[string]any{"id": run.ID, "status": run.Status, "nodeId": req.NodeID})
 }
 
 func (e *engine) handleQuestions(w http.ResponseWriter, r *http.Request) {
@@ -445,6 +422,11 @@ func (e *engine) handleStats(w http.ResponseWriter, r *http.Request) {
 		}
 		if asked {
 			withQuestion++
+		}
+	}
+	if corr, err := e.s.st.correctionCounts(r.Context(), docType); err == nil {
+		for k, c := range corr {
+			corrected[k] += c
 		}
 	}
 	list := make([]*nodeStat, 0, len(nodes))

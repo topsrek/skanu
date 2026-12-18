@@ -1,6 +1,8 @@
 package imaging
 
 import (
+	"encoding/binary"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/draw"
@@ -342,5 +344,85 @@ func TestSharpness(t *testing.T) {
 	t.Logf("Schärfe scharf=%.0f unscharf=%.0f", s1, sb)
 	if sb*3 > s1 {
 		t.Errorf("unscharfes Bild nicht deutlich schlechter: %.1f gegen %.1f", sb, s1)
+	}
+}
+
+func TestDrawMarksConcurrent(t *testing.T) {
+	base := image.NewRGBA(image.Rect(0, 0, 600, 400))
+	marks := []Mark{
+		{Box: Box{0.1, 0.2, 0.1, 0.4}, Label: "lieferant", Confidence: 0.95},
+		{Box: Box{0.3, 0.4, 0.5, 0.9}, Label: "brutto 1.234,56", Confidence: 0.65},
+		{Box: Box{0.6, 0.7, 0.2, 0.6}, Label: "waehrung", Confidence: 0.3},
+	}
+	errs := make(chan error, 16)
+	for g := 0; g < 16; g++ {
+		go func() {
+			for i := 0; i < 20; i++ {
+				out := DrawMarks(base, marks)
+				if out.Bounds().Dx() != 600 || out.Bounds().Dy() != 400 {
+					errs <- os.ErrInvalid
+					return
+				}
+			}
+			errs <- nil
+		}()
+	}
+	for g := 0; g < 16; g++ {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestDecodeDimensionLimit(t *testing.T) {
+	// Gültiger PNG-Header (IHDR) mit 50.000×50.000 Pixeln (2.500 MP) -> vor Volldekodierung abgelehnt.
+	bigPNG := []byte{
+		0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n',
+		0x00, 0x00, 0x00, 0x0d, 'I', 'H', 'D', 'R',
+		0x00, 0x00, 0xc3, 0x50, // Breite: 50000
+		0x00, 0x00, 0xc3, 0x50, // Höhe: 50000
+		8, 2, 0, 0, 0,
+		0, 0, 0, 0,
+	}
+	binary.BigEndian.PutUint32(bigPNG[29:33], crc32.ChecksumIEEE(bigPNG[12:29]))
+	if _, err := Decode(bigPNG, "image/png"); err == nil || !strings.Contains(err.Error(), "zu groß") {
+		t.Fatalf("50000x50000 PNG nicht abgewiesen: %v", err)
+	}
+}
+
+func TestPDFRenderDPI(t *testing.T) {
+	if dpi, err := pdfRenderDPI(595, 842); err != nil || dpi != PDFDPI {
+		t.Fatalf("A4: dpi=%d err=%v", dpi, err)
+	}
+	dpi, err := pdfRenderDPI(5000, 5000)
+	if err != nil || dpi >= PDFDPI || dpi < 10 {
+		t.Fatalf("Großformat-PDF: dpi=%d err=%v", dpi, err)
+	}
+	if px := (5000 * float64(dpi) / 72.0); px*px > maxPDFPixels+10000 {
+		t.Fatalf("gedeckelte Pixel zu groß: %.0f×%.0f", px, px)
+	}
+	if _, err := pdfRenderDPI(0, 842); err == nil {
+		t.Fatal("Breite 0 ohne Fehler")
+	}
+	if _, err := pdfRenderDPI(200000, 200000); err == nil {
+		t.Fatal("Riesen-PDF ohne Fehler")
+	}
+}
+
+func TestWarpNaNAndZeroZ(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 100, 100))
+	if isConvex(Quad{{math.NaN(), 0}, {100, 0}, {100, 100}, {0, 100}}) {
+		t.Fatal("isConvex(NaN) muss false sein")
+	}
+	if isConvex(Quad{{math.Inf(1), 0}, {100, 0}, {100, 100}, {0, 100}}) {
+		t.Fatal("isConvex(Inf) muss false sein")
+	}
+	if _, err := Warp(img, Quad{{math.NaN(), 0}, {90, 0}, {90, 90}, {0, 90}}); err == nil {
+		t.Fatal("Warp mit NaN ohne Fehler")
+	}
+	hh := [8]float64{10, 0, 0, 0, 10, 0, 1, 0}
+	x, y := applyH(&hh, -1, 0) // z = 0
+	if !isFinite(x) || !isFinite(y) {
+		t.Fatalf("applyH bei z=0 lieferte nicht-endliche Werte: %v, %v", x, y)
 	}
 }

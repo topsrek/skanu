@@ -230,6 +230,13 @@ func TestExtract(t *testing.T) {
 	if _, err := f.client(t).Extract(context.Background(), "x", nil, []FieldSpec{{Key: "a"}, {Key: "a"}}); err == nil {
 		t.Error("doppeltes Feld ohne Fehler")
 	}
+	fEmpty := &fake{answers: map[string]string{"a": `{"type":"text","text":"x","found":1}`}}
+	if _, err := fEmpty.client(t).Extract(context.Background(), "   ", nil, []FieldSpec{{Key: "a"}}); err == nil {
+		t.Error("Extract ohne Text und Bild muss fehlschlagen")
+	}
+	if fEmpty.calls.Load() != 0 {
+		t.Errorf("Extract ohne Text und Bild darf Liquid nicht aufrufen (Aufrufe: %d)", fEmpty.calls.Load())
+	}
 }
 
 func TestFieldBoxes(t *testing.T) {

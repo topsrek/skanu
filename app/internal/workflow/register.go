@@ -46,6 +46,7 @@ func New(mux *http.ServeMux, deps core.Deps) (*Service, error) {
 	mux.HandleFunc("POST /api/workflows/{id}/changes", s.handleWorkflowChange)
 	mux.HandleFunc("POST /api/workflows/{id}/restore", s.handleWorkflowRestore)
 	s.eng.mount(mux)
+	s.eng.watchCorrections()
 	s.eng.resume()
 	return s, nil
 }

@@ -531,9 +531,11 @@ func checkParam(ps blocks.ParamSpec, v any) string {
 		}
 		return fmt.Sprintf("%s muss einer von %s sein, erhalten %s.", ps.Name, strings.Join(ps.Enum, ", "), show(v))
 	default: // string
-		if _, ok := v.(string); !ok {
+		s, ok := v.(string)
+		if !ok {
 			return fmt.Sprintf("%s muss ein Text sein, erhalten %s.", ps.Name, show(v))
 		}
+		return checkStringParam(ps.Name, s)
 	}
 	return ""
 }
@@ -631,38 +633,4 @@ func norm(v any) any {
 
 func (d Diff) Empty() bool {
 	return len(d.AddedNodes)+len(d.RemovedNodes)+len(d.AddedEdges)+len(d.RemovedEdges)+len(d.ChangedParams) == 0
-}
-
-// Risk classifies a change (contract section 4): low are set_params and
-// inserting or connecting rueckfrage and bereinigen nodes, everything else is
-// high.
-func Risk(before, after Workflow, ops []Op) string {
-	lowType := func(t string) bool { return t == "rueckfrage" || t == "bereinigen" }
-	typeOf := func(id string) string {
-		if n := after.node(id); n != nil {
-			return n.Type
-		}
-		if n := before.node(id); n != nil {
-			return n.Type
-		}
-		return ""
-	}
-	for _, op := range ops {
-		switch op.Op {
-		case "set_params":
-		case "add_node", "insert_between":
-			if op.Node == nil || !lowType(op.Node.Type) {
-				return "hoch"
-			}
-		case "connect":
-			fn, _, _ := splitPort(op.From)
-			tn, _, _ := splitPort(op.To)
-			if !lowType(typeOf(fn)) && !lowType(typeOf(tn)) {
-				return "hoch"
-			}
-		default:
-			return "hoch"
-		}
-	}
-	return "niedrig"
 }

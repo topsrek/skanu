@@ -282,7 +282,18 @@ func (c *Client) Locate(ctx context.Context, jpg []byte) (Located, error) {
 	return l, nil
 }
 
-var thinkRe = regexp.MustCompile(`(?s)<think>.*?</think>`)
+var (
+	thinkRe = regexp.MustCompile(`(?s)<think>.*?</think>`)
+	langRe  = regexp.MustCompile(`^[A-Za-zäöüÄÖÜß]{2,16}(?:-[A-Za-z]{2,8})?$`)
+)
+
+func cleanLang(s string) string {
+	s = strings.TrimSpace(s)
+	if langRe.MatchString(s) {
+		return s
+	}
+	return ""
+}
 
 // OCR stellt Anfrage D und liefert den Text des Dokuments. Bei weniger als 20 Zeichen wird einmal
 // wiederholt; bleibt es dabei, kommt der kurze Text zusammen mit ErrNoText zurück.
@@ -303,7 +314,9 @@ func (c *Client) OCR(ctx context.Context, jpg []byte, lang string) (string, erro
 	case "en", "eng", "englisch":
 		prompt += " Das Dokument ist auf Englisch."
 	default:
-		prompt += " Sprache des Dokuments: " + lang + "."
+		if cleanLang(lang) != "" {
+			prompt += " Sprache des Dokuments: " + cleanLang(lang) + "."
+		}
 	}
 	build := func(url string) map[string]any {
 		return map[string]any{
@@ -449,6 +462,9 @@ func (c *Client) Extract(ctx context.Context, text string, jpg []byte, fields []
 	if err := checkFields(fields); err != nil {
 		return nil, err
 	}
+	if strings.TrimSpace(text) == "" && len(jpg) == 0 {
+		return nil, errors.New("für die Feldextraktion fehlen Text und Bild")
+	}
 	qs := map[string]d1Q{}
 	for _, f := range fields {
 		t := "text"
@@ -488,8 +504,10 @@ func (c *Client) Extract(ctx context.Context, text string, jpg []byte, fields []
 					}
 				}
 			case "date":
-				if a.Date != nil {
-					fa.Value = strings.TrimSpace(*a.Date)
+				if a.Date != nil && strings.TrimSpace(*a.Date) != "" {
+					fa.Value = ParseDate(*a.Date)
+				} else if a.Text != nil {
+					fa.Value = ParseDate(*a.Text) // d1 liefert bei deutschem Datum date=null, text="11.12.2026"
 				}
 			default:
 				fa.Value = strings.TrimSpace(fa.Raw)
@@ -538,4 +556,30 @@ func (c *Client) FieldBoxes(ctx context.Context, jpg []byte, fields []FieldSpec)
 		out[f.Key] = b
 	}
 	return out, nil
+}
+
+var dateRe = regexp.MustCompile(`(\d{1,4})[./-](\d{1,2})[./-](\d{2,4})`)
+
+// ParseDate macht aus "11.12.2026", "11.12.26" oder "2026-12-11" die Form JJJJ-MM-TT.
+// Unbekannte Formen kommen unverändert zurück.
+func ParseDate(s string) string {
+	s = strings.TrimSpace(s)
+	m := dateRe.FindStringSubmatch(s)
+	if m == nil {
+		return s
+	}
+	a, _ := strconv.Atoi(m[1])
+	b, _ := strconv.Atoi(m[2])
+	c, _ := strconv.Atoi(m[3])
+	y, mo, d := c, b, a
+	if len(m[1]) == 4 {
+		y, mo, d = a, b, c
+	}
+	if y < 100 {
+		y += 2000
+	}
+	if mo < 1 || mo > 12 || d < 1 || d > 31 {
+		return s
+	}
+	return fmt.Sprintf("%04d-%02d-%02d", y, mo, d)
 }

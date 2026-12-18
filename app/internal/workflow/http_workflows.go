@@ -114,6 +114,7 @@ func (s *Service) handleWorkflowCreate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, e)
 		return
 	}
+	req.Author, req.ConfirmedBy = s.requestActor(r)
 	res, e := s.Create(r.Context(), req)
 	if e != nil {
 		writeErr(w, e)
@@ -128,6 +129,7 @@ func (s *Service) handleWorkflowChange(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, e)
 		return
 	}
+	req.Author, req.ConfirmedBy = s.requestActor(r)
 	res, e := s.Change(r.Context(), r.PathValue("id"), req)
 	if e != nil {
 		writeErr(w, e)
@@ -146,6 +148,7 @@ func (s *Service) handleWorkflowRestore(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, e)
 		return
 	}
+	req.Author, req.ConfirmedBy = s.requestActor(r)
 	res, e := s.Restore(r.Context(), r.PathValue("id"), req)
 	if e != nil {
 		writeErr(w, e)

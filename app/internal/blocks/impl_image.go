@@ -159,8 +159,18 @@ func toQuad(a [4][2]float64) imaging.Quad {
 // and the corners are refined classically inside the frame; without a key the
 // classical search works on the whole image.
 func runSegmentieren(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
-	if len(in.Answer) > 0 && parseAnswer(in.Answer).Action == "verwerfen" {
-		return RunOutput{Note: "Vom Nutzer verworfen."}, nil
+	if len(in.Answer) > 0 {
+		if parseAnswer(in.Answer).Action == "verwerfen" {
+			return RunOutput{Abort: true, Note: "Vom Nutzer verworfen."}, nil
+		}
+		if in.PreviousQuestion != nil && len(in.PreviousQuestion.Fields) > 0 {
+			var prev struct {
+				Umriss Outline `json:"umriss"`
+			}
+			if json.Unmarshal(in.PreviousQuestion.Fields, &prev) == nil && prev.Umriss.Width > 0 && prev.Umriss.Height > 0 {
+				return RunOutput{Outputs: map[string]Value{"umriss": {Type: TUmriss, Data: JSON(prev.Umriss)}}, Note: "Umriss nach Rückfrage übernommen."}, nil
+			}
+		}
 	}
 	img, err := e.loadImage(ctx, in.Inputs["bild"].Ref)
 	if err != nil {
@@ -305,23 +315,35 @@ func runUmrandung(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 	}
 	note := "Nichts einzuzeichnen."
 	var out image.Image = img
-	if o, ok := readOutline(in.Inputs["umriss"]); ok {
+	o, hasOutline := readOutline(in.Inputs["umriss"])
+	if hasOutline {
 		out = imaging.DrawQuad(out, toQuad(o.Quad), col)
 		note = "Dokumentviereck eingezeichnet."
-	} else if fv, ok := in.Inputs["felder"]; ok {
+	}
+	if fv, ok := in.Inputs["felder"]; ok {
 		var f Fields
 		_ = json.Unmarshal(fv.Data, &f)
+		bw, bh := float64(img.Bounds().Dx()), float64(img.Bounds().Dy())
 		var marks []imaging.Mark
 		for k, fld := range f.Fields {
 			if fld.Box == nil {
 				continue
 			}
-			marks = append(marks, imaging.Mark{Label: k, Confidence: fld.Confidence,
-				Box: imaging.Box{Top: fld.Box.Top, Bottom: fld.Box.Bottom, Left: fld.Box.Left, Right: fld.Box.Right}})
+			box := imaging.Box{Top: fld.Box.Top, Bottom: fld.Box.Bottom, Left: fld.Box.Left, Right: fld.Box.Right}
+			if hasOutline && o.Found && o.Method != "ganzes_bild" && bw > 0 && bh > 0 {
+				// Die Feldrahmen liegen auf dem entzerrten Blatt; hier werden sie
+				// in das Viereck auf dem Original zurückgelegt.
+				box = boxInQuad(box, o.Quad, bw, bh)
+			}
+			marks = append(marks, imaging.Mark{Label: k, Confidence: fld.Confidence, Box: box})
 		}
 		if len(marks) > 0 {
 			out = imaging.DrawMarks(out, marks)
-			note = fmt.Sprintf("%d Feldrahmen eingezeichnet.", len(marks))
+			if hasOutline {
+				note = fmt.Sprintf("Dokumentviereck und %d Feldrahmen eingezeichnet.", len(marks))
+			} else {
+				note = fmt.Sprintf("%d Feldrahmen eingezeichnet.", len(marks))
+			}
 		}
 	}
 	v, err := e.storeJPEG(ctx, out, 90)
@@ -329,4 +351,28 @@ func runUmrandung(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 		return RunOutput{}, err
 	}
 	return RunOutput{Outputs: map[string]Value{"bild": v}, Note: note}, nil
+}
+
+// boxInQuad maps a frame given in fractions of the straightened sheet back
+// into the quad on the original image (bilinear, close enough for mild
+// perspective) and returns its bounding frame in fractions of the original.
+func boxInQuad(b imaging.Box, q [4][2]float64, w, h float64) imaging.Box {
+	proj, err := imaging.UnitToQuad(toQuad(q))
+	at := func(u, v float64) (float64, float64) {
+		var x, y float64
+		if err == nil {
+			x, y = proj(u, v) // Homographie, wie beim Entzerren
+		} else {
+			x = (1-u)*(1-v)*q[0][0] + u*(1-v)*q[1][0] + u*v*q[2][0] + (1-u)*v*q[3][0]
+			y = (1-u)*(1-v)*q[0][1] + u*(1-v)*q[1][1] + u*v*q[2][1] + (1-u)*v*q[3][1]
+		}
+		return x / w, y / h
+	}
+	out := imaging.Box{Top: 1, Left: 1}
+	for _, c := range [][2]float64{{b.Left, b.Top}, {b.Right, b.Top}, {b.Right, b.Bottom}, {b.Left, b.Bottom}} {
+		x, y := at(c[0], c[1])
+		out.Left, out.Right = min(out.Left, x), max(out.Right, x)
+		out.Top, out.Bottom = min(out.Top, y), max(out.Bottom, y)
+	}
+	return out
 }

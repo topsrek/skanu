@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"math"
 	"strings"
 	"sync"
 	"time"
@@ -16,8 +17,13 @@ import (
 	"github.com/klippa-app/go-pdfium/webassembly"
 )
 
-// PDFDPI ist die Auflösung, mit der PDF-Seiten gerendert werden.
-const PDFDPI = 200
+// PDFDPI ist die Zielauflösung, mit der PDF-Seiten gerendert werden (bei übergroßen
+// Seiten wird die DPI auf maxPDFPixels / maxPDFSide gedeckelt).
+const (
+	PDFDPI       = 200
+	maxPDFPixels = 16_000_000 // ~4000×4000 px, reicht für A3 bei 200 DPI
+	maxPDFSide   = 6000
+)
 
 var (
 	pdfOnce sync.Once
@@ -67,15 +73,47 @@ func withPDF(data []byte, fn func(inst pdfium.Pdfium, doc *requests.PageByIndex,
 	return fn(inst, &requests.PageByIndex{Document: doc.Document}, pc.PageCount)
 }
 
-// DecodePDFPage rendert die Seite page (ab 0) mit 200 DPI.
+// pdfRenderDPI begrenzt die Ziel-DPI so, dass weder maxPDFSide noch maxPDFPixels überschritten werden.
+func pdfRenderDPI(widthPt, heightPt float64) (int, error) {
+	if !isFinite(widthPt) || !isFinite(heightPt) || widthPt <= 0 || heightPt <= 0 {
+		return 0, errors.New("PDF-Seite hat ungültige Abmessungen")
+	}
+	pxW := widthPt * float64(PDFDPI) / 72.0
+	pxH := heightPt * float64(PDFDPI) / 72.0
+	scale := 1.0
+	if pxW > maxPDFSide {
+		scale = math.Min(scale, float64(maxPDFSide)/pxW)
+	}
+	if pxH > maxPDFSide {
+		scale = math.Min(scale, float64(maxPDFSide)/pxH)
+	}
+	if pxW*pxH > maxPDFPixels {
+		scale = math.Min(scale, math.Sqrt(float64(maxPDFPixels)/(pxW*pxH)))
+	}
+	dpi := int(math.Floor(float64(PDFDPI) * scale))
+	if dpi < 10 {
+		return 0, fmt.Errorf("PDF-Seite ist zu groß (%.0f×%.0f pt)", widthPt, heightPt)
+	}
+	return dpi, nil
+}
+
+// DecodePDFPage rendert die Seite page (ab 0) mit bis zu 200 DPI (gedeckelt nach Seitengröße).
 func DecodePDFPage(data []byte, page int) (image.Image, error) {
 	var out image.Image
 	err := withPDF(data, func(inst pdfium.Pdfium, p *requests.PageByIndex, pages int) error {
 		if page < 0 || page >= pages {
 			return fmt.Errorf("PDF hat keine Seite %d (Seiten: %d)", page+1, pages)
 		}
+		sz, err := inst.FPDF_GetPageSizeByIndex(&requests.FPDF_GetPageSizeByIndex{Document: p.Document, Index: page})
+		if err != nil {
+			return fmt.Errorf("PDF-Seitengröße kann nicht gelesen werden: %w", err)
+		}
+		dpi, err := pdfRenderDPI(sz.Width, sz.Height)
+		if err != nil {
+			return err
+		}
 		p.Index = page
-		r, err := inst.RenderPageInDPI(&requests.RenderPageInDPI{DPI: PDFDPI, Page: requests.Page{ByIndex: p}})
+		r, err := inst.RenderPageInDPI(&requests.RenderPageInDPI{DPI: dpi, Page: requests.Page{ByIndex: p}})
 		if err != nil {
 			return fmt.Errorf("PDF-Seite kann nicht gerendert werden: %w", err)
 		}
@@ -124,6 +162,13 @@ func decodeHEIC(data []byte) (img image.Image, err error) {
 			img, err = nil, errors.New("HEIC-Bild kann nicht gelesen werden, bitte als JPEG hochladen")
 		}
 	}()
+	cfg, err := heic.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("HEIC-Bild kann nicht gelesen werden, bitte als JPEG hochladen: %w", err)
+	}
+	if err := checkDimensions(cfg.Width, cfg.Height); err != nil {
+		return nil, err
+	}
 	img, err = heic.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("HEIC-Bild kann nicht gelesen werden, bitte als JPEG hochladen: %w", err)

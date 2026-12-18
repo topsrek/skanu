@@ -92,6 +92,8 @@ type RunMeta struct {
 	FileName   string
 	FileRef    string // the upload as "blob:<sha256>"
 	FileMime   string
+	DocID      string                                         // already created KB document id (for idempotent resume)
+	SaveDocID  func(ctx context.Context, docID string) error  // persists docID immediately after CreateDocument
 }
 
 // Actor is the author string for everything the run writes.
@@ -100,11 +102,12 @@ func (m RunMeta) Actor() string {
 }
 
 type RunInput struct {
-	Meta   RunMeta
-	NodeID string
-	Params map[string]any
-	Inputs map[string]Value
-	Answer json.RawMessage // only set on the second call after a question
+	Meta             RunMeta
+	NodeID           string
+	Params           map[string]any
+	Inputs           map[string]Value
+	Answer           json.RawMessage // only set on the second call after a question
+	PreviousQuestion *Question       // set together with Answer, if the block asked before
 }
 
 type RunOutput struct {
@@ -112,6 +115,7 @@ type RunOutput struct {
 	Wait    *Question        // set = pause the run
 	DocType string           // set = the block decided the document type
 	DocID   string           // set = the document was stored under this id
+	Abort   bool             // set = the user discarded the document, the run ends as "abgebrochen"
 	Note    string           // short German sentence for log and events
 }
 
@@ -206,6 +210,7 @@ type TypeData struct {
 	Confidence    float64            `json:"confidence"`
 	Probabilities map[string]float64 `json:"probabilities,omitempty"`
 	Provider      string             `json:"provider"`
+	Guess         string             `json:"guess,omitempty"` // best candidate below the threshold
 }
 
 // StoredData is the data of a value of type "ablage".

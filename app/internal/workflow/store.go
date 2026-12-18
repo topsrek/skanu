@@ -60,6 +60,14 @@ CREATE TABLE IF NOT EXISTS wf_questions (
   answered_at TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (run_id, node_id)
 );
+CREATE TABLE IF NOT EXISTS wf_corrections (
+  id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  doc_id   TEXT NOT NULL,
+  doc_type TEXT NOT NULL DEFAULT '',
+  field    TEXT NOT NULL,
+  at       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS wf_corrections_doc_type ON wf_corrections (doc_type, at DESC);
 `
 
 var errNotFound = errors.New("nicht gefunden")
@@ -222,4 +230,38 @@ func (s *store) insertRevision(ctx context.Context, r Revision) error {
 
 func (s *store) setRevisionLogID(ctx context.Context, id string, version int, logID string) {
 	_, _ = s.db.ExecContext(ctx, `UPDATE wf_revisions SET log_entry_id = ? WHERE workflow_id = ? AND version = ?`, logID, id, version)
+}
+
+func (s *store) recordCorrection(ctx context.Context, docID, docType, field string, at time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if docType == "" && docID != "" {
+		_ = s.db.QueryRowContext(ctx, `SELECT doc_type FROM wf_runs WHERE doc_id = ? ORDER BY started_at DESC LIMIT 1`, docID).Scan(&docType)
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO wf_corrections (doc_id, doc_type, field, at) VALUES (?,?,?,?)`, docID, docType, field, ts(at))
+	return err
+}
+
+func (s *store) correctionCounts(ctx context.Context, docType string) (map[string]int, error) {
+	sqlText := `SELECT field, COUNT(*) FROM wf_corrections`
+	var args []any
+	if docType != "" {
+		sqlText += ` WHERE doc_type = ?`
+		args = append(args, docType)
+	}
+	sqlText += ` GROUP BY field`
+	rows, err := s.db.QueryContext(ctx, sqlText, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var f string
+		var c int
+		if rows.Scan(&f, &c) == nil {
+			out[f] = c
+		}
+	}
+	return out, rows.Err()
 }

@@ -16,6 +16,7 @@ import (
 
 	"skanu/app/internal/blocks"
 	"skanu/app/internal/core"
+	"skanu/app/internal/imaging"
 )
 
 type NodeStatus string
@@ -30,11 +31,15 @@ const (
 )
 
 const (
-	RLaeuft = "laeuft"
-	RWartet = "wartet_auf_antwort"
-	RFertig = "fertig"
-	RFehler = "fehler"
+	RLaeuft      = "laeuft"
+	RWartet      = "wartet_auf_antwort"
+	RFertig      = "fertig"
+	RFehler      = "fehler"
+	RAbgebrochen = "abgebrochen"
 )
+
+// preNode is the node id of the type pre-stage (contract section 8).
+const preNode = "vorstufe"
 
 type NodeState struct {
 	Status     NodeStatus              `json:"status"`
@@ -61,6 +66,7 @@ type Run struct {
 	FileName   string                `json:"fileName"`
 	FileRef    string                `json:"fileRef"`
 	FileMime   string                `json:"fileMime,omitempty"`
+	PreviewRef string                `json:"previewRef,omitempty"`
 	DocID      string                `json:"docId"`
 	Confidence *float64              `json:"confidence"`
 	StartedAt  time.Time             `json:"startedAt"`
@@ -71,7 +77,16 @@ type Run struct {
 
 func (r *Run) meta() blocks.RunMeta {
 	return blocks.RunMeta{RunID: r.ID, WorkflowID: r.WorkflowID, Version: r.Version, DocType: r.DocType,
-		FileName: r.FileName, FileRef: r.FileRef, FileMime: r.FileMime}
+		FileName: r.FileName, FileRef: r.FileRef, FileMime: r.FileMime, DocID: r.DocID}
+}
+
+func (e *engine) metaFor(r *Run) blocks.RunMeta {
+	m := r.meta()
+	m.SaveDocID = func(ctx context.Context, docID string) error {
+		r.DocID = docID
+		return e.save(ctx, r)
+	}
+	return m
 }
 
 type engine struct {
@@ -195,6 +210,60 @@ func (e *engine) crash(runID, msg, stack string) {
 	_ = stack
 }
 
+// normalizeUpload decodes the uploaded file once in the pre-stage so corrupt
+// files fail immediately and the type question shows a browser-ready JPEG.
+func (e *engine) normalizeUpload(ctx context.Context, r *Run) error {
+	if r.PreviewRef != "" {
+		return nil
+	}
+	if e.s.deps.Blobs == nil {
+		return errors.New("Die Zwischenablage fehlt.")
+	}
+	data, mime, err := e.s.deps.Blobs.Get(ctx, r.FileRef)
+	if err != nil {
+		return fmt.Errorf("Die hochgeladene Datei ließ sich nicht laden: %w", err)
+	}
+	img, err := imaging.Decode(data, mime)
+	if err != nil {
+		return fmt.Errorf("Die Datei %s ließ sich nicht als Bild lesen (%v). Bitte als JPEG, PNG oder PDF hochladen.", r.FileName, err)
+	}
+	jpg, err := imaging.EncodeJPEG(imaging.Resize(img, 2000), 88)
+	if err != nil {
+		return err
+	}
+	ref, err := e.s.deps.Blobs.Put(ctx, jpg, "image/jpeg")
+	if err != nil {
+		return err
+	}
+	r.PreviewRef = ref
+	return e.save(ctx, r)
+}
+
+// resolveDocType verifies a document type against the knowledge base (or local
+// workflows if KB is nil) and falls back to "sonstiges" for unknown types.
+func (e *engine) resolveDocType(ctx context.Context, docType string) (string, string) {
+	dt := strings.TrimSpace(docType)
+	if dt == "" {
+		return blocks.FallbackType, ""
+	}
+	if e.s.deps.KB != nil {
+		if _, err := e.s.deps.KB.GetSchema(ctx, dt, 0); err == nil {
+			return dt, ""
+		}
+		if dt != blocks.FallbackType {
+			return blocks.FallbackType, fmt.Sprintf(" Dokumententyp %q ist unbekannt, es wird auf „%s“ zurückgefallen.", dt, blocks.FallbackType)
+		}
+		return dt, ""
+	}
+	if _, err := e.s.st.workflowForDocType(ctx, dt); err == nil {
+		return dt, ""
+	}
+	if dt != blocks.FallbackType {
+		return blocks.FallbackType, fmt.Sprintf(" Dokumententyp %q ist unbekannt, es wird auf „%s“ zurückgefallen.", dt, blocks.FallbackType)
+	}
+	return dt, ""
+}
+
 // begin pins the workflow version for the run (after the type pre-stage) and
 // advances it. Caller holds the run lock.
 func (e *engine) begin(ctx context.Context, runID string) {
@@ -203,21 +272,33 @@ func (e *engine) begin(ctx context.Context, runID string) {
 		return
 	}
 	if r.WorkflowID == "" {
+		if err := e.normalizeUpload(ctx, r); err != nil {
+			e.finish(ctx, r, RFehler, err.Error())
+			return
+		}
 		note := "Dokumententyp beim Hochladen angegeben."
 		var typ *blocks.TypeData
 		if r.DocType == "" {
 			// Vorstufe: Typ bestimmen, bevor der Workflow gewählt wird.
 			typ, note = e.preStage(ctx, r)
-			if typ != nil {
-				r.DocType = typ.DocType
+			if typ == nil {
+				e.askType(ctx, r, note)
+				return
 			}
+			r.DocType = typ.DocType
+			now := time.Now().UTC()
+			r.Nodes[preNode] = &NodeState{Status: NFertig, Type: "typ_bestimmen", Note: note, Ended: &now,
+				Outputs: map[string]blocks.Value{"typ": {Type: blocks.TTyp, Data: blocks.JSON(typ)}}}
 		}
+		resolved, fallbackNote := e.resolveDocType(ctx, r.DocType)
+		r.DocType = resolved
+		note += fallbackNote
 		wfID, err := e.s.st.workflowForDocType(ctx, r.DocType)
 		if err != nil {
 			if r.DocType != "" {
 				note += fmt.Sprintf(" Für den Typ %q gibt es keinen Workflow, es läuft „sonstiges“.", r.DocType)
 			}
-			wfID = "sonstiges"
+			wfID = blocks.FallbackType
 		}
 		rev, err := e.s.st.revision(ctx, wfID, 0)
 		if err != nil {
@@ -242,6 +323,25 @@ func (e *engine) begin(ctx context.Context, runID string) {
 	e.advance(ctx, r)
 }
 
+// askType pauses the run before any workflow is pinned: the user names the type.
+func (e *engine) askType(ctx context.Context, r *Run, note string) {
+	now := time.Now().UTC()
+	imgRef := r.PreviewRef
+	if imgRef == "" {
+		imgRef = r.FileRef
+	}
+	form := map[string]any{"docType": "", "types": (&blocks.Env{Deps: e.s.deps}).TypeOptions(ctx), "fields": []any{}, "note": note}
+	q := &blocks.Question{Text: "Welcher Dokumententyp ist das?", Image: imgRef, Fields: blocks.JSON(form), Reason: "typ_unbekannt"}
+	r.Nodes[preNode] = &NodeState{Status: NRueckfrage, Type: "typ_bestimmen", Question: q, Note: note, Started: &now}
+	r.Status = RWartet
+	_ = e.saveQuestion(ctx, r, preNode, q)
+	_ = e.save(ctx, r)
+	e.s.log(ctx, core.LogEntry{Actor: "system", Action: "question.ask", EntityType: "question", EntityID: r.ID + "/" + preNode, RunID: r.ID,
+		Reason: q.Reason, Data: blocks.JSON(map[string]any{"nodeId": preNode, "question": q, "note": note})})
+	e.s.publish(core.Event{Type: "run.started", RunID: r.ID, Status: RWartet, Data: map[string]any{"fileName": r.FileName, "docType": "", "workflowId": "", "version": 0, "note": note}})
+	e.s.publish(core.Event{Type: "node.waiting", RunID: r.ID, NodeID: preNode, Status: string(NRueckfrage), Data: map[string]any{"question": q, "type": "typ_bestimmen"}})
+}
+
 func actorOf(r *Run) string {
 	if r.WorkflowID == "" {
 		return "system"
@@ -249,15 +349,19 @@ func actorOf(r *Run) string {
 	return fmt.Sprintf("workflow:%s@%d", r.WorkflowID, r.Version)
 }
 
-// preStage runs the block typ_bestimmen on the upload. Without a model it
-// returns nil and the workflow "sonstiges" asks the user.
+// preStage runs the block typ_bestimmen on the normalized preview image.
+// Without a model it returns nil and the pre-stage asks the user.
 func (e *engine) preStage(ctx context.Context, r *Run) (*blocks.TypeData, string) {
 	b, ok := e.s.reg["typ_bestimmen"]
 	if !ok {
 		return nil, "Baustein typ_bestimmen fehlt."
 	}
-	out, err := b.Run(core.WithActor(ctx, "system"), blocks.RunInput{Meta: r.meta(), NodeID: "vorstufe",
-		Params: defaults(b.Spec(), nil), Inputs: map[string]blocks.Value{"bild": {Type: blocks.TBild, Ref: r.FileRef}}})
+	imgRef := r.PreviewRef
+	if imgRef == "" {
+		imgRef = r.FileRef
+	}
+	out, err := b.Run(core.WithActor(ctx, "system"), blocks.RunInput{Meta: e.metaFor(r), NodeID: preNode,
+		Params: defaults(b.Spec(), nil), Inputs: map[string]blocks.Value{"bild": {Type: blocks.TBild, Ref: imgRef}}})
 	if err != nil {
 		return nil, "Typ nicht bestimmt (" + err.Error() + "), es läuft „sonstiges“."
 	}
@@ -394,7 +498,14 @@ func (e *engine) step(ctx context.Context, r *Run, g Workflow, n *Node) bool {
 	_ = e.save(ctx, r)
 	e.s.publish(core.Event{Type: "node.started", RunID: r.ID, NodeID: n.ID, Status: string(NLaeuft), Data: map[string]any{"type": n.Type}})
 
-	out, err := e.call(ctx, r, b, blocks.RunInput{Meta: r.meta(), NodeID: n.ID, Params: defaults(spec, n.Params), Inputs: in})
+	out, err := e.call(ctx, r, b, blocks.RunInput{
+		Meta:             e.metaFor(r),
+		NodeID:           n.ID,
+		Params:           defaults(spec, n.Params),
+		Inputs:           in,
+		Answer:           st.Answer,
+		PreviousQuestion: st.Question,
+	})
 	if err != nil {
 		return e.nodeFailed(ctx, r, n.ID, st, err)
 	}
@@ -435,8 +546,14 @@ func (e *engine) applyOutput(ctx context.Context, r *Run, id string, st *NodeSta
 		r.DocID = out.DocID
 	}
 	st.Note = out.Note
+	if out.Abort {
+		st.Status, st.Ended = NFertig, &now
+		e.s.publish(core.Event{Type: "node.finished", RunID: r.ID, NodeID: id, Status: string(NFertig), Data: map[string]any{"type": st.Type, "note": out.Note}})
+		e.finish(ctx, r, RAbgebrochen, "")
+		return false
+	}
 	if out.Wait != nil {
-		st.Status, st.Question = NRueckfrage, out.Wait
+		st.Status, st.Question, st.Answer = NRueckfrage, out.Wait, nil
 		r.Status = RWartet
 		_ = e.saveQuestion(ctx, r, id, out.Wait)
 		_ = e.save(ctx, r)
@@ -546,6 +663,9 @@ func (e *engine) answer(ctx context.Context, runID, nodeID, author string, answe
 	if parsed.Action != "" && parsed.Action != "weiter" && parsed.Action != "verwerfen" {
 		return fail(http.StatusBadRequest, "bad_answer", "action ist „weiter“ oder „verwerfen“.")
 	}
+	if nodeID == preNode {
+		return e.answerType(ctx, r, st, author, answer, parsed)
+	}
 	rev, err := e.s.st.revision(ctx, r.WorkflowID, r.Version)
 	if err != nil {
 		return fail(http.StatusInternalServerError, "internal", err.Error())
@@ -564,22 +684,68 @@ func (e *engine) answer(ctx context.Context, runID, nodeID, author string, answe
 		Reason: parsed.Note, Before: blocks.JSON(st.Question), After: answer})
 	e.s.publish(core.Event{Type: "question.answered", RunID: runID, NodeID: nodeID, Status: string(NLaeuft), Data: map[string]any{"nodeId": nodeID, "answer": answer}})
 
+	// Atomar unter der Sperre des Laufs: der Knoten wartet ab jetzt nicht mehr.
 	st.Status = NLaeuft
 	r.Status = RLaeuft
-	out, err := e.call(ctx, r, b, blocks.RunInput{Meta: r.meta(), NodeID: nodeID, Params: defaults(b.Spec(), n.Params),
-		Inputs: inputsFor(r, rev.Graph, nodeID), Answer: answer})
-	if err != nil {
-		e.nodeFailed(ctx, r, nodeID, st, err)
+	if err := e.save(ctx, r); err != nil {
+		return fail(http.StatusInternalServerError, "internal", err.Error())
+	}
+	params, inputs := defaults(b.Spec(), n.Params), inputsFor(r, rev.Graph, nodeID)
+	e.background(runID, func(ctx context.Context) {
+		r, err := e.load(ctx, runID)
+		if err != nil {
+			return
+		}
+		st := r.Nodes[nodeID]
+		out, err := e.call(ctx, r, b, blocks.RunInput{
+			Meta:             e.metaFor(r),
+			NodeID:           nodeID,
+			Params:           params,
+			Inputs:           inputs,
+			Answer:           answer,
+			PreviousQuestion: st.Question,
+		})
+		if err != nil {
+			e.nodeFailed(ctx, r, nodeID, st, err)
+			return
+		}
+		if !e.applyOutput(ctx, r, nodeID, st, out) {
+			return // der Baustein fragt noch einmal oder der Lauf ist verworfen
+		}
+		e.advance(ctx, r)
+	})
+	return nil
+}
+
+// answerType settles the pre-stage question: the user names the type, then the
+// workflow for it is pinned and the run starts.
+func (e *engine) answerType(ctx context.Context, r *Run, st *NodeState, author string, answer json.RawMessage, a blocks.Answer) *apiError {
+	if a.Action != "verwerfen" && strings.TrimSpace(a.DocType) == "" {
+		return fail(http.StatusBadRequest, "bad_answer", "Für die Vorstufe fehlt answer.docType.")
+	}
+	now := time.Now().UTC()
+	st.Answer, st.Ended = answer, &now
+	e.s.st.mu.Lock()
+	_, _ = e.s.st.db.ExecContext(ctx, `UPDATE wf_questions SET answer = ?, answered_at = ? WHERE run_id = ? AND node_id = ?`, string(answer), ts(now), r.ID, preNode)
+	e.s.st.mu.Unlock()
+	e.s.log(ctx, core.LogEntry{Actor: author, Action: "question.answer", EntityType: "question", EntityID: r.ID + "/" + preNode, RunID: r.ID,
+		Reason: a.Note, Before: blocks.JSON(st.Question), After: answer})
+	e.s.publish(core.Event{Type: "question.answered", RunID: r.ID, NodeID: preNode, Status: string(NFertig), Data: map[string]any{"nodeId": preNode, "answer": answer}})
+	st.Status = NFertig
+	if a.Action == "verwerfen" {
+		st.Note = "Vom Nutzer verworfen."
+		e.finish(ctx, r, RAbgebrochen, "")
 		return nil
 	}
-	if !e.applyOutput(ctx, r, nodeID, st, out) {
-		return nil // der Baustein fragt noch einmal
+	r.DocType, r.TypeGiven = strings.TrimSpace(a.DocType), true
+	st.Note = "Typ vom Nutzer: " + r.DocType
+	st.Outputs = map[string]blocks.Value{"typ": {Type: blocks.TTyp, Data: blocks.JSON(blocks.TypeData{DocType: r.DocType, Confidence: 1, Provider: "user"})}}
+	r.Status = RLaeuft
+	if err := e.save(ctx, r); err != nil {
+		return fail(http.StatusInternalServerError, "internal", err.Error())
 	}
-	e.background(runID, func(ctx context.Context) {
-		if r, err := e.load(ctx, runID); err == nil {
-			e.advance(ctx, r)
-		}
-	})
+	id := r.ID
+	e.background(id, func(ctx context.Context) { e.begin(ctx, id) })
 	return nil
 }
 
@@ -615,6 +781,46 @@ func (e *engine) resume() {
 			e.begin(ctx, id)
 		})
 	}
+}
+
+// watchCorrections subscribes to document.corrected events on the bus and
+// stores them so /api/runs/stats counts post-storage corrections by the user.
+func (e *engine) watchCorrections() {
+	if e.s.deps.Bus == nil {
+		return
+	}
+	ch := e.s.deps.Bus.Subscribe(context.Background())
+	go func() {
+		for ev := range ch {
+			if ev.Type != "document.corrected" || ev.Data == nil {
+				continue
+			}
+			raw, err := json.Marshal(ev.Data)
+			if err != nil {
+				continue
+			}
+			var payload struct {
+				DocID   string `json:"docId"`
+				DocType string `json:"docType"`
+				Changed []struct {
+					Field string `json:"field"`
+				} `json:"changed"`
+			}
+			if json.Unmarshal(raw, &payload) != nil || len(payload.Changed) == 0 {
+				continue
+			}
+			at := ev.At
+			if at.IsZero() {
+				at = time.Now().UTC()
+			}
+			for _, c := range payload.Changed {
+				if c.Field == "" {
+					continue
+				}
+				_ = e.s.st.recordCorrection(context.Background(), payload.DocID, payload.DocType, c.Field, at)
+			}
+		}
+	}()
 }
 
 func guessMime(name, given string) string {

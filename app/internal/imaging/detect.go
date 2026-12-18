@@ -338,12 +338,19 @@ func quadArea(q Quad) float64 {
 	return math.Abs(s) / 2
 }
 
+func isFinite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
+
 func isConvex(q Quad) bool {
+	for _, p := range q {
+		if !isFinite(p.X) || !isFinite(p.Y) {
+			return false
+		}
+	}
 	sign := 0.0
 	for i := 0; i < 4; i++ {
 		a, b, c := q[i], q[(i+1)%4], q[(i+2)%4]
 		cr := (b.X-a.X)*(c.Y-b.Y) - (b.Y-a.Y)*(c.X-b.X)
-		if math.Abs(cr) < 1e-6 {
+		if !isFinite(cr) || math.Abs(cr) < 1e-6 {
 			return false
 		}
 		if sign == 0 {

@@ -11,8 +11,8 @@ import (
 func startGraph(id, name string, kontrast, schwelle float64, mitTyp bool, frage string) Workflow {
 	w := Workflow{ID: id, DocType: id, Name: name, Version: 1}
 	schema := id
-	if mitTyp {
-		schema = "auto"
+	if mitTyp || id == "sonstiges" {
+		schema = "auto" // der Typ kommt aus der Vorstufe oder aus der Antwort des Nutzers
 	}
 	w.Nodes = []Node{
 		{ID: "eingang", Type: "eingang", Params: map[string]any{}},
@@ -46,6 +46,8 @@ func startGraph(id, name string, kontrast, schwelle float64, mitTyp bool, frage 
 	}
 	e("text.text", "felder.text")
 	e("bereinigen.bild", "felder.bild")
+	e("felder.sicher", "umrandung.felder")
+	e("felder.unsicher", "umrandung.felder")
 	e("felder.sicher", "pruefen.felder")
 	e("felder.unsicher", "rueckfrage.felder")
 	e("bereinigen.bild", "rueckfrage.bild")
@@ -63,7 +65,7 @@ func startWorkflows() []Workflow {
 		startGraph("rechnung", "Rechnung", 1.3, 0.8, false, "Bitte die Felder der Rechnung prüfen."),
 		startGraph("kassenbon", "Kassenbon", 1.5, 0.8, false, "Bitte die Felder des Kassenbons prüfen."),
 		startGraph("brief", "Brief", 1.2, 0.7, false, "Bitte die Felder des Briefs prüfen."),
-		startGraph("sonstiges", "Sonstiges", 1.3, 0.8, true, "Um welche Art Dokument handelt es sich, und was steht darin?"),
+		startGraph("sonstiges", "Sonstiges", 1.3, 0.8, false, "Um welche Art Dokument handelt es sich, und was steht darin?"),
 	}
 }
 

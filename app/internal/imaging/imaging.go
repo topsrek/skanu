@@ -59,24 +59,57 @@ func Kind(data []byte, mime string) string {
 	return ""
 }
 
+// Grenzen beim Dekodieren, damit komprimierte Riesenbilder keinen Speicher-DoS auslösen.
+const (
+	MaxPixels = 64_000_000 // 64 Megapixel
+	MaxSide   = 16000      // maximale Kantenlänge in Pixeln
+)
+
+func checkDimensions(w, h int) error {
+	if w <= 0 || h <= 0 {
+		return errors.New("Bild hat ungültige Abmessungen")
+	}
+	if w > MaxSide || h > MaxSide || int64(w)*int64(h) > MaxPixels {
+		return fmt.Errorf("Bild ist zu groß (%d×%d Pixel, erlaubt höchstens %d Megapixel)", w, h, MaxPixels/1_000_000)
+	}
+	return nil
+}
+
+func checkImageConfig(data []byte) error {
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	return checkDimensions(cfg.Width, cfg.Height)
+}
+
 // Decode liest JPEG (mit EXIF-Drehung), PNG, WebP, HEIC und PDF (Seite 1). mime darf leer sein.
 func Decode(data []byte, mime string) (image.Image, error) {
 	if len(data) == 0 {
 		return nil, errors.New("Datei ist leer")
 	}
+	kind := Kind(data, mime)
+	if kind == "pdf" {
+		return decodePDF(data)
+	}
+	if kind == "heic" {
+		return decodeHEIC(data)
+	}
+	if err := checkImageConfig(data); err != nil {
+		if kind == "" && errors.Is(err, image.ErrFormat) {
+			return nil, errors.New("Dateiformat wird nicht unterstützt (erlaubt: JPEG, PNG, WebP, HEIC, PDF)")
+		}
+		return nil, fmt.Errorf("Bild kann nicht gelesen werden: %w", err)
+	}
 	var img image.Image
 	var err error
-	switch Kind(data, mime) {
+	switch kind {
 	case "jpeg":
 		img, err = dimg.Decode(bytes.NewReader(data), dimg.AutoOrientation(true))
 	case "png":
 		img, err = png.Decode(bytes.NewReader(data))
 	case "webp":
 		img, err = webp.Decode(bytes.NewReader(data))
-	case "pdf":
-		return decodePDF(data)
-	case "heic":
-		return decodeHEIC(data)
 	default:
 		img, _, err = image.Decode(bytes.NewReader(data))
 		if err != nil {
