@@ -55,6 +55,10 @@ type Server struct {
 	Store      *Store
 	TokenRead  string
 	TokenWrite string
+	// MCPScope ist die Obergrenze der MCP-Stufe (read, review oder write).
+	// Leer heißt: die Umgebung entscheidet, Vorgabe ist review.
+	// Gesetzt bleibt die Stufe auch dann, wenn KB_MCP_ALLOW_WRITE write erlauben würde.
+	MCPScope string
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -146,7 +150,11 @@ func actorFrom(r *http.Request) Actor {
 }
 
 func readBody(w http.ResponseWriter, r *http.Request, v any) bool {
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16<<20))
+	return readBodyLimit(w, r, v, 16<<20)
+}
+
+func readBodyLimit(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	if err != nil {
 		writeError(w, http.StatusRequestEntityTooLarge, "too_large", "Der Rumpf der Anfrage ist zu groß.")
 		return false
@@ -212,6 +220,21 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		writeJSON(w, http.StatusCreated, doc)
+	})
+
+	mux.HandleFunc("POST /v1/documents/bulk", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Documents []BulkDocItem `json:"documents"`
+		}
+		if !readBodyLimit(w, r, &in, 32<<20) {
+			return
+		}
+		res, err := st.BulkImportDocuments(r.Context(), actorFrom(r), in.Documents)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, res)
 	})
 
 	mux.HandleFunc("GET /v1/documents/{id}", func(w http.ResponseWriter, r *http.Request) {

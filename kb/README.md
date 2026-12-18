@@ -3,7 +3,7 @@
 Eigener Dienst mit eigener Datenbank. `app` und `web` erreichen die Daten nur über diese API.
 
 - SQLite (`modernc.org/sqlite`, ohne CGO) in `<KB_DATA>/kb.db`, Bilder nach Inhalts-Hash in `<KB_DATA>/blobs/<ab>/<sha256>`
-- REST unter `/v1`, MCP (Streamable HTTP, nur lesend) unter `/mcp`
+- REST unter `/v1`, MCP (Streamable HTTP) unter `/mcp`
 - Protokoll `audit_log` mit SHA-256-Kette, geschrieben in derselben Transaktion wie die Änderung; `UPDATE` und `DELETE` sperrt ein Trigger
 - Volltextsuche (FTS5) über Titel, Feldwerte und erkannten Text
 
@@ -21,8 +21,10 @@ CGO_ENABLED=0 go run ./cmd/kb
 | --- | --- | --- |
 | `KB_ADDR` | `127.0.0.1:8081` | Adresse |
 | `KB_DATA` | `./data/kb` | Datenverzeichnis |
-| `KB_TOKEN_READ` | `dev-read` | Lese-Token |
-| `KB_TOKEN_WRITE` | `dev-write` | Schreib-Token, darf an der REST-API auch lesen |
+| `KB_TOKEN_READ` | `dev-read` | Lese-Token, auch für `/mcp` |
+| `KB_TOKEN_WRITE` | `dev-write` | Schreib-Token, darf an der REST-API auch lesen, nicht an `/mcp` |
+| `KB_MCP_SCOPE` | `review` | Obergrenze der MCP-Stufe: `read`, `review` oder `write` |
+| `KB_MCP_ALLOW_WRITE` | | `1` oder `true` setzt die Obergrenze aus der Umgebung auf `write` |
 
 Beim ersten Start entstehen die Typen `rechnung`, `kassenbon`, `brief` und `sonstiges` mit Schemafassung 1.
 
@@ -39,6 +41,7 @@ Urheber und Begründung kommen über Kopfzeilen und stehen so im Protokoll:
 | `X-Skanu-Reason` | Begründung, prozentkodiert |
 | `X-Skanu-Meta` | JSON zu einer Bildfassung, prozentkodiert |
 | `X-Request-Id` | Kennung der Anfrage |
+| `X-Skanu-MCP-Scope` | senkt die MCP-Stufe für diese Anfrage (`read`, `review`, `write`), nie über die Obergrenze |
 
 ## Beispiele
 
@@ -69,7 +72,11 @@ Immer `{"error":{"code":"…","message":"…"}}`. Kennungen: `unauthorized` (401
 
 ## MCP
 
-Werkzeuge: `search_documents`, `get_document`, `list_documents`, `list_document_types`, `get_schema`, `get_audit_log`. Keines schreibt. Das Ergebnis ist JSON als Text.
+Werkzeuge: `search_documents`, `get_document`, `list_documents`, `list_document_types`, `get_schema`, `get_audit_log`, `get_document_image`, `review_document_fields`, `export_documents`.
+
+Die ersten sechs lesen nur. `get_document_image` liefert die aktuelle Bildfassung (Vorgabe `original`) als Text plus Bild. `export_documents` liefert JSON oder deutsches CSV (Semikolon, UTF-8, Datum TT.MM.JJJJ, Dezimalkomma bei Beträgen). `review_document_fields` schreibt ein Prüfurteil; direktes Übernehmen von Feldwerten braucht die Stufe `write`.
+
+Die Obergrenze kommt aus `KB_MCP_SCOPE` (Vorgabe `review`, mit `KB_MCP_ALLOW_WRITE=1` oder `true` ist sie `write`) oder aus `Server.MCPScope`. `X-Skanu-MCP-Scope` kann die Stufe nur senken oder gleich lassen. Stufe `read` lehnt die Prüfung ab. `X-Skanu-Actor` geht mit der Stufe in den Werkzeugaufruf; der Prüfer im Protokoll heißt `agent:mcp-pruefer` oder `agent:mcp-pruefer:<modell>`.
 
 ## Tests und Container
 

@@ -19,6 +19,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -535,6 +536,175 @@ func (s *Store) PutFields(ctx context.Context, a Actor, docID string, in FieldsW
 	return version, schemaVersion, err
 }
 
+// BulkDocItem ist ein bereits analysiertes Dokument für den Sammelimport.
+type BulkDocItem struct {
+	TypeID     string            `json:"type"`
+	Title      string            `json:"title"`
+	SourceName string            `json:"source_name"`
+	CreatedAt  string            `json:"created_at,omitempty"` // optionaler ISO-Zeitpunkt
+	Data       map[string]string `json:"data"`
+	Details    json.RawMessage   `json:"details,omitempty"`
+	OCRText    string            `json:"ocr_text,omitempty"`
+}
+
+// BulkImportResult ist die Antwort von POST /v1/documents/bulk.
+type BulkImportResult struct {
+	Created int      `json:"created"`
+	DocIDs  []string `json:"doc_ids"`
+}
+
+const maxBulkDocs = 5000
+
+// BulkImportDocuments legt viele Dokumente in einer Transaktion an.
+// Unbekannte Typen fallen auf „sonstiges“ zurück. Das Protokoll bekommt
+// dafür genau einen Eintrag, damit die Hash-Kette kurz und ungebrochen bleibt.
+func (s *Store) BulkImportDocuments(ctx context.Context, a Actor, items []BulkDocItem) (BulkImportResult, error) {
+	if len(items) == 0 {
+		return BulkImportResult{DocIDs: []string{}}, nil
+	}
+	if len(items) > maxBulkDocs {
+		return BulkImportResult{}, errf(http.StatusUnprocessableEntity, "invalid_input",
+			"Es sind höchstens 5.000 Dokumente auf einmal erlaubt.")
+	}
+	if strings.TrimSpace(a.Name) == "" {
+		a.Name = "system"
+	}
+	a.Kind = ActorKind(a.Name, a.Kind)
+	var res BulkImportResult
+	err := s.write(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `SELECT id, current_schema FROM doc_types`)
+		if err != nil {
+			return err
+		}
+		schemas := map[string]int{}
+		for rows.Next() {
+			var id string
+			var ver int
+			if err := rows.Scan(&id, &ver); err != nil {
+				rows.Close()
+				return err
+			}
+			schemas[id] = ver
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		insDoc, err := tx.PrepareContext(ctx, `INSERT INTO documents (id, type_id, title, source_name, fields_version, created_at, updated_at) VALUES (?,?,?,?,1,?,?)`)
+		if err != nil {
+			return err
+		}
+		defer insDoc.Close()
+		insFields, err := tx.PrepareContext(ctx, `INSERT INTO field_versions (doc_id, version, type_id, schema_version, data, details, ocr_text, created_by, created_at) VALUES (?,1,?,?,?,?,?,?,?)`)
+		if err != nil {
+			return err
+		}
+		defer insFields.Close()
+		insSearch, err := tx.PrepareContext(ctx, `INSERT INTO search_idx (doc_id, type_id, title, fields, ocr_text) VALUES (?,?,?,?,?)`)
+		if err != nil {
+			return err
+		}
+		defer insSearch.Close()
+
+		ids := make([]string, 0, len(items))
+		counts := map[string]int{}
+		for _, item := range items {
+			typeID := strings.TrimSpace(item.TypeID)
+			schemaVer, ok := schemas[typeID]
+			if !ok {
+				asked := typeID
+				typeID = "sonstiges"
+				schemaVer, ok = schemas[typeID]
+				if !ok {
+					if asked == "" {
+						asked = "(leer)"
+					}
+					return errf(http.StatusUnprocessableEntity, "unknown_type",
+						"Den Dokumenttyp „%s“ gibt es nicht, und der Ersatztyp „sonstiges“ fehlt.", asked)
+				}
+			}
+			if schemaVer <= 0 {
+				return errf(http.StatusUnprocessableEntity, "unknown_type",
+					"Der Dokumenttyp „%s“ hat kein Schema.", typeID)
+			}
+			ts, err := bulkCreatedAt(item.CreatedAt)
+			if err != nil {
+				return err
+			}
+			details, err := bulkDetails(item.Details)
+			if err != nil {
+				return err
+			}
+			data := item.Data
+			if data == nil {
+				data = map[string]string{}
+			}
+			id := newDocID()
+			if _, err := insDoc.ExecContext(ctx, id, typeID, item.Title, item.SourceName, ts, ts); err != nil {
+				return err
+			}
+			if _, err := insFields.ExecContext(ctx, id, typeID, schemaVer, jsonText(data), details, item.OCRText, a.Name, ts); err != nil {
+				return err
+			}
+			if _, err := insSearch.ExecContext(ctx, id, typeID, item.Title, fieldIndexText(data), item.OCRText); err != nil {
+				return err
+			}
+			ids = append(ids, id)
+			counts[typeID]++
+		}
+		res = BulkImportResult{Created: len(ids), DocIDs: ids}
+		return s.audit(tx, a, "document.bulk_import", "kb", "bulk", nil, map[string]any{
+			"count": len(ids), "by_type": counts,
+		})
+	})
+	if err != nil {
+		return BulkImportResult{}, err
+	}
+	return res, nil
+}
+
+func bulkCreatedAt(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return now(), nil
+	}
+	if t, err := time.Parse(time.RFC3339Nano, raw); err == nil {
+		return t.UTC().Format("2006-01-02T15:04:05.000Z"), nil
+	}
+	if t, err := time.Parse("2006-01-02", raw); err == nil {
+		return t.UTC().Format("2006-01-02T15:04:05.000Z"), nil
+	}
+	return "", errf(http.StatusUnprocessableEntity, "invalid_input",
+		"Das Erstellungsdatum „%s“ ist kein gültiger Zeitpunkt.", raw)
+}
+
+func bulkDetails(raw json.RawMessage) (string, error) {
+	d := strings.TrimSpace(string(raw))
+	if d == "" || d == "null" {
+		return "{}", nil
+	}
+	if !json.Valid([]byte(d)) || d[0] != '{' {
+		return "", errf(http.StatusUnprocessableEntity, "invalid_input", "„details“ muss ein JSON-Objekt sein.")
+	}
+	return d, nil
+}
+
+// fieldIndexText baut den Suchtext der Feldwerte, Schlüssel aufsteigend.
+func fieldIndexText(data map[string]string) string {
+	keys := make([]string, 0, len(data))
+	for k := range data {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		if data[k] != "" {
+			parts = append(parts, data[k])
+		}
+	}
+	return strings.Join(parts, " ")
+}
+
 // reindex schreibt den Sucheintrag eines Dokuments neu.
 func reindex(tx *sql.Tx, docID string) error {
 	var typ sql.NullString
@@ -549,18 +719,7 @@ func reindex(tx *sql.Tx, docID string) error {
 		if err != nil {
 			return err
 		}
-		keys := make([]string, 0, len(f.Data))
-		for k := range f.Data {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		parts := make([]string, 0, len(keys))
-		for _, k := range keys {
-			if f.Data[k] != "" {
-				parts = append(parts, f.Data[k])
-			}
-		}
-		values, ocr = strings.Join(parts, " "), f.OCRText
+		values, ocr = fieldIndexText(f.Data), f.OCRText
 	}
 	if _, err := tx.Exec(`DELETE FROM search_idx WHERE doc_id = ?`, docID); err != nil {
 		return err

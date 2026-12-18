@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"image"
 	"image/png"
 	"io"
@@ -12,6 +14,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -23,12 +26,16 @@ type testEnv struct {
 }
 
 func newEnv(t *testing.T) *testEnv {
+	return newScopedEnv(t, "")
+}
+
+func newScopedEnv(t *testing.T, scope string) *testEnv {
 	t.Helper()
 	store, err := Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{Store: store, TokenRead: "r", TokenWrite: "w"}
+	s := &Server{Store: store, TokenRead: "r", TokenWrite: "w", MCPScope: scope}
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(func() { ts.Close(); store.Close() })
 	return &testEnv{t: t, store: store, srv: ts}
@@ -94,7 +101,7 @@ func TestSeedAndTypes(t *testing.T) {
 		t.Fatalf("erwartet 4 Typen, bekommen %d", len(types))
 	}
 	sc := e.must(200, "GET", "/v1/types/rechnung/schema", "r", nil)
-	if len(sc["fields"].([]any)) != 21 || sc["version"].(float64) != 1 || sc["created_by"] != "system" {
+	if len(sc["fields"].([]any)) != 36 || sc["version"].(float64) != 1 || sc["created_by"] != "system" {
 		t.Fatalf("Schema rechnung falsch: %v", sc)
 	}
 	hints := map[string]string{}
@@ -213,8 +220,11 @@ func TestSeedUpgradesMissingFields(t *testing.T) {
 	}
 	wantOrder := []string{
 		"lieferant", "rechnungsnummer", "datum", "netto", "ust", "brutto", "waehrung", "uid", "iban",
-		"lieferant_adresse", "empfaenger", "faellig_am", "leistungszeitraum", "steuersatz", "zahlungsart",
-		"skonto", "bic", "bestellnummer", "kundennummer", "kategorie", "positionen",
+		"lieferant_adresse", "empfaenger", "empfaenger_adresse", "lieferadresse", "faellig_am", "zahlungsziel",
+		"leistungszeitraum", "steuersatz", "rabatt", "versandkosten", "zahlungsart", "skonto",
+		"verwendungszweck", "bic", "bank_name", "steuernummer", "firmenbuch_register", "bestellnummer",
+		"kundennummer", "projekt_kostenstelle", "ansprechpartner", "telefon", "email", "website",
+		"steuerhinweis", "kategorie", "positionen",
 	}
 	if len(sc.Fields) != len(wantOrder) {
 		t.Fatalf("Feldzahl nach Upgrade: %d", len(sc.Fields))
@@ -300,9 +310,12 @@ func assertSeedSchemas(t *testing.T, s *Store, version int) {
 	}{
 		"rechnung": {
 			keys: []string{
-				"lieferant", "lieferant_adresse", "empfaenger", "rechnungsnummer", "datum", "faellig_am",
-				"leistungszeitraum", "netto", "ust", "steuersatz", "brutto", "waehrung", "zahlungsart", "skonto",
-				"iban", "bic", "uid", "bestellnummer", "kundennummer", "kategorie", "positionen",
+				"lieferant", "lieferant_adresse", "empfaenger", "empfaenger_adresse", "lieferadresse", "rechnungsnummer",
+				"datum", "faellig_am", "zahlungsziel", "leistungszeitraum", "netto", "ust", "steuersatz", "rabatt",
+				"versandkosten", "brutto", "waehrung", "zahlungsart", "skonto", "verwendungszweck", "iban", "bic",
+				"bank_name", "uid", "steuernummer", "firmenbuch_register", "bestellnummer", "kundennummer",
+				"projekt_kostenstelle", "ansprechpartner", "telefon", "email", "website",
+				"steuerhinweis", "kategorie", "positionen",
 			},
 			required: map[string]bool{"lieferant": true, "datum": true, "brutto": true},
 			hints: map[string]string{
@@ -313,8 +326,9 @@ func assertSeedSchemas(t *testing.T, s *Store, version int) {
 		},
 		"kassenbon": {
 			keys: []string{
-				"haendler", "filiale_adresse", "datum", "uhrzeit", "netto", "ust", "steuersatz", "brutto",
-				"waehrung", "zahlungsart", "trinkgeld", "bon_nummer", "uid", "kategorie", "positionen",
+				"haendler", "filiale_adresse", "datum", "uhrzeit", "netto", "ust", "steuersatz", "rabatt", "brutto",
+				"waehrung", "zahlungsart", "kartentyp", "trinkgeld", "gegeben", "rueckgeld", "bon_nummer", "kasse_bediener",
+				"rksv_tse_code", "uid", "kategorie", "positionen",
 			},
 			required: map[string]bool{"haendler": true, "datum": true, "brutto": true},
 			hints: map[string]string{
@@ -324,15 +338,17 @@ func assertSeedSchemas(t *testing.T, s *Store, version int) {
 		},
 		"brief": {
 			keys: []string{
-				"absender", "absender_adresse", "empfaenger", "datum", "betreff", "aktenzeichen",
-				"ansprechpartner", "kontakt", "frist", "zusammenfassung",
+				"absender", "absender_adresse", "empfaenger", "empfaenger_adresse", "datum", "betreff", "aktenzeichen",
+				"kundennummer", "ansprechpartner", "kontakt", "frist", "dringlichkeit", "handlungsbedarf", "anlagen",
+				"kategorie", "zusammenfassung",
 			},
 			hints: map[string]string{"kontakt": "Telefonnummer oder E-Mail"},
 		},
 		"sonstiges": {
 			keys: []string{
-				"titel", "dokumentart", "aussteller", "empfaenger", "datum", "referenznummer",
-				"betrag", "waehrung", "zusammenfassung", "weitere_angaben",
+				"titel", "dokumentart", "aussteller", "empfaenger", "datum", "gueltig_von", "gueltig_bis",
+				"kuendigungsfrist", "referenznummer", "stunden_menge", "betrag", "waehrung", "unterschrieben_von",
+				"kategorie", "zusammenfassung", "weitere_angaben",
 			},
 			hints: map[string]string{
 				"dokumentart":     "Angebot",
@@ -492,7 +508,7 @@ func TestSchemaChangeMigrates(t *testing.T) {
 		t.Fatalf("Migrationseintrag: %v", mig)
 	}
 	old := e.must(200, "GET", "/v1/types/brief/schema?version=1", "r", nil)
-	if len(old["fields"].([]any)) != 10 {
+	if len(old["fields"].([]any)) != 16 {
 		t.Fatalf("alte Schemafassung: %v", old)
 	}
 	types := e.must(200, "GET", "/v1/types", "r", nil)["types"].([]any)
@@ -675,12 +691,78 @@ func TestRawTables(t *testing.T) {
 	}
 }
 
-type tokenTransport struct{ token string }
+type tokenTransport struct {
+	token  string
+	header http.Header
+}
 
 func (t tokenTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
 	r.Header.Set("Authorization", "Bearer "+t.token)
+	for k, vs := range t.header {
+		for _, v := range vs {
+			r.Header.Add(k, v)
+		}
+	}
 	return http.DefaultTransport.RoundTrip(r)
+}
+
+func (e *testEnv) mcpSession(headers map[string]string) *mcp.ClientSession {
+	e.t.Helper()
+	h := make(http.Header)
+	for k, v := range headers {
+		h.Set(k, v)
+	}
+	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil)
+	session, err := client.Connect(context.Background(), &mcp.StreamableClientTransport{
+		Endpoint:   e.srv.URL + "/mcp",
+		HTTPClient: &http.Client{Transport: tokenTransport{token: "r", header: h}},
+	}, nil)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	e.t.Cleanup(func() { session.Close() })
+	return session
+}
+
+func (e *testEnv) mcpCall(session *mcp.ClientSession, name string, args map[string]any) *mcp.CallToolResult {
+	e.t.Helper()
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: args})
+	if err != nil {
+		e.t.Fatalf("%s: %v", name, err)
+	}
+	return res
+}
+
+func toolText(t *testing.T, res *mcp.CallToolResult) string {
+	t.Helper()
+	if res == nil || len(res.Content) == 0 {
+		t.Fatal("leeres Werkzeugergebnis")
+	}
+	c, ok := res.Content[0].(*mcp.TextContent)
+	if !ok {
+		t.Fatalf("Text erwartet, bekam %T", res.Content[0])
+	}
+	return c.Text
+}
+
+func (e *testEnv) seedRechnung() string {
+	e.t.Helper()
+	id := e.newDoc("rechnung", "Rechnung Huber")
+	e.must(200, "PUT", "/v1/documents/"+id+"/fields", "w", map[string]any{
+		"data": map[string]string{
+			"lieferant": "Müller; GmbH",
+			"brutto":    "148.80",
+			"datum":     "2026-12-11",
+		},
+		"ocr_text": "Rechnungstext",
+		"details": map[string]any{
+			"_warnungen":  []string{"Summe prüfen"},
+			"_sicherheit": map[string]any{"stufe": "niedrig"},
+			"_dateihash":  "abc123",
+		},
+	})
+	return id
 }
 
 func TestMCP(t *testing.T) {
@@ -699,7 +781,7 @@ func TestMCP(t *testing.T) {
 	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil)
 	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{
 		Endpoint:   e.srv.URL + "/mcp",
-		HTTPClient: &http.Client{Transport: tokenTransport{"r"}},
+		HTTPClient: &http.Client{Transport: tokenTransport{token: "r"}},
 	}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -714,13 +796,13 @@ func TestMCP(t *testing.T) {
 	for _, tool := range tools.Tools {
 		names[tool.Name] = true
 	}
-	for _, want := range []string{"search_documents", "get_document", "list_documents", "list_document_types", "get_schema", "get_audit_log"} {
+	for _, want := range []string{"search_documents", "get_document", "list_documents", "list_document_types", "get_schema", "get_audit_log", "get_document_image", "review_document_fields", "export_documents"} {
 		if !names[want] {
 			t.Fatalf("Werkzeug %s fehlt", want)
 		}
 	}
-	if len(names) != 6 {
-		t.Fatalf("erwartet genau sechs Werkzeuge, bekommen %v", names)
+	if len(names) != 9 {
+		t.Fatalf("erwartet genau neun Werkzeuge, bekommen %v", names)
 	}
 
 	call := func(name string, args map[string]any) string {
@@ -823,5 +905,403 @@ func TestBlobSandboxAndNonRaster(t *testing.T) {
 	// Leerer Body wird mit 400 abgewiesen.
 	if s, _ := e.do("POST", "/v1/documents/"+id+"/renditions/original", "w", []byte{}); s != 400 {
 		t.Fatalf("leerer Upload: Status %d, erwartet 400", s)
+	}
+}
+
+func TestMCPScopeCeiling(t *testing.T) {
+	s := &Server{}
+	t.Setenv("KB_MCP_SCOPE", "")
+	t.Setenv("KB_MCP_ALLOW_WRITE", "")
+	req, _ := http.NewRequest(http.MethodPost, "/mcp", nil)
+	if got := s.mcpScopeFor(req); got != "review" {
+		t.Fatalf("Vorgabe: %s", got)
+	}
+	req.Header.Set("X-Skanu-MCP-Scope", "read")
+	if got := s.mcpScopeFor(req); got != "read" {
+		t.Fatalf("Kopfzeile senkt: %s", got)
+	}
+	req.Header.Set("X-Skanu-MCP-Scope", "write")
+	if got := s.mcpScopeFor(req); got != "review" {
+		t.Fatalf("Kopfzeile hebt nicht an: %s", got)
+	}
+	req.Header.Set("X-Skanu-MCP-Scope", "admin")
+	if got := s.mcpScopeFor(req); got != "review" {
+		t.Fatalf("ungültige Kopfzeile: %s", got)
+	}
+
+	t.Setenv("KB_MCP_SCOPE", "read")
+	req.Header.Del("X-Skanu-MCP-Scope")
+	if got := s.mcpScopeFor(req); got != "read" {
+		t.Fatalf("Umgebung read: %s", got)
+	}
+	t.Setenv("KB_MCP_ALLOW_WRITE", "true")
+	if got := s.mcpScopeFor(req); got != "write" {
+		t.Fatalf("ALLOW_WRITE: %s", got)
+	}
+	t.Setenv("KB_MCP_ALLOW_WRITE", "1")
+	req.Header.Set("X-Skanu-MCP-Scope", "review")
+	if got := s.mcpScopeFor(req); got != "review" {
+		t.Fatalf("Kopfzeile unter write: %s", got)
+	}
+
+	s.MCPScope = "read"
+	req.Header.Set("X-Skanu-MCP-Scope", "write")
+	if got := s.mcpScopeFor(req); got != "read" {
+		t.Fatalf("Server.MCPScope bleibt read: %s", got)
+	}
+	s.MCPScope = "write"
+	if got := s.mcpScopeFor(req); got != "write" {
+		t.Fatalf("Server.MCPScope write: %s", got)
+	}
+	req.Header.Set("X-Skanu-MCP-Scope", "READ")
+	if got := s.mcpScopeFor(req); got != "read" {
+		t.Fatalf("Kopfzeile groß: %s", got)
+	}
+}
+
+func TestMCPDocumentImage(t *testing.T) {
+	e := newEnv(t)
+	id := e.newDoc("rechnung", "Scan")
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 4, 3))); err != nil {
+		t.Fatal(err)
+	}
+	e.must(201, "POST", "/v1/documents/"+id+"/renditions/original", "w", buf.Bytes(), "Content-Type", "image/png")
+	session := e.mcpSession(nil)
+
+	res := e.mcpCall(session, "get_document_image", map[string]any{"id": id})
+	if res.IsError || len(res.Content) != 2 {
+		t.Fatalf("Bild: %+v", res)
+	}
+	text := toolText(t, res)
+	if !strings.Contains(text, id) || !strings.Contains(text, `"kind":"original"`) || !strings.Contains(text, `"mime":"image/png"`) {
+		t.Fatalf("Bild-Kurzdaten: %s", text)
+	}
+	img, ok := res.Content[1].(*mcp.ImageContent)
+	if !ok || img.MIMEType != "image/png" || !bytes.Equal(img.Data, buf.Bytes()) {
+		t.Fatalf("ImageContent: ok=%v mime=%v len=%d", ok, img, len(res.Content))
+	}
+
+	missing := e.mcpCall(session, "get_document_image", map[string]any{"id": id, "kind": "cleaned"})
+	if !missing.IsError || !strings.Contains(toolText(t, missing), "nicht gefunden") {
+		t.Fatalf("fehlende Fassung: %+v", missing)
+	}
+}
+
+func fieldVersion(t *testing.T, doc map[string]any) float64 {
+	t.Helper()
+	fields, ok := doc["fields"].(map[string]any)
+	if !ok {
+		t.Fatalf("keine Felder: %v", doc)
+	}
+	v, _ := fields["version"].(float64)
+	return v
+}
+
+func TestMCPReview(t *testing.T) {
+	const readDenied = "Keine Schreib- oder Prüfrechte (MCP-Scope ist read)."
+	const applyDenied = "Direktes Überschreiben erfordert MCP-Scope write; im Modus review nur apply=false möglich."
+
+	e := newScopedEnv(t, "read")
+	id := e.seedRechnung()
+	res := e.mcpCall(e.mcpSession(nil), "review_document_fields", map[string]any{
+		"id": id, "verdict": "ok", "comment": "Sieht gut aus.",
+	})
+	if !res.IsError || toolText(t, res) != readDenied {
+		t.Fatalf("read: %+v %s", res.IsError, toolText(t, res))
+	}
+	if v := fieldVersion(t, e.must(200, "GET", "/v1/documents/"+id, "r", nil)); v != 1 {
+		t.Fatalf("read hat eine Fassung geschrieben: %v", v)
+	}
+
+	e = newScopedEnv(t, "review")
+	id = e.seedRechnung()
+	res = e.mcpCall(e.mcpSession(nil), "review_document_fields", map[string]any{
+		"id": id, "verdict": "korrektur_noetig", "comment": "Lieferant unvollständig",
+		"model":            "claude-opus-5-5",
+		"suggested_fields": map[string]string{"brutto": "99.50"},
+		"apply":            false,
+	})
+	if res.IsError {
+		t.Fatalf("review: %s", toolText(t, res))
+	}
+	doc := e.must(200, "GET", "/v1/documents/"+id, "r", nil)
+	if fieldVersion(t, doc) != 2 {
+		t.Fatalf("Prüffassung: %v", doc["fields"])
+	}
+	fields := doc["fields"].(map[string]any)
+	data := fields["data"].(map[string]any)
+	if data["brutto"] != "148.80" || data["datum"] != "2026-12-11" || data["lieferant"] != "Müller; GmbH" {
+		t.Fatalf("Felder verändert: %v", data)
+	}
+	if fields["ocr_text"] != "Rechnungstext" {
+		t.Fatalf("erkannter Text: %v", fields["ocr_text"])
+	}
+	details := fields["details"].(map[string]any)
+	pr, _ := details["_pruefung"].(map[string]any)
+	if pr["verdict"] != "korrektur_noetig" || pr["comment"] != "Lieferant unvollständig" ||
+		pr["model"] != "claude-opus-5-5" || pr["applied"] != false {
+		t.Fatalf("Prüfung: %v", pr)
+	}
+	if details["_dateihash"] != "abc123" {
+		t.Fatalf("Dateihash verloren: %v", details)
+	}
+	if sicherheit, _ := details["_sicherheit"].(map[string]any); sicherheit["stufe"] != "niedrig" {
+		t.Fatalf("Sicherheit verloren: %v", details["_sicherheit"])
+	}
+	if warn, _ := details["_warnungen"].([]any); len(warn) != 1 || warn[0] != "Summe prüfen" {
+		t.Fatalf("Warnungen verloren: %v", details["_warnungen"])
+	}
+	suggested, _ := pr["suggested_fields"].(map[string]any)
+	if suggested["brutto"] != "99.50" {
+		t.Fatalf("Vorschlag: %v", pr["suggested_fields"])
+	}
+
+	res = e.mcpCall(e.mcpSession(nil), "review_document_fields", map[string]any{
+		"id": id, "verdict": "ok", "comment": "doch übernehmen", "apply": true,
+		"suggested_fields": map[string]string{"brutto": "1.00"},
+	})
+	if !res.IsError || toolText(t, res) != applyDenied {
+		t.Fatalf("apply in review: %+v %s", res.IsError, toolText(t, res))
+	}
+	if v := fieldVersion(t, e.must(200, "GET", "/v1/documents/"+id, "r", nil)); v != 2 {
+		t.Fatalf("abgelehntes apply hat geschrieben: %v", v)
+	}
+
+	// Die Kopfzeile darf write nicht über die Obergrenze review heben.
+	res = e.mcpCall(e.mcpSession(map[string]string{"X-Skanu-MCP-Scope": "write"}), "review_document_fields", map[string]any{
+		"id": id, "verdict": "ok", "comment": "Kopfzeile", "apply": true,
+		"suggested_fields": map[string]string{"brutto": "1.00"},
+	})
+	if !res.IsError || toolText(t, res) != applyDenied {
+		t.Fatalf("angehobene Kopfzeile: %s", toolText(t, res))
+	}
+
+	e = newScopedEnv(t, "write")
+	id = e.seedRechnung()
+	res = e.mcpCall(e.mcpSession(map[string]string{"X-Skanu-Actor": "agent:vision"}), "review_document_fields", map[string]any{
+		"id": id, "verdict": "korrektur_noetig", "comment": "Betrag korrigiert",
+		"model":            "grok-4.7",
+		"suggested_fields": map[string]string{"brutto": "99.50"},
+		"apply":            true,
+	})
+	if res.IsError {
+		t.Fatalf("write: %s", toolText(t, res))
+	}
+	doc = e.must(200, "GET", "/v1/documents/"+id, "r", nil)
+	fields = doc["fields"].(map[string]any)
+	data = fields["data"].(map[string]any)
+	if data["brutto"] != "99.50" || data["datum"] != "2026-12-11" || fields["version"].(float64) != 2 {
+		t.Fatalf("übernommene Felder: %v", fields)
+	}
+	pr = fields["details"].(map[string]any)["_pruefung"].(map[string]any)
+	if pr["applied"] != true || pr["model"] != "grok-4.7" {
+		t.Fatalf("übernommene Prüfung: %v", pr)
+	}
+	old := e.must(200, "GET", "/v1/documents/"+id+"/fields?version=1", "r", nil)
+	if old["data"].(map[string]any)["brutto"] != "148.80" {
+		t.Fatalf("alte Fassung: %v", old["data"])
+	}
+	entries := e.must(200, "GET", "/v1/audit?entity_id="+id, "r", nil)["entries"].([]any)
+	newest := entries[0].(map[string]any)
+	if newest["actor"] != "agent:mcp-pruefer:grok-4.7" || newest["actor_kind"] != "agent" ||
+		newest["reason"] != "Betrag korrigiert" || newest["request_id"] != "agent:vision" ||
+		!strings.Contains(newest["actor"].(string), "grok-4.7") {
+		t.Fatalf("Protokoll: %v", newest)
+	}
+	after := newest["after"].(map[string]any)
+	if after["data"].(map[string]any)["brutto"] != "99.50" {
+		t.Fatalf("Protokoll nachher: %v", after)
+	}
+
+	// write-Obergrenze, Kopfzeile senkt auf read.
+	res = e.mcpCall(e.mcpSession(map[string]string{"X-Skanu-MCP-Scope": "read"}), "review_document_fields", map[string]any{
+		"id": id, "verdict": "ok", "comment": "nur lesen",
+	})
+	if !res.IsError || toolText(t, res) != readDenied {
+		t.Fatalf("gesenkte Kopfzeile: %s", toolText(t, res))
+	}
+}
+
+func TestMCPExport(t *testing.T) {
+	e := newScopedEnv(t, "read")
+	id := e.seedRechnung()
+	e.must(200, "PUT", "/v1/documents/"+id+"/fields", "w", map[string]any{
+		"data": map[string]string{"lieferant": "Müller; GmbH", "brutto": "148.80", "datum": "2026-12-11"},
+		"details": map[string]any{
+			"_warnungen": []string{"Summe prüfen"},
+			"_pruefung":  map[string]any{"verdict": "ok", "comment": "stimmig"},
+			"_dateihash": "abc123",
+		},
+	})
+	session := e.mcpSession(nil)
+
+	raw := toolText(t, e.mcpCall(session, "export_documents", map[string]any{"type": "rechnung", "format": "json"}))
+	var rows []map[string]any
+	if err := json.Unmarshal([]byte(raw), &rows); err != nil {
+		t.Fatalf("JSON: %v %s", err, raw)
+	}
+	if len(rows) != 1 || rows[0]["id"] != id || rows[0]["type"] != "rechnung" || rows[0]["title"] != "Rechnung Huber" {
+		t.Fatalf("Exportzeile: %v", rows)
+	}
+	fields := rows[0]["fields"].(map[string]any)
+	if fields["brutto"] != "148.80" || fields["datum"] != "2026-12-11" {
+		t.Fatalf("JSON bleibt maschinenlesbar: %v", fields)
+	}
+	warn, _ := rows[0]["warnings"].([]any)
+	review, _ := rows[0]["review"].(map[string]any)
+	if len(warn) != 1 || warn[0] != "Summe prüfen" || review["verdict"] != "ok" {
+		t.Fatalf("warnings/review: %v", rows[0])
+	}
+
+	csvText := toolText(t, e.mcpCall(session, "export_documents", map[string]any{"type": "rechnung", "format": "csv"}))
+	if !strings.HasPrefix(csvText, "\uFEFF") {
+		t.Fatal("CSV ohne UTF-8-BOM")
+	}
+	if !strings.Contains(csvText, ";") || !strings.Contains(csvText, ";148,80;") || !strings.Contains(csvText, ";11.12.2026;") {
+		t.Fatalf("CSV: %s", csvText)
+	}
+	if !strings.Contains(csvText, `"Müller; GmbH"`) {
+		t.Fatalf("Semikolon im Feld nicht geschützt: %s", csvText)
+	}
+	if strings.Contains(csvText, "148.80") {
+		t.Fatalf("Betrag noch mit Punkt: %s", csvText)
+	}
+}
+
+func TestBulkImport(t *testing.T) {
+	e := newEnv(t)
+	empty := e.must(201, "POST", "/v1/documents/bulk", "w", map[string]any{"documents": []any{}},
+		"X-Skanu-Actor", "workflow:demo", "X-Skanu-Reason", "leer")
+	if empty["created"].(float64) != 0 || len(empty["doc_ids"].([]any)) != 0 {
+		t.Fatalf("leerer Import: %v", empty)
+	}
+	if s, out := e.do("POST", "/v1/documents/bulk", "r", map[string]any{"documents": []any{}}); s != 403 || errCode(out) != "forbidden" {
+		t.Fatalf("Lese-Schlüssel: %d %v", s, out)
+	}
+
+	docs := make([]map[string]any, 50)
+	for i := 0; i < 50; i++ {
+		item := map[string]any{
+			"type":        "rechnung",
+			"title":       fmt.Sprintf("Demo %02d", i),
+			"source_name": "demo.pdf",
+			"created_at":  fmt.Sprintf("2024-06-01T12:00:%02dZ", i),
+			"data":        map[string]string{"lieferant": "Nordlicht GmbH", "brutto": "12,40"},
+			"ocr_text":    "Rechnungskopien im Ordner",
+		}
+		if i%3 == 1 {
+			item["type"] = "kassenbon"
+			item["data"] = map[string]string{"haendler": "Markthalle", "brutto": "3,50"}
+			item["ocr_text"] = "Bon aus der Markthalle"
+		}
+		docs[i] = item
+	}
+	docs[1]["data"] = map[string]string{"haendler": "Quarzlampe7741", "brutto": "3,50"}
+	docs[3]["ocr_text"] = "Nebelkammer8832 steht im Text"
+	docs[7]["type"] = "gibt-es-nicht"
+	docs[7]["data"] = map[string]string{"zusammenfassung": "Ersatztyp Sonstiges"}
+	docs[7]["details"] = map[string]any{"herkunft": "demo"}
+	docs[8]["created_at"] = ""
+
+	out := e.must(201, "POST", "/v1/documents/bulk", "w", map[string]any{"documents": docs},
+		"X-Skanu-Actor", "workflow:demo", "X-Skanu-Reason", "Demodaten", "X-Skanu-Actor-Kind", "workflow")
+	if out["created"].(float64) != 50 || len(out["doc_ids"].([]any)) != 50 {
+		t.Fatalf("Import: %v", out)
+	}
+	ids := out["doc_ids"].([]any)
+	fallback := e.must(200, "GET", "/v1/documents/"+ids[7].(string), "r", nil)
+	if fallback["type"] != "sonstiges" || fallback["fields"].(map[string]any)["data"].(map[string]any)["zusammenfassung"] != "Ersatztyp Sonstiges" {
+		t.Fatalf("Ersatztyp: %v", fallback)
+	}
+	if fallback["fields"].(map[string]any)["details"].(map[string]any)["herkunft"] != "demo" {
+		t.Fatalf("details: %v", fallback["fields"])
+	}
+	if fallback["fields"].(map[string]any)["schema_version"].(float64) < 1 {
+		t.Fatalf("Schemafassung: %v", fallback["fields"])
+	}
+
+	listed, total, err := e.store.ListDocuments("", 100, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 50 || len(listed) != 50 {
+		t.Fatalf("Liste: %d von %d", len(listed), total)
+	}
+	fieldHits, err := e.store.Search("Quarzlampe7741", "", 10)
+	if err != nil || len(fieldHits) != 1 || fieldHits[0].ID != ids[1].(string) {
+		t.Fatalf("Feldsuche: %v %v", err, fieldHits)
+	}
+	ocrHits, err := e.store.Search("Nebelkammer8832", "", 10)
+	if err != nil || len(ocrHits) != 1 || ocrHits[0].ID != ids[3].(string) {
+		t.Fatalf("OCR-Suche: %v %v", err, ocrHits)
+	}
+	v, err := e.store.AuditVerify()
+	if err != nil || !v.OK || v.Entries != 5 {
+		t.Fatalf("verify: %v %v", err, v)
+	}
+	audit, err := e.store.AuditList(AuditFilter{Action: "document.bulk_import", Limit: 10})
+	if err != nil || len(audit) != 1 || audit[0].Actor != "workflow:demo" || audit[0].EntityID != "bulk" {
+		t.Fatalf("Protokolleintrag: %v %v", err, audit)
+	}
+	var after map[string]any
+	if err := json.Unmarshal(audit[0].After, &after); err != nil || after["count"].(float64) != 50 {
+		t.Fatalf("Protokoll nachher: %v %v", err, after)
+	}
+	byType := after["by_type"].(map[string]any)
+	if byType["sonstiges"].(float64) != 1 || byType["kassenbon"].(float64) != 16 || byType["rechnung"].(float64) != 33 {
+		t.Fatalf("Verteilung: %v", byType)
+	}
+
+	if s, out := e.do("POST", "/v1/documents/bulk", "w", map[string]any{
+		"documents": []any{map[string]any{"type": "rechnung", "title": "kaputt", "created_at": "gestern"}},
+	}); s != 422 || errCode(out) != "invalid_input" {
+		t.Fatalf("ungültiges Datum: %d %v", s, out)
+	}
+	tooMany := make([]BulkDocItem, 5001)
+	_, err = e.store.BulkImportDocuments(context.Background(), SystemActor, tooMany)
+	var ke *Error
+	if !errors.As(err, &ke) || ke.Status != http.StatusUnprocessableEntity || ke.Code != "invalid_input" {
+		t.Fatalf("Obergrenze: %v", err)
+	}
+	again, total, err := e.store.ListDocuments("", 1, 0)
+	if err != nil || total != 50 || len(again) != 1 {
+		t.Fatalf("nach abgelehntem Import: %d %v", total, err)
+	}
+}
+
+func TestBulkImportSpeed(t *testing.T) {
+	e := newEnv(t)
+	items := make([]BulkDocItem, 3000)
+	for i := range items {
+		items[i] = BulkDocItem{
+			TypeID:     "rechnung",
+			Title:      "Tempo",
+			SourceName: "demo.pdf",
+			CreatedAt:  fmt.Sprintf("2024-03-%02dT08:15:00Z", (i%27)+1),
+			Data:       map[string]string{"lieferant": "Speed GmbH", "brutto": "1,00", "rechnungsnummer": fmt.Sprintf("R-%d", i)},
+			OCRText:    "Schnelltest Beleg Nummer " + fmt.Sprint(i),
+		}
+	}
+	start := time.Now()
+	res, err := e.store.BulkImportDocuments(context.Background(), Actor{Name: "workflow:demo", Kind: "workflow", Reason: "Tempo"}, items)
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Created != 3000 || len(res.DocIDs) != 3000 {
+		t.Fatalf("angelegt %d", res.Created)
+	}
+	t.Logf("3.000 Dokumente in %s", elapsed)
+	if elapsed > time.Second {
+		t.Fatalf("zu langsam: %s", elapsed)
+	}
+	v, err := e.store.AuditVerify()
+	if err != nil || !v.OK || v.Entries != 5 {
+		t.Fatalf("verify: %v %v", err, v)
+	}
+	hits, err := e.store.Search("Schnelltest", "rechnung", 5)
+	if err != nil || len(hits) == 0 {
+		t.Fatalf("Suche: %v %v", err, hits)
 	}
 }
