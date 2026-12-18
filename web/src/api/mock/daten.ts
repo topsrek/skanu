@@ -283,14 +283,14 @@ export const vorschlaege: T.Proposal[] = [
 
 // ---------- Agenten ----------
 export const agenten: T.AgentInfo[] = [
-  { name: "workflow-analyst", label: "Workflow-Analyst", description: "Beobachtet Läufe und Rückfragen und ändert Workflows über die Änderungs-API.", model: "grok-5", tools: ["laeufe_statistik", "rueckfragen_lesen", "workflow_lesen", "bausteine_auflisten", "workflow_aenderung_beantragen"], trigger: "Nach jedem 5. Lauf eines Typs, nach jeder beantworteten Rückfrage oder Korrektur, auf Knopfdruck", lastRun: null },
-  { name: "schema-kurator", label: "Schema-Kurator", description: "Hält das Datenschema stimmig, wenn neue Felder und Typen auftauchen.", model: "grok-5", tools: ["kb_schema", "kb_unbekannte_felder", "kb_dokument_lesen", "schema_aenderung_vorschlagen"], trigger: "Wenn ein abgelegtes Dokument Felder außerhalb des Schemas trägt, auf Knopfdruck", lastRun: null },
-  { name: "export-berater", label: "Export-Berater", description: "Schlägt Exportvorlagen vor, die zu den abgelegten Dokumenten passen.", model: "grok-5", tools: ["kb_schema", "kb_auswerten", "export_vorlagen_lesen", "export_vorlage_vorschlagen"], trigger: "Beim Öffnen der Export-Seite, nach 10 neuen Dokumenten eines Typs, auf Knopfdruck", lastRun: null },
-  { name: "dokumenten-chat", label: "Dokumenten-Chat", description: "Beantwortet Fragen zu den abgelegten Dokumenten und belegt jede Aussage.", model: "grok-5", tools: ["kb_schema", "kb_suchen", "kb_dokument_lesen", "kb_auswerten"], trigger: "Nachricht im Chat", lastRun: null },
+  { name: "workflow-analyst", label: "Workflow-Analyst", description: "Beobachtet Läufe und Rückfragen und ändert Workflows über die Änderungs-API.", model: "grok-4.7", tools: ["laeufe_statistik", "rueckfragen_lesen", "workflow_lesen", "bausteine_auflisten", "workflow_aenderung_beantragen"], trigger: "Nach jedem 5. Lauf eines Typs, nach jeder beantworteten Rückfrage oder Korrektur, auf Knopfdruck", lastRun: null },
+  { name: "schema-kurator", label: "Schema-Kurator", description: "Hält das Datenschema stimmig, wenn neue Felder und Typen auftauchen.", model: "grok-4.7", tools: ["kb_schema", "kb_unbekannte_felder", "kb_dokument_lesen", "schema_aenderung_vorschlagen"], trigger: "Wenn ein abgelegtes Dokument Felder außerhalb des Schemas trägt, auf Knopfdruck", lastRun: null },
+  { name: "export-berater", label: "Export-Berater", description: "Schlägt Exportvorlagen vor, die zu den abgelegten Dokumenten passen.", model: "grok-4.7", tools: ["kb_schema", "kb_auswerten", "export_vorlagen_lesen", "export_vorlage_vorschlagen"], trigger: "Beim Öffnen der Export-Seite, nach 10 neuen Dokumenten eines Typs, auf Knopfdruck", lastRun: null },
+  { name: "dokumenten-chat", label: "Dokumenten-Chat", description: "Beantwortet Fragen zu den abgelegten Dokumenten und belegt jede Aussage.", model: "grok-4.7", tools: ["kb_schema", "kb_suchen", "kb_dokument_lesen", "kb_auswerten"], trigger: "Nachricht im Chat", lastRun: null },
 ];
 export const agentLaeufe: T.AgentRun[] = [
   {
-    id: "arun_0003", agent: "workflow-analyst", model: "grok-5", trigger: "nach 5 Läufen (rechnung)", status: "fertig", startedAt: vor(1701), endedAt: vor(1700),
+    id: "arun_0003", agent: "workflow-analyst", model: "grok-4.7", trigger: "nach 5 Läufen (rechnung)", status: "fertig", startedAt: vor(1701), endedAt: vor(1700),
     steps: [
       { step: 1, callId: "c_1", tool: "laeufe_statistik", args: { typ: "rechnung", letzte_n: 10 }, ok: true, summary: "10 Läufe, 4 Rückfragen am Knoten felder, mittlere Sicherheit 0,74", durationMs: 38, logEntryId: "log_0010" },
       { step: 2, callId: "c_2", tool: "rueckfragen_lesen", args: { typ: "rechnung", letzte_n: 10 }, ok: true, summary: "4 Rückfragen, Grund jeweils feld_unsicher (brutto, rechnungsnummer)", durationMs: 22, logEntryId: "log_0011" },
@@ -301,7 +301,7 @@ export const agentLaeufe: T.AgentRun[] = [
     proposals: [], tokensIn: 4210, tokensOut: 310,
   },
   {
-    id: "arun_0006", agent: "workflow-analyst", model: "grok-5", trigger: "nach beantworteter Rückfrage", status: "fertig", startedAt: vor(41), endedAt: vor(40),
+    id: "arun_0006", agent: "workflow-analyst", model: "grok-4.7", trigger: "nach beantworteter Rückfrage", status: "fertig", startedAt: vor(41), endedAt: vor(40),
     steps: [
       { step: 1, callId: "c_1", tool: "laeufe_statistik", args: { typ: "rechnung", letzte_n: 10 }, ok: true, summary: "Knoten umrandung: im Mittel 1,4 s", durationMs: 35, logEntryId: "log_0030" },
       { step: 2, callId: "c_2", tool: "workflow_aenderung_beantragen", args: { typ: "rechnung", basis_fassung: 3, operationen: [{ op: "remove_node", id: "umrandung" }] }, ok: false, summary: "Risiko hoch: Bestätigung nötig, Vorschlag prop_0007 angelegt", durationMs: 48, logEntryId: "log_0031" },
@@ -310,7 +310,7 @@ export const agentLaeufe: T.AgentRun[] = [
     proposals: [{ proposalId: "prop_0007", kind: "workflow", status: "wartet_auf_bestaetigung" }], tokensIn: 3890, tokensOut: 205,
   },
   {
-    id: "arun_0007", agent: "schema-kurator", model: "grok-5", trigger: "Dokument mit unbekanntem Feld abgelegt", status: "fertig", startedAt: vor(26), endedAt: vor(25),
+    id: "arun_0007", agent: "schema-kurator", model: "grok-4.7", trigger: "Dokument mit unbekanntem Feld abgelegt", status: "fertig", startedAt: vor(26), endedAt: vor(25),
     steps: [
       { step: 1, callId: "c_1", tool: "kb_unbekannte_felder", args: { typ: "rechnung" }, ok: true, summary: "zahlungsziel in 4 Dokumenten", durationMs: 19, logEntryId: "log_0034" },
       { step: 2, callId: "c_2", tool: "schema_aenderung_vorschlagen", args: { typ: "rechnung", operationen: [{ op: "feld_hinzufuegen", key: "zahlungsziel" }] }, ok: true, summary: "Vorschlag prop_0008 angelegt", durationMs: 27, logEntryId: "log_0035" },
@@ -350,8 +350,9 @@ export const exportVorlagen: T.ExportVorlage[] = [
   { id: "tpl_0002", name: "Kassenbons nach Händler", docType: "kassenbon", status: "entwurf", author: "agent:export-berater", reason: "Bons werden oft nach Händler gesucht.", columns: [{ field: "haendler", header: "Händler" }, { field: "datum", header: "Datum", format: "datum" }, { field: "brutto", header: "Brutto", format: "betrag" }, { field: "zahlungsart", header: "Zahlungsart" }] },
 ];
 export const einstellungen: T.Einstellungen = {
-  liquidApiKey: "••••9f3c", llmBaseUrl: "https://api.x.ai/v1", llmApiKey: "••••a71d", llmModel: "grok-5",
-  status: { app: "ok", kb: "ok", liquid: "ok", llm: "ok" },
+  settings: { liquidApiKey: "••••9f3c", liquidBaseUrl: "https://api.liquid.ai", llmApiKey: "••••a71d", llmBaseUrl: "https://api.x.ai/v1", llmModel: "grok-4.7", ocrModel: "lfm3-vl-2b", visionModel: "d1.2-ultra" },
+  sources: { liquidApiKey: "einstellungen", liquidBaseUrl: "vorgabe", llmApiKey: "einstellungen", llmBaseUrl: "vorgabe", llmModel: "vorgabe", ocrModel: "vorgabe", visionModel: "vorgabe" },
+  status: { kb: "ok", liquid: "ok", llm: "ok" },
 };
 
 // ---------- Läufe ----------

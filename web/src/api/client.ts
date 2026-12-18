@@ -136,7 +136,7 @@ export function kbBildUrl(doc: T.KbDokument | undefined, art: T.RenditionArt, fa
   const liste = doc?.renditions?.[art];
   if (!liste?.length) return undefined;
   const r = fassung ? liste.find((x) => x.version === fassung) : liste[liste.length - 1];
-  return r ? bildUrl(r.url || `/v1/blobs/${r.sha256}`) : undefined;
+  return r ? bildUrl(`/v1/blobs/${r.sha256}`) : undefined; // Vertrag Abschnitt 8: immer aus dem Hash, nie `url`
 }
 
 // ---------- Endpunkte ----------
@@ -193,7 +193,7 @@ export const api = {
     schema: (typ: string, version?: number) =>
       anfrage<T.KbSchema>("GET", mitAbfrage(`/api/kb/types/${encodeURIComponent(typ)}/schema`, { version })),
     dokumente: (f?: { type?: string; limit?: number; offset?: number }) =>
-      anfrage("GET", mitAbfrage("/api/kb/documents", f)).then((a) => alsListe<T.KbDokumentKurz>(a, "documents")),
+      anfrage("GET", mitAbfrage("/api/kb/documents", f)).then((a) => alsListe<T.KbDokument>(a, "documents")),
     dokument: (id: string) => anfrage<T.KbDokument>("GET", `/api/kb/documents/${encodeURIComponent(id)}`),
     felder: (id: string, version?: number) =>
       anfrage<T.KbFelder>("GET", mitAbfrage(`/api/kb/documents/${encodeURIComponent(id)}/fields`, { version })),
@@ -246,7 +246,8 @@ export const api = {
 
   // Einstellungen
   einstellungen: () => anfrage<T.Einstellungen>("GET", "/api/settings"),
-  einstellungenSpeichern: (e: Partial<T.Einstellungen>) => anfrage<T.Einstellungen>("PUT", "/api/settings", e),
+  /** Flach, z. B. {llmApiKey: "..."}; leerer Wert löscht, maskierte Werte nicht zurückschicken. */
+  einstellungenSpeichern: (e: T.EinstellungenWerte) => anfrage<T.Einstellungen>("PUT", "/api/settings", e),
 };
 
 /** Datei im Browser speichern. */

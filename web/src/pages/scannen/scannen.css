@@ -1,0 +1,378 @@
+.sc-seite {
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-6);
+  max-width: 76rem;
+  min-height: 100%;
+}
+
+/* ---------- Ablagefläche ---------- */
+.sc-ablage {
+  margin: 5px;
+  border: var(--umrandung-staerke) solid var(--farbe-linie-stark);
+  border-radius: var(--radius-1);
+  transition: border-color var(--dauer-normal) var(--kurve-aus);
+}
+.sc-ablage > .passer-ecke {
+  background: var(--farbe-linie-stark);
+  transition: background var(--dauer-normal) var(--kurve-aus);
+}
+.sc-ablage.sc-zieht {
+  border-color: var(--farbe-umrandung);
+}
+.sc-ablage.sc-zieht > .passer-ecke {
+  background: var(--farbe-umrandung);
+}
+.sc-ablage-innen {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: var(--abstand-4);
+  min-height: 21rem;
+  padding: var(--abstand-8);
+  background-color: var(--farbe-flaeche-erhoben);
+}
+.sc-ablage-zeichen {
+  width: 40px;
+  height: 40px;
+  stroke-width: 1.25;
+  color: var(--farbe-text-gedaempft);
+  margin-bottom: auto;
+}
+.sc-ablage-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-1);
+}
+.sc-ablage-text strong {
+  font-size: var(--schrift-groesse-2xl);
+  font-weight: var(--schrift-staerke-fett);
+  letter-spacing: -0.025em;
+  line-height: var(--zeilenhoehe-eng);
+}
+.sc-ablage-wahl {
+  display: flex;
+  align-items: center;
+  gap: var(--abstand-4);
+  flex-wrap: wrap;
+}
+.sc-ablage.sc-klein .sc-ablage-innen {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  min-height: 0;
+  padding: var(--abstand-4) var(--abstand-5);
+}
+.sc-ablage.sc-klein .sc-ablage-zeichen {
+  width: 26px;
+  height: 26px;
+  margin: 0;
+}
+.sc-ablage.sc-klein .sc-ablage-text {
+  flex: 1 1 auto;
+}
+.sc-ablage.sc-klein .sc-ablage-text strong {
+  font-size: var(--schrift-groesse-md);
+  letter-spacing: var(--laufweite-titel);
+}
+
+/* ---------- Rückfrage ---------- */
+.sc-frage {
+  display: grid;
+  grid-template-columns: minmax(0, 17rem) minmax(0, 1fr);
+  gap: var(--abstand-6);
+  padding: var(--abstand-5);
+  background: var(--farbe-flaeche-erhoben);
+  border: var(--linie-fein) solid var(--farbe-signal);
+  border-left-width: 4px;
+  border-radius: var(--radius-2);
+}
+.sc-frage-bild {
+  margin: 5px;
+  padding: var(--abstand-3);
+  border: var(--linie-fein) solid var(--farbe-linie);
+  cursor: zoom-in;
+  align-self: start;
+  background-color: var(--farbe-flaeche-vertieft);
+}
+.sc-frage-bild img {
+  width: 100%;
+  max-height: 19rem;
+  object-fit: contain;
+}
+.sc-frage-satz {
+  font-size: var(--schrift-groesse-lg);
+  font-weight: var(--schrift-staerke-fett);
+  letter-spacing: var(--laufweite-titel);
+  line-height: 1.3;
+  max-width: 40ch;
+}
+.sc-felder {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+  gap: var(--abstand-4);
+}
+.sc-feld {
+  display: flex;
+  flex-direction: column;
+}
+.sc-feld .eingabe {
+  height: 2.5rem;
+  font-size: var(--schrift-groesse-md);
+}
+.sc-feld-gelesen {
+  margin-top: var(--abstand-1);
+}
+.sc-typwahl {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--abstand-2);
+}
+.sc-typwahl legend {
+  padding: 0;
+  width: 100%;
+}
+.sc-typ {
+  display: inline-flex;
+  align-items: center;
+  height: 2.5rem;
+  padding: 0 var(--abstand-4);
+  border: var(--linie-fein) solid var(--farbe-linie-stark);
+  border-radius: var(--radius-2);
+  background: var(--farbe-flaeche-erhoben);
+  font-weight: var(--schrift-staerke-mittel);
+  cursor: pointer;
+}
+.sc-typ:hover {
+  border-color: var(--farbe-text);
+}
+.sc-typ-an {
+  background: var(--farbe-flaeche-invers);
+  border-color: var(--farbe-flaeche-invers);
+  color: var(--farbe-text-invers);
+}
+.sc-typ:has(:focus-visible) {
+  box-shadow: var(--schatten-fokus);
+}
+
+/* ---------- Laufzettel ---------- */
+.sc-lauf-kopf {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--abstand-4);
+  flex-wrap: wrap;
+  padding: var(--abstand-3) var(--abstand-4);
+  border-bottom: var(--linie-fein) solid var(--farbe-linie);
+}
+.sc-lauf-name {
+  font-weight: var(--schrift-staerke-fett);
+  max-width: 28rem;
+}
+.sc-lauf-meta {
+  margin-top: 2px;
+  gap: var(--abstand-3);
+}
+.sc-lauf-rumpf {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--abstand-6);
+  padding: var(--abstand-4);
+}
+.sc-lauf-abgebrochen {
+  opacity: 0.7;
+}
+
+/* Strecke der Knoten: Kästchen wie auf einem Laufzettel, durch eine Linie verbunden */
+.sc-strecke {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: var(--abstand-4);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.sc-knoten {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 6.75rem;
+  padding-right: var(--abstand-2);
+}
+.sc-knoten::before {
+  content: "";
+  position: absolute;
+  top: 10px;
+  left: 22px;
+  right: 0;
+  border-top: var(--linie-fein) solid var(--farbe-linie-stark);
+}
+.sc-knoten:last-child::before {
+  display: none;
+}
+.sc-knoten-feld {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 21px;
+  height: 21px;
+  border: var(--linie-fein) solid var(--farbe-linie-stark);
+  border-radius: var(--radius-1);
+  background: var(--farbe-flaeche-erhoben);
+  margin-bottom: var(--abstand-1);
+}
+.sc-knoten-feld svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2.5;
+}
+.sc-knoten-name {
+  font-size: var(--schrift-groesse-xs);
+  font-weight: var(--schrift-staerke-mittel);
+  line-height: 1.25;
+  color: var(--farbe-text-schwach);
+}
+.sc-knoten-wort {
+  font-family: var(--schrift-daten);
+  font-size: 0.6875rem;
+  color: var(--farbe-text-schwach);
+}
+.sc-knoten-fertig .sc-knoten-feld {
+  border-color: var(--farbe-text);
+  background: var(--farbe-flaeche-invers);
+  color: var(--farbe-text-invers);
+}
+.sc-knoten-fertig .sc-knoten-name,
+.sc-knoten-laeuft .sc-knoten-name,
+.sc-knoten-rueckfrage .sc-knoten-name,
+.sc-knoten-fehler .sc-knoten-name {
+  color: var(--farbe-text);
+}
+.sc-knoten-fertig::before {
+  border-top-color: var(--farbe-text);
+}
+.sc-knoten-laeuft .sc-knoten-feld {
+  border-color: var(--farbe-text);
+  border-width: var(--linie-stark);
+}
+.sc-knoten-laeuft .sc-knoten-wort {
+  color: var(--farbe-text);
+}
+.sc-knoten-uebersprungen .sc-knoten-feld {
+  border-style: dashed;
+  color: var(--farbe-text-schwach);
+}
+.sc-knoten-uebersprungen .sc-knoten-name {
+  text-decoration: line-through;
+}
+.sc-knoten-rueckfrage .sc-knoten-feld {
+  border-color: var(--farbe-signal);
+  background: var(--farbe-signal);
+  color: var(--farbe-aktion-text);
+}
+.sc-knoten-rueckfrage .sc-knoten-wort {
+  color: var(--farbe-signal-text);
+}
+.sc-knoten-fehler .sc-knoten-feld {
+  border-color: var(--farbe-fehler);
+  background: var(--farbe-fehler-flaeche);
+  color: var(--farbe-fehler);
+}
+.sc-knoten-fehler .sc-knoten-wort {
+  color: var(--farbe-fehler);
+}
+
+/* Bildfassungen */
+.sc-bilder {
+  display: flex;
+  gap: var(--abstand-3);
+  flex: none;
+}
+@keyframes sc-erscheinen {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+.sc-bild {
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+  font-size: var(--schrift-groesse-xs);
+  color: var(--farbe-text-gedaempft);
+  text-align: left;
+  animation: sc-erscheinen var(--dauer-langsam) var(--kurve-aus);
+}
+.sc-bild img {
+  width: 4.75rem;
+  height: 6.25rem;
+  object-fit: cover;
+  object-position: top;
+  border: var(--linie-fein) solid var(--farbe-linie);
+  border-radius: var(--radius-1);
+  background: var(--farbe-flaeche-vertieft);
+}
+.sc-bild:hover img {
+  border-color: var(--farbe-text);
+}
+.sc-lauf-fehler {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--abstand-2);
+  padding: var(--abstand-3) var(--abstand-4);
+  border-top: var(--linie-fein) solid var(--farbe-linie);
+  background: var(--farbe-fehler-flaeche);
+  color: var(--farbe-fehler);
+  font-size: var(--schrift-groesse-sm);
+  border-radius: 0 0 var(--radius-2) var(--radius-2);
+}
+
+/* Großansicht */
+.sc-gross {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--abstand-8);
+  background: var(--farbe-ueberlagerung);
+  cursor: zoom-out;
+}
+.sc-gross img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  background: var(--farbe-flaeche-erhoben);
+  border: var(--linie-fein) solid var(--farbe-linie);
+}
+.sc-gross-zu {
+  position: absolute;
+  top: var(--abstand-4);
+  right: var(--abstand-4);
+}
+
+@media (max-width: 900px) {
+  .sc-frage {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sc-lauf-rumpf {
+    flex-direction: column;
+  }
+  .sc-ablage-innen {
+    min-height: 15rem;
+    padding: var(--abstand-5);
+  }
+}

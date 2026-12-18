@@ -1,0 +1,183 @@
+/* Schrittliste: ein Werkzeugaufruf je Zeile, verbunden durch eine senkrechte Linie. */
+.ag-schritte {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ag-schritt {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr) 4.5rem auto;
+  column-gap: var(--abstand-3);
+  align-items: start;
+  padding: var(--abstand-2) 0;
+  font-size: var(--schrift-groesse-sm);
+}
+/* Verbindungslinie zwischen den Nummern */
+.ag-schritt::before {
+  content: "";
+  position: absolute;
+  left: calc(0.75rem - 0.5px);
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--farbe-linie);
+}
+.ag-schritt:first-child::before {
+  top: var(--abstand-3);
+}
+.ag-schritt:last-child::before {
+  bottom: calc(100% - var(--abstand-3));
+}
+.ag-schritt-nr {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.375rem;
+  border: var(--linie-fein) solid var(--farbe-linie-stark);
+  border-radius: var(--radius-1);
+  background: var(--farbe-flaeche-erhoben);
+  font-family: var(--schrift-daten);
+  font-size: var(--schrift-groesse-xs);
+  color: var(--farbe-text-gedaempft);
+}
+.ag-schritt-laeuft .ag-schritt-nr {
+  border-color: var(--farbe-text);
+  color: var(--farbe-text);
+}
+.ag-schritt-schreibt .ag-schritt-nr {
+  border-color: var(--farbe-signal);
+  color: var(--farbe-signal-text);
+}
+.ag-schritt-fehler .ag-schritt-nr {
+  border-color: var(--farbe-fehler);
+  color: var(--farbe-fehler);
+}
+.ag-schritt-rumpf {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-1);
+}
+.ag-schritt-kopf {
+  display: flex;
+  align-items: center;
+  gap: var(--abstand-2);
+  min-width: 0;
+  min-height: 1.375rem;
+}
+.ag-werkzeug {
+  font-weight: 600;
+  color: var(--farbe-text);
+  white-space: nowrap;
+}
+.ag-schreibt {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: var(--schrift-groesse-xs);
+  color: var(--farbe-signal-text);
+  white-space: nowrap;
+}
+.ag-schreibt svg {
+  width: 11px;
+  height: 11px;
+}
+.ag-argumente {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 0 var(--abstand-1);
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font-family: var(--schrift-daten);
+  font-size: var(--schrift-groesse-xs);
+  color: var(--farbe-text-gedaempft);
+  text-align: left;
+}
+.ag-argumente:hover {
+  color: var(--farbe-text);
+}
+.ag-argumente svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+.ag-argumente span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ag-argumente-leer {
+  font-size: var(--schrift-groesse-xs);
+  color: var(--farbe-text-schwach);
+}
+.ag-json {
+  padding: var(--abstand-2) var(--abstand-3);
+  border: var(--linie-fein) solid var(--farbe-linie);
+  border-radius: var(--radius-1);
+  background: var(--farbe-flaeche-vertieft);
+  font-size: var(--schrift-groesse-xs);
+  line-height: 1.55;
+  max-height: 18rem;
+  overflow: auto;
+}
+.ag-ergebnis {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--abstand-1);
+  color: var(--farbe-text);
+}
+.ag-ergebnis svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  margin-top: 3px;
+  color: var(--farbe-erfolg);
+}
+.ag-schritt-laeuft .ag-ergebnis svg {
+  color: var(--farbe-text);
+}
+.ag-schritt-fehler .ag-ergebnis,
+.ag-schritt-fehler .ag-ergebnis svg {
+  color: var(--farbe-fehler);
+}
+.ag-schritt-dauer {
+  font-family: var(--schrift-daten);
+  font-size: var(--schrift-groesse-xs);
+  color: var(--farbe-text-gedaempft);
+  text-align: right;
+  white-space: nowrap;
+  padding-top: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.ag-schritt-verweis {
+  min-width: 3.5rem;
+  display: flex;
+  justify-content: flex-end;
+}
+/* Ein eben hinzugekommener Schritt blendet kurz auf */
+@keyframes ag-herein {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.ag-schritt {
+  animation: ag-herein var(--dauer-normal) var(--kurve-aus);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ag-schritt {
+    animation: none;
+  }
+}

@@ -91,7 +91,7 @@ export interface ChangeResult {
 }
 
 // ---------- Läufe und Rückfragen ----------
-export type RunStatus = "laeuft" | "wartet_auf_antwort" | "fertig" | "fehler";
+export type RunStatus = "laeuft" | "wartet_auf_antwort" | "fertig" | "fehler" | "abgebrochen";
 export type NodeStatus = "wartet" | "laeuft" | "fertig" | "uebersprungen" | "rueckfrage" | "fehler";
 
 export interface Value {
@@ -250,7 +250,8 @@ export type EreignisTyp =
   | "agent.proposal"
   | "agent.finished"
   | "agent.failed"
-  | "log.appended";
+  | "log.appended"
+  | "document.corrected";
 
 export interface Ereignis<D = Record<string, any>> {
   seq: number;
@@ -293,7 +294,7 @@ export interface KbRendition {
   size: number;
   width?: number;
   height?: number;
-  url: string; // "/v1/blobs/<sha>"
+  url?: string; // nicht benutzen: Adresse immer aus sha256 bauen (kbBildUrl)
   created_by: string;
   created_at: string;
   meta?: Record<string, unknown>;
@@ -373,6 +374,8 @@ export interface LogVerify {
   ok: boolean;
   entries: number;
   head?: string;
+  /** Auch das Protokoll der App ist per Hash verkettet. */
+  app?: { ok: boolean; entries: number; head?: string };
   firstBadSeq?: number;
   message?: string;
 }
@@ -405,13 +408,22 @@ export interface ExportAuftrag {
 
 // ---------- Einstellungen, Zustand ----------
 export type AnbindungStatus = "ok" | "fehlt" | "fehler";
-export interface Einstellungen {
-  liquidApiKey?: string; // maskiert: "••••1a2b"
-  llmBaseUrl?: string;
+/** Werte der Einstellungen. Schlüssel kommen maskiert zurück ("••••1a2b"); PUT nimmt die Werte flach, leer löscht. */
+export interface EinstellungenWerte {
+  liquidApiKey?: string;
+  liquidBaseUrl?: string;
   llmApiKey?: string;
+  llmBaseUrl?: string;
   llmModel?: string;
+  ocrModel?: string;
+  visionModel?: string;
+  [k: string]: string | undefined;
+}
+export interface Einstellungen {
+  settings: EinstellungenWerte;
+  /** Woher der Wert stammt: "einstellungen" | "umgebung" | "vorgabe" | "". */
+  sources?: Record<string, string>;
   status?: Record<string, AnbindungStatus>;
-  [k: string]: unknown;
 }
 export interface Health {
   app: string;

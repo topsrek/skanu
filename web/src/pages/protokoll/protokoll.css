@@ -1,0 +1,309 @@
+/* Protokoll: eine dichte, lesbare Liste. Linien statt Schatten, Daten in Dicktenschrift. */
+.pr-seite {
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-5);
+  max-width: 96rem;
+}
+
+/* ---------- Hash-Kette ---------- */
+.pr-kette {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--abstand-5);
+  padding: var(--abstand-4) 0 var(--abstand-4) var(--abstand-4);
+  border-left: var(--linie-stark) solid var(--farbe-text);
+}
+.pr-kette-inhalt {
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-2);
+  min-width: 0;
+}
+.pr-kette-zeile {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--abstand-2) var(--abstand-3);
+  font-size: var(--schrift-groesse-basis);
+}
+.pr-kette-zeile > svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  color: var(--farbe-erfolg);
+}
+.pr-kette-zeile strong {
+  font-weight: var(--schrift-staerke-fett);
+}
+.pr-kette-bruch,
+.pr-kette-bruch > svg {
+  color: var(--farbe-fehler);
+}
+.pr-kette-bruch {
+  padding: var(--abstand-2) var(--abstand-3);
+  background: var(--farbe-fehler-flaeche);
+  border: var(--linie-fein) solid var(--farbe-fehler);
+  border-radius: var(--radius-2);
+}
+.pr-hash {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--abstand-1);
+  font-family: var(--schrift-daten);
+  font-size: var(--schrift-groesse-sm);
+  color: var(--farbe-text-gedaempft);
+  padding: 1px var(--abstand-2);
+  border: var(--linie-fein) solid var(--farbe-linie);
+  border-radius: var(--radius-1);
+  background: var(--farbe-flaeche-erhoben);
+}
+.pr-hash svg {
+  width: 12px;
+  height: 12px;
+}
+.pr-kette-text {
+  font-size: var(--schrift-groesse-sm);
+  color: var(--farbe-text-gedaempft);
+  max-width: 78ch;
+}
+
+/* ---------- Filter ---------- */
+.pr-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--abstand-3);
+}
+.pr-filter label {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.pr-filter .auswahl {
+  min-width: 9.5rem;
+}
+.pr-filter .eingabe {
+  width: 12rem;
+}
+.pr-filter-suche {
+  flex: 1 1 14rem;
+}
+.pr-filter-suche .eingabe {
+  width: 100%;
+}
+
+/* ---------- Liste ---------- */
+.pr-liste {
+  overflow: hidden;
+}
+.pr-kopf,
+.pr-zeile {
+  display: grid;
+  grid-template-columns: 1.25rem 8.75rem minmax(8.5rem, 11rem) minmax(13rem, 1.5fr) minmax(10rem, 1.1fr) minmax(8rem, 1.6fr);
+  column-gap: var(--abstand-3);
+  align-items: center;
+  padding: var(--abstand-2) var(--abstand-3);
+}
+.pr-kopf {
+  background: var(--farbe-flaeche-vertieft);
+  border-bottom: var(--linie-fein) solid var(--farbe-linie);
+  color: var(--farbe-text-gedaempft);
+  font-size: var(--schrift-groesse-xs);
+  font-weight: var(--schrift-staerke-mittel);
+}
+.pr-eintrag {
+  border-bottom: var(--linie-fein) solid var(--farbe-linie);
+  border-left: var(--linie-stark) solid transparent;
+}
+.pr-eintrag:last-child {
+  border-bottom: 0;
+}
+/* Agenten fallen auf: Zinnober am Rand, weil hier ein Agent gehandelt hat */
+.pr-art-agent {
+  border-left-color: var(--farbe-signal);
+}
+.pr-zeile {
+  cursor: pointer;
+  font-size: var(--schrift-groesse-sm);
+  min-height: 2.375rem;
+}
+.pr-zeile:hover,
+.pr-offen > .pr-zeile {
+  background: var(--farbe-flaeche-vertieft);
+}
+.pr-zeile:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--farbe-fokus);
+  border-radius: 0;
+}
+.pr-pfeil {
+  display: flex;
+  color: var(--farbe-text-schwach);
+}
+.pr-pfeil svg {
+  width: 14px;
+  height: 14px;
+}
+.pr-zeit {
+  white-space: nowrap;
+  color: var(--farbe-text-gedaempft);
+  font-variant-numeric: tabular-nums;
+}
+.pr-wer {
+  min-width: 0;
+  overflow: hidden;
+}
+.pr-was {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 var(--abstand-2);
+  min-width: 0;
+}
+.pr-was-name {
+  font-weight: var(--schrift-staerke-mittel);
+}
+.pr-was-roh {
+  color: var(--farbe-text-schwach);
+  font-size: var(--schrift-groesse-xs);
+}
+.pr-was-allein {
+  color: var(--farbe-text);
+  font-size: var(--schrift-groesse-sm);
+}
+.pr-werkzeug {
+  font-size: var(--schrift-groesse-xs);
+  padding: 0 var(--abstand-1);
+  border: var(--linie-fein) solid var(--farbe-linie);
+  border-radius: var(--radius-1);
+  color: var(--farbe-text);
+}
+.pr-worauf {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pr-kennung {
+  font-family: var(--schrift-daten);
+  font-size: var(--schrift-groesse-sm);
+}
+.pr-warum {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--farbe-text-gedaempft);
+}
+.pr-offen .pr-warum {
+  white-space: normal;
+}
+
+/* Neu eingetroffen: kurz auf Signalfläche */
+@keyframes pr-neu {
+  0%,
+  55% {
+    background: var(--farbe-signal-flaeche);
+  }
+  100% {
+    background: transparent;
+  }
+}
+.pr-neu {
+  animation: pr-neu 6s var(--kurve-aus) both;
+}
+/* Ziel eines Verweises: bleibt markiert */
+.pr-ziel {
+  border-left-color: var(--farbe-signal);
+  box-shadow: inset 0 0 0 1px var(--farbe-signal);
+}
+.pr-ziel > .pr-zeile {
+  background: var(--farbe-signal-flaeche);
+}
+
+/* ---------- Aufgeklappt ---------- */
+.pr-einzelheiten {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--abstand-4) var(--abstand-6);
+  padding: var(--abstand-4) var(--abstand-4) var(--abstand-5) calc(1.25rem + var(--abstand-3) * 2);
+  border-top: var(--linie-fein) solid var(--farbe-linie);
+  background: var(--farbe-flaeche);
+}
+.pr-block {
+  min-width: 0;
+}
+.pr-block h4,
+.pr-kenndaten dt {
+  font-size: var(--schrift-groesse-xs);
+  font-weight: var(--schrift-staerke-mittel);
+  color: var(--farbe-text-gedaempft);
+}
+.pr-block h4 {
+  margin-bottom: var(--abstand-2);
+}
+.pr-block p {
+  font-size: var(--schrift-groesse-sm);
+  max-width: 70ch;
+}
+.pr-json {
+  max-height: 22rem;
+  overflow: auto;
+  padding: var(--abstand-3);
+  border: var(--linie-fein) solid var(--farbe-linie);
+  border-radius: var(--radius-1);
+  background: var(--farbe-flaeche-vertieft);
+  font-size: var(--schrift-groesse-xs);
+  line-height: 1.55;
+}
+.pr-kenndaten {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--abstand-1) var(--abstand-2);
+  margin: 0;
+  padding-top: var(--abstand-3);
+  border-top: var(--linie-fein) dashed var(--farbe-linie);
+  align-items: baseline;
+}
+.pr-kenndaten dd {
+  margin: 0 var(--abstand-4) 0 0;
+  font-family: var(--schrift-daten);
+  font-size: var(--schrift-groesse-xs);
+}
+
+.pr-fuss {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--abstand-4);
+}
+
+@media (max-width: 1100px) {
+  .pr-kopf {
+    display: none;
+  }
+  .pr-zeile {
+    grid-template-columns: 1.25rem 8.75rem minmax(0, 1fr) minmax(0, 1.4fr);
+    row-gap: var(--abstand-1);
+  }
+  .pr-worauf {
+    grid-column: 3 / 4;
+  }
+  .pr-warum {
+    grid-column: 4 / 5;
+  }
+  .pr-einzelheiten {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pr-kette {
+    flex-direction: column;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pr-neu {
+    animation: none;
+    background: var(--farbe-signal-flaeche);
+  }
+}

@@ -149,6 +149,7 @@ export const STATUS_NAMEN: Record<string, string> = {
   rueckfrage: "Rückfrage",
   wartet_auf_antwort: "wartet auf Antwort",
   fehler: "Fehler",
+  abgebrochen: "verworfen",
   offen: "offen",
   angenommen: "angenommen",
   abgelehnt: "abgelehnt",

@@ -33,6 +33,7 @@ const STATUS_ART: Record<string, { klasse: string; icon: typeof Check }> = {
   fehler: { klasse: "marke-fehler", icon: AlertTriangle },
   fehlt: { klasse: "marke-warnung", icon: AlertTriangle },
   abgelehnt: { klasse: "marke-fehler", icon: X },
+  abgebrochen: { klasse: "", icon: X },
 };
 /** Zustand als Schild: immer Zeichen und Wort, nie nur Farbe. */
 export function StatusMarke({ status, text }: { status?: string | null; text?: string }) {

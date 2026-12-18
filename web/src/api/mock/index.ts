@@ -21,12 +21,12 @@ function protokoll(e: Parameters<typeof D.protokollieren>[0]) {
 const BEISPIELE = [
   { typ: "rechnung", lieferant: "Gärtnerei Immergrün", netto: "210.00", ust: "42.00", brutto: "252.00", unsicher: true },
   { typ: "rechnung", lieferant: "Druckerei Schwarz & Söhne", netto: "340.00", ust: "68.00", brutto: "408.00", unsicher: false },
-  { typ: "rechnung", lieferant: "Reinigung Blitzblank", netto: "75.00", ust: "15.00", brutto: "90.00", unsicher: false },
+  { typ: "rechnung", lieferant: "Reinigung Blitzblank", netto: "75.00", ust: "15.00", brutto: "90.00", unsicher: false, typFrage: true },
 ];
 let beispielNr = 0;
 
 async function laufSpielen(run: T.Run, b: (typeof BEISPIELE)[number], nr: number) {
-  const g = run.workflow!;
+  const g = (run.workflow ?? (run as any)._graph) as T.Workflow;
   const datum = "2026-12-17";
   const bild: D.BelegBild = { titel: b.lieferant, zeilen: [["Rechnung Nr.", `2026-${nr}`], ["Datum", "17.12.2026"], ["Netto", b.netto.replace(".", ",")], ["USt 20 %", b.ust.replace(".", ",")], ["Brutto", b.brutto.replace(".", ",") + " €"]], rahmen: 4 };
   const sha = (nr.toString(16) + "c0ffee").padEnd(63, "ab");
@@ -36,6 +36,27 @@ async function laufSpielen(run: T.Run, b: (typeof BEISPIELE)[number], nr: number
     confidence: unsicher ? 0.71 : 0.93,
     fields: Object.fromEntries(Object.entries(felder).map(([k, v]) => [k, { value: k === "brutto" && unsicher ? v.replace(/^2/, "7") : v, confidence: k === "brutto" && unsicher ? 0.52 : 0.94 }])),
   });
+  if ((b as any).typFrage && !run.docType) {
+    // Vorstufe: Typ nicht sicher, Rückfrage vor der Wahl des Workflows (Vertrag Abschnitt 8).
+    senden("run.started", { runId: run.id, status: "laeuft", data: { fileName: run.fileName } });
+    run.nodes = { vorstufe: { status: "laeuft", started: D.jetzt() } };
+    senden("node.started", { runId: run.id, nodeId: "vorstufe", status: "laeuft" });
+    await warte(900);
+    const frage: T.Question = { text: "Der Dokumententyp ist nicht sicher erkannt. Was ist das?", image: `blob:${bilder.original}`, reason: "typ_unbekannt" };
+    Object.assign(run.nodes.vorstufe, { status: "rueckfrage", question: frage });
+    run.status = "wartet_auf_antwort";
+    senden("node.waiting", { runId: run.id, nodeId: "vorstufe", status: "rueckfrage", data: { question: frage } });
+    await new Promise<void>((weiter) => wartende.set(run.id, weiter));
+    if (run.nodes.vorstufe.answer?.action === "verwerfen") {
+      run.status = "abgebrochen"; run.endedAt = D.jetzt();
+      senden("run.finished", { runId: run.id, status: "abgebrochen", data: { status: "abgebrochen", fileName: run.fileName } });
+      return;
+    }
+    Object.assign(run.nodes.vorstufe, { status: "fertig", ended: D.jetzt() });
+    Object.assign(run, { status: "laeuft", docType: run.nodes.vorstufe.answer?.docType ?? b.typ, workflowId: g.id, version: g.version, workflow: g });
+    for (const n of g.nodes) run.nodes[n.id] = { status: "wartet" };
+    senden("node.finished", { runId: run.id, nodeId: "vorstufe", status: "fertig", data: { outputs: { typ: { type: "typ", data: run.docType } } } });
+  }
   senden("run.started", { runId: run.id, status: "laeuft", data: { fileName: run.fileName, docType: run.docType, workflowId: run.workflowId, version: run.version } });
   protokoll({ source: "app", actor: "user:peter", action: "run.start", entityType: "run", entityId: run.id, data: { fileName: run.fileName, docType: run.docType }, runId: run.id });
 
@@ -72,8 +93,8 @@ async function laufSpielen(run: T.Run, b: (typeof BEISPIELE)[number], nr: number
       const a = run.nodes[n.id].answer;
       if (a?.action === "verwerfen") {
         setze(n.id, { status: "fertig", ended: D.jetzt() });
-        run.status = "fehler"; run.endedAt = D.jetzt();
-        senden("run.finished", { runId: run.id, status: "fehler", data: { status: "fehler", fileName: run.fileName, docType: run.docType } });
+        run.status = "abgebrochen"; run.endedAt = D.jetzt();
+        senden("run.finished", { runId: run.id, status: "abgebrochen", data: { status: "abgebrochen", fileName: run.fileName, docType: run.docType } });
         return;
       }
       Object.assign(felder, a?.fields ?? {});
@@ -105,10 +126,15 @@ function scanStarten(form: FormData): { runs: T.RunSummary[] } {
     const ablage = D.workflows[b.typ];
     const g = D.kopie(ablage.fassungen[ablage.fassungen.length - 1].graph);
     const nr = 3400 + beispielNr;
-    const run: T.Run = {
-      id: D.neueId("run"), fileName: datei.name ?? `datei_${i + 1}.jpg`, docType: b.typ, workflowId: g.id, version: g.version, status: "laeuft", startedAt: D.jetzt(),
-      nodes: Object.fromEntries(g.nodes.map((n) => [n.id, { status: "wartet" as T.NodeStatus }])), workflow: g,
-    };
+    const vorgabe = form.get("docType") as string | null;
+    const fragtTyp = (b as any).typFrage && !vorgabe;
+    const run: T.Run = fragtTyp
+      ? { id: D.neueId("run"), fileName: datei.name ?? `datei_${i + 1}.jpg`, status: "laeuft", startedAt: D.jetzt(), nodes: {} }
+      : {
+          id: D.neueId("run"), fileName: datei.name ?? `datei_${i + 1}.jpg`, docType: b.typ, workflowId: g.id, version: g.version, status: "laeuft", startedAt: D.jetzt(),
+          nodes: Object.fromEntries(g.nodes.map((n) => [n.id, { status: "wartet" as T.NodeStatus }])), workflow: g,
+        };
+    (run as any)._graph = g;
     D.laeufe.unshift(run);
     runs.push({ id: run.id, fileName: run.fileName, status: run.status });
     setTimeout(() => void laufSpielen(run, b, nr), 300 + i * 500);
@@ -214,7 +240,7 @@ export async function chat(conversationId: string, message: string, beiEreignis:
   const id = D.neueId("arun");
   const um = { agentRunId: id };
   const e = (type: T.EreignisTyp, data: any) => beiEreignis({ seq: ++seq, type, at: D.jetzt(), ...um, data });
-  e("agent.started", { agentRunId: id, agent: "dokumenten-chat", model: "grok-5", trigger: "Nachricht im Chat" });
+  e("agent.started", { agentRunId: id, agent: "dokumenten-chat", model: "grok-4.7", trigger: "Nachricht im Chat" });
   await warte(500);
   const rechnungen = D.dokumente.filter((d) => d.type === "rechnung");
   const summe = rechnungen.reduce((s, d) => s + Number(d.fields?.data.brutto ?? 0), 0);
@@ -368,7 +394,8 @@ export async function anfrage(methode: string, pfadMitAbfrage: string, body?: an
     if (t[1] === "documents") {
       if (t.length === 2) {
         const typ = q.get("type");
-        return { documents: D.dokumente.filter((d) => !typ || d.type === typ).slice(Number(q.get("offset") ?? 0), Number(q.get("offset") ?? 0) + limit).map(({ renditions, fields, field_versions, ...rest }) => ({ ...rest, fields_version: fields?.version, data: fields?.data })) };
+        const alle = D.dokumente.filter((d) => !typ || d.type === typ);
+        return { documents: D.kopie(alle.slice(Number(q.get("offset") ?? 0), Number(q.get("offset") ?? 0) + limit)), total: alle.length };
       }
       const doc = D.dokumente.find((d) => d.id === t[2]);
       if (!doc) throw fehler(404, "not_found", "Dieses Dokument gibt es nicht.");
@@ -381,6 +408,7 @@ export async function anfrage(methode: string, pfadMitAbfrage: string, body?: an
           doc.fields = neu; doc.field_versions = liste.map((x) => x.version); doc.updated_at = neu.created_at;
           const geaendert = Object.keys(neu.data).filter((k) => neu.data[k] !== alt.data[k]);
           protokoll({ source: "kb", actor: "user:peter", action: "fields.write", entityType: "fields", entityId: doc.id, reason: body.reason ?? "Korrektur in der Wissensbasis", before: Object.fromEntries(geaendert.map((k) => [k, alt.data[k]])), after: Object.fromEntries(geaendert.map((k) => [k, neu.data[k]])) });
+          senden("document.corrected", { data: { docId: doc.id, docType: doc.type, changed: geaendert.map((k) => ({ field: k, before: alt.data[k], after: neu.data[k] })) } });
           return D.kopie(neu);
         }
         const v = q.get("version") ? Number(q.get("version")) : liste[liste.length - 1].version;
@@ -415,7 +443,7 @@ export async function anfrage(methode: string, pfadMitAbfrage: string, body?: an
   }
 
   if (t[0] === "log") {
-    if (t[1] === "verify") return { ok: true, entries: D.protokoll.filter((p) => p.source === "kb").length + 400, head: "9c41e07ab35e18f2c41d07ab35e189f2c41d07ab35e18d07ab35e189f2c41d07a" };
+    if (t[1] === "verify") return { ok: true, entries: D.protokoll.filter((p) => p.source === "kb").length + 400, head: "9c41e07ab35e18f2c41d07ab35e189f2c41d07ab35e18d07ab35e189f2c41d07a", app: { ok: true, entries: D.protokoll.filter((p) => p.source === "app").length + 80, head: "41d07ab35e189f2c41d07ab35e18d07ab35e189f2c41d07a9c41e07ab35e18f2c" } };
     const s = (q.get("q") ?? "").toLowerCase();
     const quelle = q.get("source");
     return {
@@ -447,8 +475,13 @@ export async function anfrage(methode: string, pfadMitAbfrage: string, body?: an
 
   if (t[0] === "settings") {
     if (M === "PUT") {
-      const maske = (w?: string) => (w && !w.startsWith("•") ? "••••" + w.slice(-4) : w);
-      Object.assign(D.einstellungen, body, { liquidApiKey: maske(body.liquidApiKey) ?? D.einstellungen.liquidApiKey, llmApiKey: maske(body.llmApiKey) ?? D.einstellungen.llmApiKey });
+      for (const [k, v] of Object.entries(body as Record<string, string>)) {
+        if (typeof v === "string" && v.startsWith("•")) continue;
+        D.einstellungen.settings[k] = k.endsWith("ApiKey") && v ? "••••" + v.slice(-4) : v;
+        D.einstellungen.sources![k] = v ? "einstellungen" : "";
+        if (k === "liquidApiKey") D.einstellungen.status!.liquid = v ? "ok" : "fehlt";
+        if (k === "llmApiKey") D.einstellungen.status!.llm = v ? "ok" : "fehlt";
+      }
       protokoll({ source: "app", actor: "user:peter", action: "settings.update", entityType: "settings", entityId: "einstellungen", data: { felder: Object.keys(body) } });
     }
     return D.kopie(D.einstellungen);

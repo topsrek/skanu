@@ -8,7 +8,7 @@ type Hoerer = (e: Ereignis) => void;
 const TYPEN: EreignisTyp[] = [
   "run.started", "run.finished", "node.started", "node.finished", "node.skipped", "node.failed", "node.waiting",
   "question.answered", "workflow.changed", "agent.started", "agent.tool_call", "agent.tool_result", "agent.text",
-  "agent.citation", "agent.proposal", "agent.finished", "agent.failed", "log.appended",
+  "agent.citation", "agent.proposal", "agent.finished", "agent.failed", "log.appended", "document.corrected",
 ];
 
 const hoerer = new Set<Hoerer>();

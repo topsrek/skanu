@@ -1,10 +1,429 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { Link } from "react-router-dom";
+import { AlertTriangle, ArrowRight, Check, FileUp, LoaderCircle, MessageCircleQuestion, Minus, Upload, X } from "lucide-react";
+import { api, bildUrl } from "@/api/client";
+import type { Answer, KbSchema, KbTyp, NodeState, Run } from "@/api/types";
 import { Seite } from "@/components/Layout";
-import { Leer } from "@/components/bausteine";
+import { Fehler, Laedt, Passermarken, Sicherheit, StatusMarke, Zeit } from "@/components/bausteine";
+import { useAbfrage, meldung } from "@/lib/abfrage";
+import { frageFelder } from "@/lib/felder";
+import { GRUND_NAMEN, bausteinName, dauer, doktyp, feldName, feldwert, feldwertRoh, prozent } from "@/lib/format";
+import { bilderAus, knotenFolge, offeneFrage, useLaeufe, type LaufBild } from "./laeufe";
+import "./scannen.css";
+
+const ERLAUBT = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
+const ENDUNGEN = /\.(jpe?g|png|webp|pdf)$/i;
 
 export default function Scannen() {
+  const { laeufe, laedt, fehler, anlegen, beantwortet } = useLaeufe();
+  const typen = useAbfrage(() => api.kb.typen(), []);
+  const [zieht, setZieht] = useState(false);
+  const [sendet, setSendet] = useState(false);
+  const [meld, setMeld] = useState<string>();
+  const [typVorgabe, setTypVorgabe] = useState("");
+  const [gross, setGross] = useState<{ url: string; titel: string }>();
+  const eingabe = useRef<HTMLInputElement>(null);
+  const tiefe = useRef(0);
+
+  const hochladen = useCallback(
+    async (liste: FileList | File[] | null) => {
+      const alle = Array.from(liste ?? []);
+      const dateien = alle.filter((d) => ERLAUBT.includes(d.type) || ENDUNGEN.test(d.name));
+      if (!dateien.length) {
+        if (alle.length) setMeld("Angenommen werden JPEG, PNG, WebP und PDF.");
+        return;
+      }
+      setMeld(alle.length > dateien.length ? `${alle.length - dateien.length} Datei(en) übersprungen: nur JPEG, PNG, WebP und PDF.` : undefined);
+      setSendet(true);
+      try {
+        anlegen(await api.scan(dateien, typVorgabe || undefined));
+      } catch (f) {
+        setMeld(`Hochladen fehlgeschlagen: ${meldung(f)}`);
+      } finally {
+        setSendet(false);
+      }
+    },
+    [anlegen, typVorgabe],
+  );
+
+  // Dateien dürfen überall auf der Seite fallen gelassen werden.
+  const ziehen = {
+    onDragEnter: (e: DragEvent) => {
+      if (!e.dataTransfer.types.includes("Files")) return;
+      e.preventDefault();
+      tiefe.current++;
+      setZieht(true);
+    },
+    onDragOver: (e: DragEvent) => {
+      if (e.dataTransfer.types.includes("Files")) e.preventDefault();
+    },
+    onDragLeave: () => {
+      tiefe.current = Math.max(0, tiefe.current - 1);
+      if (!tiefe.current) setZieht(false);
+    },
+    onDrop: (e: DragEvent) => {
+      e.preventDefault();
+      tiefe.current = 0;
+      setZieht(false);
+      void hochladen(e.dataTransfer.files);
+    },
+  };
+
+  const fragen = laeufe.map((l) => ({ lauf: l, offen: offeneFrage(l) })).filter((x) => x.offen);
+  const klein = laeufe.length > 0;
+
   return (
-    <Seite titel="Scannen" text="Dateien hineinziehen, der Workflow läuft Knoten für Knoten.">
-      <Leer titel="Diese Seite entsteht gerade." />
+    <Seite
+      titel="Scannen"
+      text="Dateien hineinziehen. Jede Datei läuft Knoten für Knoten durch ihren Workflow; ist etwas unsicher, fragt skanu hier nach."
+    >
+      <div className="sc-seite" {...ziehen}>
+        <div className={`sc-ablage passer${zieht ? " sc-zieht" : ""}${klein ? " sc-klein" : ""}`}>
+          <Passermarken />
+          <div className="sc-ablage-innen raster">
+            <FileUp aria-hidden="true" className="sc-ablage-zeichen" />
+            <div className="sc-ablage-text">
+              <strong>{zieht ? "Loslassen, dann geht es los" : "Belege hierher ziehen"}</strong>
+              <span className="gedaempft klein">Mehrere Dateien auf einmal. JPEG, PNG, WebP oder PDF.</span>
+            </div>
+            <div className="sc-ablage-wahl">
+              <label className="klein gedaempft reihe">
+                Typ
+                <select className="auswahl" value={typVorgabe} onChange={(e) => setTypVorgabe(e.target.value)}>
+                  <option value="">selbst erkennen</option>
+                  {(typen.daten ?? []).map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button type="button" className="knopf" onClick={() => eingabe.current?.click()} disabled={sendet}>
+                {sendet ? <LoaderCircle className="dreht" aria-hidden="true" /> : <Upload aria-hidden="true" />}
+                Dateien wählen
+              </button>
+            </div>
+            <input
+              ref={eingabe}
+              type="file"
+              multiple
+              accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf"
+              className="nur-vorleser"
+              tabIndex={-1}
+              onChange={(e) => {
+                void hochladen(e.target.files);
+                e.target.value = "";
+              }}
+            />
+          </div>
+        </div>
+
+        {meld ? <Fehler text={meld} /> : null}
+        {fehler ? <Fehler text={`Läufe nicht ladbar: ${fehler}`} /> : null}
+
+        {fragen.length > 0 ? (
+          <section className="stapel" aria-label="Rückfragen">
+            <h2 className="reihe">
+              <MessageCircleQuestion aria-hidden="true" width={18} height={18} />
+              {fragen.length === 1 ? "Eine Rückfrage" : `${fragen.length} Rückfragen`}
+            </h2>
+            {fragen.map(({ lauf, offen }, i) => (
+              <Rueckfrage key={`${lauf.id}/${offen!.nodeId}`} erste={i === 0} lauf={lauf} nodeId={offen!.nodeId} typen={typen.daten ?? []} beiAntwort={() => beantwortet(lauf.id, offen!.nodeId)} beiBild={setGross} />
+            ))}
+          </section>
+        ) : null}
+
+        <section className="stapel" aria-label="Läufe">
+          {klein ? <h2>Läufe</h2> : null}
+          {laedt && !klein ? <Laedt text="Läufe werden geladen" /> : null}
+          {laeufe.map((l) => (
+            <Laufzettel key={l.id} lauf={l} beiBild={setGross} />
+          ))}
+        </section>
+      </div>
+
+      {gross ? (
+        <div className="sc-gross" role="dialog" aria-label={gross.titel} onClick={() => setGross(undefined)}>
+          <button type="button" className="knopf sc-gross-zu" onClick={() => setGross(undefined)}>
+            <X aria-hidden="true" /> Schließen
+          </button>
+          <img src={gross.url} alt={gross.titel} />
+        </div>
+      ) : null}
     </Seite>
+  );
+}
+
+// ---------- Laufzettel: ein Lauf mit jedem Knoten ----------
+
+const BILD_NAMEN: Record<string, string> = {
+  eingang: "Original",
+  vorstufe: "Original",
+  segmentieren: "Umriss",
+  entzerren: "Entzerrt",
+  bereinigen: "Bereinigt",
+  umrandung_einzeichnen: "Markiert",
+};
+
+function Laufzettel({ lauf, beiBild }: { lauf: Run; beiBild: (b: { url: string; titel: string }) => void }) {
+  const folge = knotenFolge(lauf);
+  const typVon = (id: string) => lauf.workflow?.nodes.find((n) => n.id === id)?.type ?? id;
+  const bilder = useMemo(() => {
+    const alle: (LaufBild & { name: string })[] = [];
+    const gesehen = new Set<string>();
+    for (const id of folge) {
+      for (const b of bilderAus(id, lauf.nodes[id]?.outputs)) {
+        if (gesehen.has(b.verweis)) continue;
+        gesehen.add(b.verweis);
+        alle.push({ ...b, name: BILD_NAMEN[typVon(id)] ?? bausteinName(typVon(id)) });
+      }
+    }
+    return alle;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lauf]);
+  const fehlerKnoten = folge.find((id) => lauf.nodes[id]?.status === "fehler");
+  const fertigZahl = folge.filter((id) => ["fertig", "uebersprungen"].includes(lauf.nodes[id]?.status)).length;
+
+  return (
+    <article className={`sc-lauf karte sc-lauf-${lauf.status}`}>
+      <header className="sc-lauf-kopf">
+        <div className="fuellt">
+          <div className="reihe umbruch">
+            <strong className="kuerzen sc-lauf-name" title={lauf.fileName}>
+              {lauf.fileName}
+            </strong>
+            <StatusMarke status={lauf.status} />
+            {lauf.docType ? <span className="marke">{doktyp(lauf.docType)}</span> : null}
+            {lauf.workflowId ? (
+              <Link className="marke marke-daten" to={`/workflows/${lauf.workflowId}`} title="Workflow und Fassung, die dieser Lauf benutzt" style={{ textDecoration: "none" }}>
+                {lauf.workflowId}@{lauf.version}
+              </Link>
+            ) : null}
+          </div>
+          <div className="reihe winzig schwach sc-lauf-meta">
+            <span className="daten">{lauf.id}</span>
+            <Zeit wert={lauf.startedAt} />
+            {folge.length ? (
+              <span>
+                {fertigZahl} von {folge.length} Knoten
+              </span>
+            ) : null}
+          </div>
+        </div>
+        {lauf.status === "fertig" && lauf.docId ? (
+          <div className="reihe">
+            {typeof lauf.confidence === "number" ? (
+              <span className="klein gedaempft reihe">
+                Sicherheit <Sicherheit wert={lauf.confidence} />
+              </span>
+            ) : null}
+            <Link className="knopf" to={`/wissensbasis/${lauf.docId}`}>
+              In der Wissensbasis ansehen <ArrowRight aria-hidden="true" />
+            </Link>
+          </div>
+        ) : null}
+      </header>
+
+      <div className="sc-lauf-rumpf">
+        {folge.length ? (
+          <ol className="sc-strecke" aria-label="Knoten des Laufs">
+            {folge.map((id) => (
+              <Knoten key={id} id={id} typ={typVon(id)} zustand={lauf.nodes[id]} />
+            ))}
+          </ol>
+        ) : (
+          <div className="reihe klein gedaempft" role="status">
+            <LoaderCircle className="dreht" width={14} height={14} aria-hidden="true" /> Datei ist angekommen, der Lauf beginnt …
+          </div>
+        )}
+
+        {bilder.length ? (
+          <div className="sc-bilder">
+            {bilder.map((b) => {
+              const url = bildUrl(b.verweis);
+              if (!url) return null;
+              return (
+                <button type="button" key={b.verweis} className="sc-bild" onClick={() => beiBild({ url, titel: `${lauf.fileName} · ${b.name}` })} title={`${b.name} vergrößern`}>
+                  <img src={url} alt={`${b.name}: ${lauf.fileName}`} loading="lazy" />
+                  <span>{b.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+      </div>
+
+      {fehlerKnoten ? (
+        <div className="sc-lauf-fehler" role="alert">
+          <AlertTriangle aria-hidden="true" width={15} height={15} />
+          <span>
+            Fehler im Knoten <span className="daten">{fehlerKnoten}</span>: {lauf.nodes[fehlerKnoten]?.error ?? "ohne Angabe"}
+          </span>
+        </div>
+      ) : null}
+    </article>
+  );
+}
+
+function Knoten({ id, typ, zustand }: { id: string; typ: string; zustand?: NodeState }) {
+  const status = zustand?.status ?? "wartet";
+  const ms = zustand?.started && zustand?.ended ? new Date(zustand.ended).getTime() - new Date(zustand.started).getTime() : undefined;
+  const name = id === "vorstufe" ? "Typ bestimmen" : bausteinName(typ);
+  const wort: Record<string, string> = { wartet: "wartet", laeuft: "läuft", fertig: ms !== undefined && ms >= 0 ? dauer(ms) : "fertig", uebersprungen: "übersprungen", rueckfrage: "Rückfrage", fehler: "Fehler" };
+  return (
+    <li className={`sc-knoten sc-knoten-${status}`} title={`${name} (${id}): ${wort[status]}`}>
+      <span className="sc-knoten-feld" aria-hidden="true">
+        {status === "fertig" ? <Check /> : status === "laeuft" ? <span className="punkt punkt-laeuft" /> : status === "uebersprungen" ? <Minus /> : status === "rueckfrage" ? <MessageCircleQuestion /> : status === "fehler" ? <X /> : null}
+      </span>
+      <span className="sc-knoten-name">{name}</span>
+      <span className="sc-knoten-wort">{wort[status]}</span>
+    </li>
+  );
+}
+
+// ---------- Rückfrage ----------
+
+const schemaAblage = new Map<string, Promise<KbSchema>>();
+function schemaLaden(typ: string) {
+  if (!schemaAblage.has(typ)) schemaAblage.set(typ, api.kb.schema(typ));
+  return schemaAblage.get(typ)!;
+}
+
+function Rueckfrage(p: { erste: boolean; lauf: Run; nodeId: string; typen: KbTyp[]; beiAntwort: () => void; beiBild: (b: { url: string; titel: string }) => void }) {
+  const frage = p.lauf.nodes[p.nodeId].question!;
+  const felder = useMemo(() => frageFelder(frage.fields), [frage.fields]);
+  const typFrage = frage.reason === "typ_unbekannt" || p.nodeId === "vorstufe";
+  const [typ, setTyp] = useState(p.lauf.docType ?? "");
+  const [schema, setSchema] = useState<KbSchema>();
+  const [werte, setWerte] = useState<Record<string, string>>({});
+  const [notiz, setNotiz] = useState("");
+  const [sendet, setSendet] = useState(false);
+  const [fehler, setFehler] = useState<string>();
+
+  const schemaTyp = typ || p.lauf.docType;
+  useEffect(() => {
+    let aktuell = true;
+    setSchema(undefined);
+    if (schemaTyp) schemaLaden(schemaTyp).then((s) => aktuell && setSchema(s), () => {});
+    return () => {
+      aktuell = false;
+    };
+  }, [schemaTyp]);
+
+  const beschreibung = (key: string) => schema?.fields.find((f) => f.key === key);
+  useEffect(() => {
+    // Vorbelegung in deutscher Schreibweise, sobald das Schema den Datentyp kennt.
+    setWerte((alt) => {
+      const neu: Record<string, string> = {};
+      for (const f of felder) neu[f.key] = alt[f.key] ?? (f.value ? feldwert(f.value, f.datatype ?? beschreibung(f.key)?.datatype) : "");
+      return neu;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [felder, schema]);
+
+  async function senden(aktion: "weiter" | "verwerfen") {
+    setSendet(true);
+    setFehler(undefined);
+    const antwort: Answer = { action: aktion };
+    if (aktion === "weiter") {
+      if (felder.length) antwort.fields = Object.fromEntries(felder.map((f) => [f.key, feldwertRoh(werte[f.key] ?? "", f.datatype ?? beschreibung(f.key)?.datatype)]));
+      if (typ && (typFrage || typ !== p.lauf.docType)) antwort.docType = typ;
+    }
+    if (notiz.trim()) antwort.note = notiz.trim();
+    try {
+      await api.antworten(p.lauf.id, p.nodeId, antwort);
+      p.beiAntwort();
+    } catch (f) {
+      setFehler(meldung(f));
+      setSendet(false);
+    }
+  }
+
+  const bild = bildUrl(frage.image);
+  const fehltTyp = typFrage && !typ;
+  return (
+    <form
+      className="sc-frage"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!fehltTyp) void senden("weiter");
+      }}
+    >
+      {bild ? (
+        <button type="button" className="sc-frage-bild passer raster" onClick={() => p.beiBild({ url: bild, titel: p.lauf.fileName })} title="Bild vergrößern">
+          <Passermarken />
+          <img src={bild} alt={`Beleg ${p.lauf.fileName}`} />
+        </button>
+      ) : null}
+      <div className="sc-frage-text stapel">
+        <div className="stapel-eng">
+          <div className="reihe umbruch">
+            {frage.reason ? <span className="marke marke-signal">{GRUND_NAMEN[frage.reason] ?? frage.reason}</span> : null}
+            <span className="klein gedaempft kuerzen">{p.lauf.fileName}</span>
+          </div>
+          <p className="sc-frage-satz">{frage.text || (typFrage ? "Was für ein Dokument ist das?" : "Bitte prüfen.")}</p>
+        </div>
+
+        {typFrage ? (
+          <fieldset className="sc-typwahl">
+            <legend className="feldname">Dokumententyp</legend>
+            {p.typen.map((t) => (
+              <label key={t.id} className={`sc-typ${typ === t.id ? " sc-typ-an" : ""}`}>
+                <input type="radio" name={`typ-${p.lauf.id}`} value={t.id} checked={typ === t.id} onChange={() => setTyp(t.id)} className="nur-vorleser" />
+                {t.label}
+              </label>
+            ))}
+          </fieldset>
+        ) : null}
+
+        {felder.length ? (
+          <div className="sc-felder">
+            {felder.map((f, i) => {
+              const b = beschreibung(f.key);
+              return (
+                <label key={f.key} className="sc-feld">
+                  <span className="feldname">
+                    {f.label ?? b?.label ?? feldName(f.key)}
+                    {(f.required ?? b?.required) ? <span title="Pflichtfeld"> *</span> : null}
+                  </span>
+                  <input
+                    className="eingabe daten"
+                    value={werte[f.key] ?? ""}
+                    onChange={(e) => setWerte((w) => ({ ...w, [f.key]: e.target.value }))}
+                    placeholder={(f.datatype ?? b?.datatype) === "datum" ? "TT.MM.JJJJ" : (f.datatype ?? b?.datatype) === "betrag" ? "0,00" : ""}
+                  />
+                  <span className="sc-feld-gelesen winzig schwach">
+                    {f.value ? (
+                      <>
+                        gelesen: <span className="daten">{feldwert(f.value, f.datatype ?? b?.datatype)}</span>
+                        {typeof f.confidence === "number" ? ` · Sicherheit ${prozent(f.confidence)}` : ""}
+                      </>
+                    ) : (
+                      "nicht gefunden"
+                    )}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        ) : null}
+
+        <label>
+          <span className="feldname">Anmerkung (wahlfrei, steht im Protokoll)</span>
+          <input className="eingabe" style={{ width: "100%" }} value={notiz} onChange={(e) => setNotiz(e.target.value)} />
+        </label>
+
+        {fehler ? <Fehler text={fehler} /> : null}
+        <div className="reihe">
+          <button type="submit" className={`knopf${p.erste ? " knopf-haupt" : ""}`} disabled={sendet || fehltTyp}>
+            {sendet ? <LoaderCircle className="dreht" aria-hidden="true" /> : <Check aria-hidden="true" />}
+            Antworten und fortsetzen
+          </button>
+          <button type="button" className="knopf knopf-still" disabled={sendet} onClick={() => void senden("verwerfen")}>
+            Datei verwerfen
+          </button>
+        </div>
+      </div>
+    </form>
   );
 }
