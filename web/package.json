@@ -9,7 +9,8 @@
     "dev:mock": "node scripts/tokens.mjs && vite --mode mock --port 5174",
     "typecheck": "tsc --noEmit",
     "build": "node scripts/tokens.mjs && tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@dagrejs/dagre": "^3.1.5",
@@ -22,6 +23,7 @@
     "react-router-dom": "^7.18.8"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",

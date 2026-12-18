@@ -154,7 +154,7 @@ export default function Wissensbasis() {
                   <button key={d.id} type="button" className="kb-zeile" aria-current={d.id === docId ? "true" : undefined} onClick={() => oeffnen(d.id)}>
                     <span className="kb-zeile-oben">
                       <span className="kb-zeile-titel kuerzen">{d.title || d.source_name || "Ohne Titel"}</span>
-                      {kern ? <span className="daten kb-zeile-betrag">{kern}</span> : null}
+                      {kern ? <span className="daten kb-zeile-betrag" title={kern}>{kern}</span> : null}
                     </span>
                     <span className="kb-zeile-unten">
                       <span className="daten">{datum(w.datum || d.created_at)}</span>

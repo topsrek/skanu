@@ -255,8 +255,9 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
                 <span className="daten kuerzen" title={d.source_name}>
                   {d.source_name}
                 </span>
-                <span>
-                  abgelegt <Zeit wert={d.created_at} immerDatum />
+                <span className="kb-dok-abgelegt">
+                  <span>abgelegt</span>{" "}
+                  <Zeit wert={d.created_at} immerDatum />
                 </span>
                 <span className="daten schwach">{d.id}</span>
               </div>

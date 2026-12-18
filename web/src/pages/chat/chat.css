@@ -26,7 +26,9 @@
   flex-direction: column;
   gap: var(--abstand-4);
   padding: var(--abstand-6);
-  max-width: 44rem;
+  width: 100%;
+  max-width: 56rem;
+  margin: 0 auto;
 }
 .ch-start h2 {
   font-size: var(--schrift-groesse-lg);

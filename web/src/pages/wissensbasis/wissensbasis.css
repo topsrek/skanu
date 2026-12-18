@@ -126,6 +126,8 @@
   flex-direction: column;
   gap: 2px;
   width: 100%;
+  min-width: 0;
+  overflow: hidden;
   padding: var(--abstand-2) var(--abstand-3);
   border: 0;
   border-bottom: var(--linie-fein) solid var(--farbe-linie);
@@ -146,15 +148,21 @@
   align-items: baseline;
   justify-content: space-between;
   gap: var(--abstand-3);
+  width: 100%;
   min-width: 0;
 }
 .kb-zeile-titel {
+  flex: 1 1 auto;
   font-size: var(--schrift-groesse-sm);
   font-weight: var(--schrift-staerke-mittel);
   min-width: 0;
 }
 .kb-zeile-betrag {
-  flex: none;
+  flex: 0 1 auto;
+  max-width: 8rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
   font-weight: var(--schrift-staerke-mittel);
 }
@@ -238,6 +246,11 @@
 .kb-dok-meta .daten {
   font-size: var(--schrift-groesse-xs);
   max-width: 18rem;
+}
+.kb-dok-abgelegt {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--abstand-1);
 }
 .kb-dok-kopfform {
   display: flex;
@@ -571,7 +584,8 @@
     border-bottom: var(--linie-fein) solid var(--farbe-linie);
   }
   .kb-bild {
-    max-height: 56vh;
+    max-height: min(350px, 44vh);
+    padding: var(--abstand-4);
   }
   .kb-feldspalte {
     overflow: visible;

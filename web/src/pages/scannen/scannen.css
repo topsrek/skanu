@@ -140,6 +140,7 @@
 .sc-feld-gelesen {
   display: flex;
   align-items: baseline;
+  gap: var(--abstand-1);
   margin-top: var(--abstand-1);
   min-width: 0;
   max-width: 100%;
