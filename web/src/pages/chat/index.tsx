@@ -5,6 +5,7 @@ import { api, ApiFehler, chatSenden, kbBildUrl } from "@/api/client";
 import type { AgentStep, ChatMessage, Citation, Ereignis, KbDokument, LogEntry } from "@/api/types";
 import { Seite } from "@/components/Layout";
 import { Fehler, Laedt, ModellMarke, UrheberMarke, Zeit } from "@/components/bausteine";
+import { PdfSeiten } from "@/components/PdfSeiten";
 import { meldung } from "@/lib/abfrage";
 import { dauer, datum, doktyp, feldName, feldwert, modellAus, zahl } from "@/lib/format";
 import { useLang } from "@/lib/i18n";
@@ -589,6 +590,7 @@ export default function Chat() {
                   </Link>
                 ) : null;
               })()}
+              <PdfSeiten details={belegDok?.fields?.details as Record<string, unknown> | undefined} />
 
               {belegDok ? (
                 <>

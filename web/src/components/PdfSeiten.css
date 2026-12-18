@@ -1,0 +1,29 @@
+.pdf-seiten {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.pdf-seiten h3 {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.pdf-seiten figure {
+  margin: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+
+.pdf-seiten img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--linie, rgba(0, 0, 0, 0.12));
+  background: #fff;
+}
+
+.pdf-seiten figcaption {
+  font-size: 0.75rem;
+  opacity: 0.7;
+}

@@ -4,6 +4,7 @@ import { AlertTriangle, Check, FileDown, Pencil, Save, Undo2 } from "lucide-reac
 import { api, kbBildUrl } from "@/api/client";
 import type { KbDokument, KbFelder, KbFeldSchema, KbSchema, KbTyp, RenditionArt } from "@/api/types";
 import { Fehler, Laedt, ModellMarke, Passermarken, Sicherheit, UrheberMarke, VorherNachher, Zeit } from "@/components/bausteine";
+import { PdfSeiten } from "@/components/PdfSeiten";
 import { meldung, useAbfrage } from "@/lib/abfrage";
 import { feldSicherheit, sicherheitStufe } from "@/lib/felder";
 import { bausteinName, datum, datumZeit, doktyp, dokumentWarnungen, feldName, feldwert, feldwertEingabe, feldwertRoh } from "@/lib/format";
@@ -538,6 +539,7 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
               {rahmen ? <span className="kb-rahmenhinweis">Rahmen: {zeilen.find((z) => z.key === rahmenFeld)?.label ?? rahmenFeld}</span> : null}
             </div>
           ) : null}
+          <PdfSeiten details={aktuell?.details as Record<string, unknown> | undefined} />
         </div>
 
         <div className="kb-feldspalte">
