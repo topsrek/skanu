@@ -40,7 +40,9 @@ type Agent struct {
 	Trigger     []string
 	Tools       []Tool
 	MaxSteps    int
-	Citations   bool // Belegmarker im Antworttext prüfen
+	// Timeout is this agent's limit for one run. Zero means the service limit.
+	Timeout   time.Duration
+	Citations bool // Belegmarker im Antworttext prüfen
 }
 
 func (a *Agent) tool(name string) (Tool, bool) {
@@ -76,6 +78,16 @@ type proposalRef struct {
 	ProposalID string `json:"proposalId"`
 	Kind       string `json:"kind"`
 	Status     string `json:"status"`
+}
+
+// appliedSchema reports whether a schema change took effect in this run.
+func (rc *RunCtx) appliedSchema() bool {
+	for _, p := range rc.proposals {
+		if p.Kind == "schema" && p.Status == "angewendet" {
+			return true
+		}
+	}
+	return false
 }
 
 // See records that a document (and some of its fields) came out of a tool
@@ -171,6 +183,13 @@ func (s *Service) execute(parent context.Context, p *runParams) runResult {
 		}
 	}
 	rc := &RunCtx{RunID: p.id, Agent: a.Name, Model: model, Trigger: p.trigger, emit: emit}
+	// Hat der Kurator selbst einen Typ angelegt, prüft danach einmal der
+	// Workflow-Analyst – auch wenn der Lauf danach scheitert.
+	defer func() {
+		if a.Name == agentKurator && rc.appliedSchema() {
+			s.startAnalystAfterSchema()
+		}
+	}()
 
 	emit("agent.started", map[string]any{"agentRunId": p.id, "agent": a.Name, "model": model, "trigger": p.trigger})
 	s.log(bg, core.LogEntry{
@@ -202,6 +221,9 @@ func (s *Service) execute(parent context.Context, p *runParams) runResult {
 	client := s.newClient(base, key)
 
 	timeout := s.Timeout
+	if timeout <= 0 {
+		timeout = a.Timeout
+	}
 	if timeout <= 0 {
 		timeout = defaultTimeout
 	}

@@ -238,23 +238,57 @@ func (s *Service) status(ctx context.Context) (Status, error) {
 	return summarize(docs, schemas, sch, job), nil
 }
 
-func (s *Service) inventory(ctx context.Context, docType string) ([]core.KBDocument, map[string]int, error) {
+// schemaIndex is what decides whether a document is outdated.
+type schemaIndex struct {
+	versions map[string]int
+	// newestCustom is when the youngest type outside the four start types
+	// was created (zero if there is none).
+	newestCustom time.Time
+}
+
+var startTypes = map[string]bool{"rechnung": true, "kassenbon": true, "brief": true, "sonstiges": true}
+
+func (s *Service) inventory(ctx context.Context, docType string) ([]core.KBDocument, schemaIndex, error) {
+	idx := schemaIndex{versions: map[string]int{}}
 	if s.deps.KB == nil {
-		return nil, nil, errors.New("keine Wissensbasis")
+		return nil, idx, errors.New("keine Wissensbasis")
 	}
 	docs, err := listAll(ctx, s.deps.KB, docType)
 	if err != nil {
-		return nil, nil, err
+		return nil, idx, err
 	}
-	schemas := map[string]int{}
 	types, err := s.deps.KB.ListTypes(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, idx, err
 	}
 	for _, t := range types {
-		schemas[t.ID] = t.CurrentSchema
+		idx.versions[t.ID] = t.CurrentSchema
+		if startTypes[t.ID] {
+			continue
+		}
+		if at, ok := parseTime(t.CreatedAt); ok && at.After(idx.newestCustom) {
+			idx.newestCustom = at
+		}
 	}
-	return docs, schemas, nil
+	return docs, idx, nil
+}
+
+// outdated: older app or schema, or a „sonstiges“ document whose fields are
+// older than a type the Schema-Kurator created since – it may now fit there.
+func (idx schemaIndex) outdated(doc core.KBDocument, app string) bool {
+	if documentOutdated(doc, app, idx.versions) {
+		return true
+	}
+	if idx.newestCustom.IsZero() || typeOf(doc) != "sonstiges" || doc.Fields == nil {
+		return false
+	}
+	at, ok := parseTime(doc.Fields.CreatedAt)
+	return ok && at.Before(idx.newestCustom)
+}
+
+func parseTime(s string) (time.Time, bool) {
+	t, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(s))
+	return t, err == nil
 }
 
 func listAll(ctx context.Context, kb core.KB, docType string) ([]core.KBDocument, error) {
@@ -292,7 +326,7 @@ func listAll(ctx context.Context, kb core.KB, docType string) ([]core.KBDocument
 	return out, nil
 }
 
-func summarize(docs []core.KBDocument, schemas map[string]int, sch Schedule, job Job) Status {
+func summarize(docs []core.KBDocument, schemas schemaIndex, sch Schedule, job Job) Status {
 	app := core.AppVersion()
 	st := Status{
 		AppVersion: app,
@@ -306,7 +340,7 @@ func summarize(docs []core.KBDocument, schemas map[string]int, sch Schedule, job
 		if orig {
 			st.WithOriginal++
 		}
-		old := documentOutdated(d, app, schemas)
+		old := schemas.outdated(d, app)
 		if old {
 			st.OutdatedCount++
 		}
@@ -438,7 +472,7 @@ func (s *Service) scan(ctx context.Context, opt runOpt) (RunResult, error) {
 		if opt.DocType != "" && typeOf(d) != opt.DocType {
 			continue
 		}
-		if opt.OnlyOutdated && !documentOutdated(d, app, schemas) {
+		if opt.OnlyOutdated && !schemas.outdated(d, app) {
 			continue
 		}
 		if !hasOriginal(d) {

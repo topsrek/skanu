@@ -213,6 +213,60 @@ func givenTypePort(docType string) string {
 	return "sonstiges"
 }
 
+// typeCriteria describes every knowledge-base type for the classifier. A type
+// the Schema-Kurator created gets its label and field names, and the catch-all
+// „sonstiges“ no longer claims that kind of document.
+func typeCriteria(ctx context.Context, e *Env, types []core.KBType) map[string]string {
+	criteria := map[string]string{}
+	var custom []string
+	for _, t := range types {
+		if h := typeHints[t.ID]; h != "" {
+			criteria[t.ID] = h
+			continue
+		}
+		label := strings.TrimSpace(t.Label)
+		if label == "" {
+			label = t.ID
+		}
+		custom = append(custom, strings.ToLower(label), strings.ToLower(t.ID))
+		h := label + " (eigener Dokumenttyp)"
+		if sc, err := e.schema(ctx, t.ID); err == nil && len(sc.Fields) > 0 {
+			var names []string
+			for _, f := range sc.Fields {
+				n := f.Label
+				if n == "" {
+					n = f.Key
+				}
+				names = append(names, n)
+				if len(names) == 10 {
+					break
+				}
+			}
+			h += " mit Angaben wie " + strings.Join(names, ", ")
+		}
+		criteria[t.ID] = h
+	}
+	if _, ok := criteria[FallbackType]; ok && len(custom) > 0 {
+		var keep []string
+		for _, term := range strings.Split(strings.TrimSuffix(typeHints[FallbackType], " oder sonstiges Dokument"), ", ") {
+			lt := strings.ToLower(term)
+			claimed := false
+			for _, c := range custom {
+				if strings.Contains(c, lt) || strings.Contains(lt, c) {
+					claimed = true
+					break
+				}
+			}
+			if !claimed {
+				keep = append(keep, term)
+			}
+		}
+		criteria[FallbackType] = strings.Join(append(keep, "sonstiges Dokument"), ", ") +
+			"; nur wenn keiner der eigenen Dokumenttypen passt"
+	}
+	return criteria
+}
+
 // classifyDocument asks the model which knowledge-base type the document is.
 // Below the threshold DocType stays empty. A missing key does not return an error.
 func classifyDocument(ctx context.Context, e *Env, in RunInput) (TypeData, string, error) {
@@ -224,14 +278,7 @@ func classifyDocument(ctx context.Context, e *Env, in RunInput) (TypeData, strin
 	if err != nil {
 		return TypeData{Provider: "liquid"}, "Typen der Wissensbasis nicht lesbar: " + err.Error(), nil
 	}
-	criteria := map[string]string{}
-	for _, t := range types {
-		h := typeHints[t.ID]
-		if h == "" {
-			h = t.Label
-		}
-		criteria[t.ID] = h
-	}
+	criteria := typeCriteria(ctx, e, types)
 	text := readText(in.Inputs["text"]).Text
 	var jpg []byte
 	if ref := in.Inputs["bild"].Ref; ref != "" {
@@ -300,10 +347,6 @@ func runTypWeiche(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 		return RunOutput{Outputs: map[string]Value{"sonstiges": {Type: TTyp, Data: JSON(td)}}, DocType: td.DocType,
 			Note: note + " Eigener Typ, Felder über den Sammelast."}, nil
 	}
-	if td.DocType != "" && td.Guess == "" {
-		td.Guess = td.DocType
-	}
-	td.DocType = ""
 	if note == "" {
 		note = "Typ unsicher."
 	}

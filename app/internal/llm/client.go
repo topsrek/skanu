@@ -110,7 +110,9 @@ type HTTPClient struct {
 // New returns a client for the given base address (for example
 // https://openrouter.ai/api/v1) and key.
 func New(baseURL, apiKey string) *HTTPClient {
-	return &HTTPClient{BaseURL: baseURL, APIKey: apiKey, HTTP: &http.Client{Timeout: 90 * time.Second}}
+	// Das Zeitlimit des Laufs (Kontext) begrenzt jeden Aufruf; dieses ist nur
+	// die Obergrenze. Denkmodelle brauchen für große Runden über 90 Sekunden.
+	return &HTTPClient{BaseURL: baseURL, APIKey: apiKey, HTTP: &http.Client{Timeout: 300 * time.Second}}
 }
 
 type wireRequest struct {

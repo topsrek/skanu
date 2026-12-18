@@ -1,5 +1,7 @@
 package agent
 
+import "time"
+
 const (
 	agentChat    = "dokumenten-chat"
 	agentAnalyst = "workflow-analyst"
@@ -34,10 +36,13 @@ func (s *Service) buildAgents() []*Agent {
 		{
 			Name:        agentKurator,
 			Label:       "Schema-Kurator",
-			Description: "Prüft unbekannte Felder und neue Typen gegen das Schema und schlägt Ergänzungen und Umbenennungen vor. Ändert selbst nichts und löscht nie.",
+			Description: "Prüft unbekannte Felder und den Sammeltyp „sonstiges“. Legt eigenständige neue Dokumenttypen selbst an (nur hinzufügend, protokolliert); Feldergänzungen und Umbenennungen warten auf Bestätigung. Löscht nie.",
 			System:      promptKurator,
-			Trigger:     []string{"Knopf „Schema prüfen“", "Dokument mit unbekannten Feldern abgelegt", "Decision-Gate (d1.3-ultra) ab Sicherheit 0,65"},
-			Tools:       []Tool{s.toolKBSchema(), s.toolKBSuchen(), s.toolKBUnbekannteFelder(), s.toolKBDokumentLesen(), s.toolSchemaAenderung()},
+			// Der Kurator liest viele Dokumente und legt mehrere Typen in einer
+			// Runde an; ein Denkmodell braucht dafür deutlich über 90 Sekunden.
+			Timeout: 420 * time.Second,
+			Trigger: []string{"Knopf „Schema prüfen“", "Dokument mit unbekannten Feldern abgelegt", "Decision-Gate (d1.3-ultra) ab Sicherheit 0,65"},
+			Tools:   []Tool{s.toolKBSchema(), s.toolKBSuchen(), s.toolKBUnbekannteFelder(), s.toolKBDokumentLesen(), s.toolSchemaAenderung()},
 		},
 		{
 			Name:        agentExport,

@@ -455,3 +455,29 @@ func (f *fakeKB) Search(context.Context, string, string, int) ([]core.KBSearchHi
 func (f *fakeKB) BulkImportDocuments(context.Context, []core.KBBulkDocument) (core.KBBulkResult, error) {
 	return core.KBBulkResult{}, nil
 }
+
+// Ein vom Schema-Kurator später angelegter Typ macht ältere „sonstiges“-Belege
+// veraltet, damit die Neu-Erfassung sie neu einordnet.
+func TestOutdatedAfterNewType(t *testing.T) {
+	app := core.AppVersion()
+	idx := schemaIndex{versions: map[string]int{"sonstiges": 1, "rechnung": 1, "vertrag": 1}}
+	sonst := sampleDoc("d1", "sonstiges", app, 1, true)
+	sonst.Fields.CreatedAt = "2026-12-18T15:56:05.980Z"
+	if idx.outdated(sonst, app) {
+		t.Fatal("ohne neuen Typ gilt sonstiges als veraltet")
+	}
+	at, _ := parseTime("2026-12-18T16:30:00Z")
+	idx.newestCustom = at
+	if !idx.outdated(sonst, app) {
+		t.Fatal("sonstiges-Beleg vor dem neuen Typ nicht als veraltet erkannt")
+	}
+	rech := sampleDoc("d2", "rechnung", app, 1, true)
+	rech.Fields.CreatedAt = "2026-12-18T15:56:05.980Z"
+	if idx.outdated(rech, app) {
+		t.Fatal("ein neuer Typ macht Rechnungen veraltet")
+	}
+	sonst.Fields.CreatedAt = "2026-12-18T16:31:00Z"
+	if idx.outdated(sonst, app) {
+		t.Fatal("nach dem neuen Typ erfasster sonstiges-Beleg gilt als veraltet")
+	}
+}
