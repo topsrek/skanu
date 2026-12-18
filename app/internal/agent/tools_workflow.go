@@ -22,7 +22,7 @@ func (s *Service) toolLaeufeStatistik() Tool {
 	return Tool{
 		Def: llm.ToolDef{
 			Name:        "laeufe_statistik",
-			Description: "Statistik der letzten Läufe eines Dokumententyps: je Knoten Dauer, Fehlerquote, Rückfragen, niedrige Sicherheiten und Korrekturen.",
+			Description: "Statistik der letzten Läufe eines Dokumententyps: je Knoten Dauer, Fehlerquote, Rückfragen, niedrige Sicherheiten (Felder unter 0,80) und Korrekturen. Dazu die Kennungen der letzten Läufe im Feld laeufe.",
 			Parameters: schema(`{"type":"object","properties":{
 				"typ":{"type":"string","description":"Dokumententyp, z. B. rechnung"},
 				"letzte_n":{"type":"integer","description":"Anzahl der letzten Läufe, Vorgabe 20"}},
@@ -41,7 +41,25 @@ func (s *Service) toolLaeufeStatistik() Tool {
 			if err != nil {
 				return nil, "", fmt.Errorf("Die Laufstatistik ist nicht verfügbar. %v", err)
 			}
-			return raw, fmt.Sprintf("Statistik für „%s“, letzte %d Läufe", a.Typ, a.N), nil
+			var stats map[string]any
+			if json.Unmarshal(raw, &stats) != nil {
+				return raw, fmt.Sprintf("Statistik für „%s“, letzte %d Läufe", a.Typ, a.N), nil
+			}
+			if runsRaw, rerr := s.apiGet(ctx, "/api/runs?docType="+url.QueryEscape(a.Typ)+"&limit="+strconv.Itoa(a.N)); rerr == nil {
+				laeufe := make([]map[string]string, 0)
+				for _, it := range listItems(runsRaw, "runs") {
+					var row struct {
+						ID     string `json:"id"`
+						Status string `json:"status"`
+					}
+					if json.Unmarshal(it, &row) != nil || row.ID == "" {
+						continue
+					}
+					laeufe = append(laeufe, map[string]string{"id": row.ID, "status": row.Status})
+				}
+				stats["laeufe"] = laeufe
+			}
+			return stats, fmt.Sprintf("Statistik für „%s“, letzte %d Läufe", a.Typ, a.N), nil
 		},
 	}
 }
