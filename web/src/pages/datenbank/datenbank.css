@@ -210,6 +210,23 @@
   gap: var(--abstand-2);
 }
 
+.db-detail-bild {
+  flex: none;
+  display: block;
+  border: var(--linie-fein) solid var(--farbe-linie);
+  border-radius: var(--radius-2);
+  overflow: auto;
+  max-height: 28rem;
+  background: var(--farbe-flaeche-vertieft);
+}
+
+.db-detail-bild > img {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: pointer;
+}
+
 .db-detail-block h3 {
   font-size: var(--schrift-groesse-xs);
   text-transform: uppercase;

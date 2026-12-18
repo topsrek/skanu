@@ -497,7 +497,7 @@ export default function Agenten() {
     });
     setStartet((alt) => new Set([...alt, name]));
     try {
-      const { agentRunId } = await api.agentStarten(name, DIREKT_START.has(name) ? "standard" : undefined);
+      const { agentRunId } = await api.agentStarten(name, name === "workflow-analyst" ? "standard" : undefined);
       setOffen((alt) => new Set([...alt, agentRunId]));
       const beendet = endStatusRef.current.get(agentRunId);
       const bereits = laeufeRef.current.find((x) => x.id === agentRunId);

@@ -1,13 +1,14 @@
 // Handy-Scanner unter /mobil. Live-Rückkamera, Stabilität im Browser, Upload an POST /api/scans.
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, Camera, ChevronDown } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, Image } from "lucide-react";
 import { alsListe, anfrage, api } from "@/api/client";
 import type { Ereignis, Run, RunStatus, RunSummary } from "@/api/types";
-import { Initialen, Passermarken } from "@/components/bausteine";
+import { Initialen } from "@/components/bausteine";
 import { meldung } from "@/lib/abfrage";
 import { useEreignisse } from "@/lib/events";
 import { betrag, doktyp, statusName, uhrzeit } from "@/lib/format";
+import { useLang } from "@/lib/i18n";
 import { aktiverNutzer, useAktiverNutzer } from "@/lib/nutzer";
 import { useAbteilungen, useMitarbeiter } from "@/lib/organisation";
 import mark from "@/assets/mark-dunkel.svg";
@@ -238,6 +239,7 @@ function wahlOptionen(liste: readonly string[], wert: string): string[] {
 }
 
 export default function Mobil() {
+  const { t } = useLang();
   const nutzer = useAktiverNutzer();
   const abteilungen = useAbteilungen();
   const mitarbeiter = useMitarbeiter();
@@ -264,6 +266,7 @@ export default function Mobil() {
   const [belichtet, setBelichtet] = useState(false);
   const [blitz, setBlitz] = useState(0);
   const [stapel, setStapel] = useState<Eintrag[]>([]);
+  const [genommen, setGenommen] = useState(0);
 
   autoRef.current = auto;
   zuordnungRef.current = { abteilung, mitarbeiter: mitarbeiterWahl };
@@ -295,6 +298,7 @@ export default function Mobil() {
 
   const senden = useCallback(
     (datei: File, meta?: { breite?: number; hoehe?: number; modus?: "hand" | "auto" | "galerie" }) => {
+      setGenommen((n) => n + 1);
       const lokalId = `lokal-${datei.name}-${datei.size}`;
       const um = new Date().toISOString();
       const aufgenommenUm = datei.lastModified ? new Date(datei.lastModified).toISOString() : um;
@@ -472,7 +476,7 @@ export default function Mobil() {
       if (!autoRef.current) setLage("Manueller Auslöser");
       else if (!kontrastOk && vorherig !== null && differenz < MAD_RUHIG) setLage("Zu wenig Kontrast");
       else if (ruhig && frei) setLage("Ruhig halten …");
-      else setLage("Beleg in den Rahmen halten");
+      else setLage("Kamera ruhig halten");
       if (!frei || !ruhig) {
         zaehler = 0;
         setStabil(0);
@@ -499,7 +503,7 @@ export default function Mobil() {
     }
   }, ["run.", "node.", "question.answered"]);
 
-  const dateiGewaehlt = (e: ChangeEvent<HTMLInputElement>) => {
+  const dateiGewaehlt = (modus: "galerie" | "hand") => (e: ChangeEvent<HTMLInputElement>) => {
     const datei = e.target.files?.[0];
     e.target.value = "";
     if (!datei) return;
@@ -508,7 +512,7 @@ export default function Mobil() {
     setBlitz((n) => n + 1);
     const name = dateiName(datei);
     void senden(new File([datei], name, { type: datei.type || "image/jpeg", lastModified: datei.lastModified || Date.now() }), {
-      modus: "galerie",
+      modus,
     });
   };
 
@@ -550,19 +554,20 @@ export default function Mobil() {
             })
           }
         >
-          {`Rahmen stabil: ${auto ? "AN" : "AUS"}`}
+          {`Stabil: ${auto ? "AN" : "AUS"}`}
         </button>
       </header>
 
       <section className="mobil-sucher" aria-label="Kamerasucher">
         <video ref={videoRef} className="mobil-video" autoPlay muted playsInline disablePictureInPicture />
-        <div className="mobil-rahmen passer">
-          <Passermarken />
-          {lage ? <p className="mobil-lage">{lage}</p> : null}
-          <div className="mobil-balken" aria-hidden="true">
-            <span style={{ width: `${Math.round(stand * 100)}%` }} />
+        {auto ? (
+          <div className="mobil-stabil-overlay">
+            {lage ? <p className="mobil-lage">{lage}</p> : null}
+            <div className="mobil-balken" aria-hidden="true">
+              <span style={{ width: `${Math.round(stand * 100)}%` }} />
+            </div>
           </div>
-        </div>
+        ) : null}
         {blitz > 0 ? <div key={blitz} className="mobil-blitz" /> : null}
         {kameraHinweis ? (
           <p className="mobil-kamera-hinweis" role="status">
@@ -644,10 +649,21 @@ export default function Mobil() {
           ))}
         </div>
 
+        <input
+          ref={dateiRef}
+          className="mobil-kamera-fallback"
+          type="file"
+          accept="image/*"
+          capture="environment"
+          tabIndex={-1}
+          aria-label="Kamera"
+          onChange={dateiGewaehlt("hand")}
+        />
         <div className="mobil-steuerung">
           <label className="mobil-galerie">
-            <Camera aria-hidden="true" />
-            <input ref={dateiRef} type="file" accept="image/*" capture="environment" aria-label="Kamera oder Galerie" onChange={dateiGewaehlt} />
+            <Image aria-hidden="true" />
+            <span>{t("Galerie", "Gallery")}</span>
+            <input type="file" accept="image/*" aria-label={t("Galerie", "Gallery")} onChange={dateiGewaehlt("galerie")} />
           </label>
           <div className="mobil-ausloeser-feld">
             <svg className="mobil-ring" viewBox="0 0 88 88" aria-hidden="true">
@@ -658,7 +674,10 @@ export default function Mobil() {
               <span />
             </button>
           </div>
-          <span />
+          <Link className="mobil-fertig" to="/">
+            <Check aria-hidden="true" />
+            <span>{genommen > 0 ? `${t("Fertig", "Done")} (${genommen})` : t("Fertig", "Done")}</span>
+          </Link>
         </div>
       </footer>
     </div>

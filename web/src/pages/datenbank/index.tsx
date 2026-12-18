@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { AlertTriangle, ExternalLink, FileDown, RefreshCw, X } from "lucide-react";
-import { api } from "@/api/client";
+import { api, kbBildUrl } from "@/api/client";
 import type { KbDokument, KbSchema, KbTyp, LogEntry } from "@/api/types";
 import { Seite } from "@/components/Layout";
+import { PdfSeiten } from "@/components/PdfSeiten";
 import { Fehler, Laedt, Leer, UrheberMarke, Zeit } from "@/components/bausteine";
 import { meldung } from "@/lib/abfrage";
 import { useEreignisse } from "@/lib/events";
-import { datumZeit, doktyp, dokumentWarnungen, feldName, feldwert, modellAus, zahl } from "@/lib/format";
+import { datumZeit, doktyp, dokumentWarnungen, feldName, feldwert, modellAus, wertLeer, zahl } from "@/lib/format";
 import { useLang } from "@/lib/i18n";
 import { aktionName } from "@/pages/protokoll/aktionen";
 import "./datenbank.css";
@@ -374,6 +375,24 @@ export default function Datenbank() {
                   </a>
                 </div>
 
+                {(() => {
+                  const bild =
+                    kbBildUrl(detailDok, "annotated") ??
+                    kbBildUrl(detailDok, "cleaned") ??
+                    kbBildUrl(detailDok, "original");
+                  return bild ? (
+                    <div className="db-detail-bild">
+                      <img
+                        src={bild}
+                        alt={detailDok.title || detailDok.id}
+                        onClick={() => dokumentOeffnen(detailDok.id)}
+                        title="In Wissensbasis öffnen"
+                      />
+                      <PdfSeiten details={detailDok.fields?.details as Record<string, unknown> | undefined} />
+                    </div>
+                  ) : null;
+                })()}
+
                 <div className="db-detail-meta">
                   <span className="marke">{doktyp(detailDok.type)}</span>
                   {detailDok.fields?.details?._abteilung ? <span className="marke">{String(detailDok.fields.details._abteilung)}</span> : null}
@@ -444,7 +463,7 @@ export default function Datenbank() {
                   <h3>Felder</h3>
                   <dl className="db-detail-felder">
                     {Object.entries(detailDok.fields?.data ?? detailDok.data ?? {})
-                      .filter(([, v]) => v !== "" && v !== null && v !== undefined)
+                      .filter(([, v]) => !wertLeer(v))
                       .map(([k, v]) => (
                         <div key={k} className="db-detail-feld">
                           <dt>{feldName(k)}</dt>

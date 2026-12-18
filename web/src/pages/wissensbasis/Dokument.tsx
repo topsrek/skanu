@@ -7,7 +7,7 @@ import { Fehler, Laedt, ModellMarke, Passermarken, Sicherheit, UrheberMarke, Vor
 import { PdfSeiten } from "@/components/PdfSeiten";
 import { meldung, useAbfrage } from "@/lib/abfrage";
 import { feldSicherheit, sicherheitStufe } from "@/lib/felder";
-import { bausteinName, datum, datumZeit, doktyp, dokumentWarnungen, feldName, feldwert, feldwertEingabe, feldwertRoh } from "@/lib/format";
+import { bausteinName, datum, datumZeit, doktyp, dokumentWarnungen, feldName, feldwert, feldwertEingabe, feldwertRoh, wertLeer } from "@/lib/format";
 
 function positionenTeile(wert: string): string[] {
   const roh = wert.replace(/\r\n/g, "\n").trim();
@@ -221,7 +221,7 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
   const bearbeiten = (z: Zeile) => {
     if (fassung) return;
     const roh = entwurf[z.key] ?? daten[z.key] ?? "";
-    setText(roh ? feldwertEingabe(roh, z.datatype || undefined) : "");
+    setText(wertLeer(roh) ? "" : feldwertEingabe(roh, z.datatype || undefined));
     setInArbeit(z.key);
     setGespeichert(false);
   };
@@ -611,7 +611,7 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
                   const wert = gezeigt?.data?.[z.key] ?? "";
                   const neu = !fassung && z.key in entwurf && geaendert.includes(z.key) ? entwurf[z.key] : undefined;
                   const angezeigt = neu ?? wert;
-                  const leer = !angezeigt;
+                  const leer = wertLeer(angezeigt);
                   const bestaetigtLeer = leer && neu === undefined && nichtAufBeleg(gezeigt?.details, z.key);
                   const sicher = feldSicherheit(gezeigt?.details, z.key);
                   const niedrig = neu === undefined && !bestaetigtLeer && sicherheitStufe(sicher) === "niedrig";
@@ -627,7 +627,7 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
                       return;
                     }
                     if (e.key !== "Enter" || (nurMitStrg && !(e.ctrlKey || e.metaKey))) return;
-                    if (!text.trim() && !(daten[z.key] ?? "")) {
+                    if (!text.trim() && wertLeer(daten[z.key])) {
                       e.preventDefault();
                       if (nichtAufBeleg(gezeigt?.details, z.key)) editorZu(z.key);
                       else void nichtVorhandenSetzen(z.key, true);
@@ -698,7 +698,7 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
                                 onKeyDown={(e) => leereBestaetigen(e, false)}
                               />
                             )
-                          ) : z.key === "positionen" && positionenTeile(angezeigt).length ? (
+                          ) : z.key === "positionen" && typeof angezeigt === "string" && positionenTeile(angezeigt).length ? (
                             fassung ? (
                               <PositionenListe wert={wert} />
                             ) : (
@@ -710,10 +710,10 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
                           ) : fassung ? (
                             weichtAb ? (
                               <VorherNachher
-                                vorher={wert ? feldwert(wert, dt) : leerText(nichtAufBeleg(gezeigt?.details, z.key))}
-                                nachher={daten[z.key] ? feldwert(daten[z.key], dt) : leerText(nichtAufBeleg(aktuell?.details, z.key))}
+                                vorher={wertLeer(wert) ? leerText(nichtAufBeleg(gezeigt?.details, z.key)) : feldwert(wert, dt)}
+                                nachher={wertLeer(daten[z.key]) ? leerText(nichtAufBeleg(aktuell?.details, z.key)) : feldwert(daten[z.key], dt)}
                               />
-                            ) : wert ? (
+                            ) : !wertLeer(wert) ? (
                               <span className="daten kb-wert-fest">{feldwert(wert, dt)}</span>
                             ) : (
                               leerAnzeige
@@ -727,10 +727,10 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
                             >
                               {neu !== undefined ? (
                                 <VorherNachher
-                                  vorher={wert ? feldwert(wert, dt) : nichtAufBeleg(aktuell?.details, z.key) ? "Nicht auf Beleg" : undefined}
-                                  nachher={neu ? feldwert(neu, dt) : "leer"}
+                                  vorher={wertLeer(wert) ? (nichtAufBeleg(aktuell?.details, z.key) ? "Nicht auf Beleg" : undefined) : feldwert(wert, dt)}
+                                  nachher={wertLeer(neu) ? "leer" : feldwert(neu, dt)}
                                 />
-                              ) : wert ? (
+                              ) : !wertLeer(wert) ? (
                                 <span className="daten">{feldwert(wert, dt)}</span>
                               ) : (
                                 leerAnzeige

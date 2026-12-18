@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { NavLink, Outlet, Link } from "react-router-dom";
 import {
-  ScanLine, Workflow, Bot, FolderOpen, RefreshCw, Database, ScrollText, MessageSquare, FileSpreadsheet, Settings, Moon, Sun, Smartphone,
+  ScanLine, Workflow, Bot, FolderOpen, RefreshCw, Database, ScrollText, MessageSquare, FileSpreadsheet, Settings, Moon, Sun,
 } from "lucide-react";
 import { api, istScheinbetrieb } from "@/api/client";
 import { Initialen } from "@/components/bausteine";
@@ -166,10 +166,6 @@ export function Layout() {
         </nav>
         <div className="leiste-fuss">
           <NutzerWechsler />
-          <NavLink to="/mobile" className="punkt-nav" title={t("Handy-Scanner", "Mobile Scanner")}>
-            <Smartphone aria-hidden="true" />
-            <span className="name">{t("Handy-Scanner", "Mobile Scanner")}</span>
-          </NavLink>
           <div className="leiste-zustand" title={live ? t("Live-Verbindung aktiv", "Live connection active") : t("Keine Verbindung zur App", "No connection to the app")}>
             <span className={`punkt ${live ? "an" : "aus"}`} />
             <span className="text">{istScheinbetrieb() ? t("Scheinbetrieb", "Demo mode") : live ? t("Live verbunden", "Live connected") : t("Nicht verbunden", "Not connected")}</span>

@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, ArrowRight, Check, FileUp, LoaderCircle, MessageCircleQuestion, Minus, Sparkles, Upload, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, Camera, Check, FileUp, LoaderCircle, MessageCircleQuestion, Minus, Smartphone, Sparkles, Upload, X } from "lucide-react";
 import { api, bildUrl } from "@/api/client";
 import type { Answer, KbSchema, KbTyp, NodeState, Run } from "@/api/types";
 import { Seite } from "@/components/Layout";
 import { Fehler, Laedt, Passermarken, Sicherheit, StatusMarke, Zeit } from "@/components/bausteine";
 import { useAbfrage, meldung } from "@/lib/abfrage";
 import { frageFelder } from "@/lib/felder";
-import { GRUND_NAMEN, GRUND_SATZ, bausteinName, dauer, doktyp, feldName, feldwert, feldwertEingabe, feldwertRoh, prozent } from "@/lib/format";
+import { GRUND_NAMEN, GRUND_SATZ, bausteinName, dauer, doktyp, feldName, feldwert, feldwertEingabe, feldwertRoh, prozent, wertLeer } from "@/lib/format";
 import { useLang } from "@/lib/i18n";
 import { useAbteilungen, useMitarbeiter } from "@/lib/organisation";
 import { NUTZER_PRESETS, setzeAktivenNutzer, useAktiverNutzer } from "@/lib/nutzer";
 import { REGIONEN, lokaleRegion, setzeRegionLokal, type RegionId } from "@/lib/regionen";
+import { KameraModal } from "./KameraModal";
 import { bilderAus, knotenFolge, offeneFrage, useLaeufe, type LaufBild } from "./laeufe";
 import "./scannen.css";
 
@@ -176,6 +177,7 @@ export default function Scannen() {
   const abteilungen = useAbteilungen();
   const mitarbeiter = useMitarbeiter();
   const [gross, setGross] = useState<{ url: string; titel: string }>();
+  const [kameraOffen, setKameraOffen] = useState(false);
   const eingabe = useRef<HTMLInputElement>(null);
   const tiefe = useRef(0);
 
@@ -263,13 +265,12 @@ export default function Scannen() {
   };
 
   const fragen = laeufe.map((l) => ({ lauf: l, offen: offeneFrage(l) })).filter((x) => x.offen);
-  const klein = laeufe.length > 0;
 
   return (
     <Seite titel={t("Scannen", "Scan")}>
       <div className="sc-seite" {...ziehen}>
         <Onboarding />
-        <div className={`sc-ablage passer${zieht ? " sc-zieht" : ""}${klein ? " sc-klein" : ""}`}>
+        <div className={`sc-ablage passer${zieht ? " sc-zieht" : ""}`}>
           <Passermarken />
           <div className="sc-ablage-innen raster">
             <FileUp aria-hidden="true" className="sc-ablage-zeichen" />
@@ -293,6 +294,14 @@ export default function Scannen() {
                 {sendet ? <LoaderCircle className="dreht" aria-hidden="true" /> : <Upload aria-hidden="true" />}
                 {t("Dateien wählen", "Choose files")}
               </button>
+              <button type="button" className="knopf" onClick={() => setKameraOffen(true)}>
+                <Camera aria-hidden="true" />
+                {t("Kamera", "Camera")}
+              </button>
+              <Link to="/mobile" className="knopf knopf-haupt sc-mobil-knopf">
+                <Smartphone aria-hidden="true" />
+                {t("Handy-Scanner", "Mobile Scanner")}
+              </Link>
               <details className="sc-erweitert">
                 <summary>Erweitert · Abteilung &amp; Mitarbeiter</summary>
                 <div className="sc-erweitert-inhalt">
@@ -412,13 +421,22 @@ export default function Scannen() {
         ) : null}
 
         <section className="stapel" aria-label="Läufe">
-          {klein ? <h2>Läufe</h2> : null}
-          {laedt && !klein ? <Laedt text="Lädt Läufe" /> : null}
+          {laeufe.length > 0 ? <h2>Läufe</h2> : null}
+          {laedt && laeufe.length === 0 ? <Laedt text="Lädt Läufe" /> : null}
           {laeufe.map((l) => (
             <Laufzettel key={l.id} lauf={l} beiBild={setGross} />
           ))}
         </section>
       </div>
+
+      {kameraOffen ? (
+        <KameraModal
+          abteilung={zuordnung(abteilungWahl, abteilungFrei)}
+          mitarbeiter={zuordnung(mitarbeiterWahl, mitarbeiterFrei)}
+          beiLauf={anlegen}
+          onSchliessen={() => setKameraOffen(false)}
+        />
+      ) : null}
 
       {gross ? (
         <div className="sc-gross" role="dialog" aria-label={gross.titel} onClick={() => setGross(undefined)}>
@@ -596,7 +614,7 @@ function Rueckfrage(p: { erste: boolean; lauf: Run; nodeId: string; typen: KbTyp
     // Vorbelegung in deutscher Schreibweise ohne Tausendertrenner, sobald das Schema den Datentyp kennt.
     setWerte((alt) => {
       const neu: Record<string, string> = {};
-      for (const f of felder) neu[f.key] = alt[f.key] ?? (f.value ? feldwertEingabe(f.value, f.datatype ?? beschreibung(f.key)?.datatype) : "");
+      for (const f of felder) neu[f.key] = alt[f.key] ?? (wertLeer(f.value) ? "" : feldwertEingabe(f.value, f.datatype ?? beschreibung(f.key)?.datatype));
       return neu;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -668,7 +686,7 @@ function Rueckfrage(p: { erste: boolean; lauf: Run; nodeId: string; typen: KbTyp
           <div className="sc-felder">
             {felder.map((f) => {
               const b = beschreibung(f.key);
-              const gelesen = f.value ? feldwert(f.value, f.datatype ?? b?.datatype) : "";
+              const gelesen = wertLeer(f.value) ? "" : feldwert(f.value, f.datatype ?? b?.datatype);
               const sicherheit = typeof f.confidence === "number" ? ` · Sicherheit ${prozent(f.confidence)}` : "";
               return (
                 <label key={f.key} className="sc-feld">
@@ -682,16 +700,16 @@ function Rueckfrage(p: { erste: boolean; lauf: Run; nodeId: string; typen: KbTyp
                     onChange={(e) => setWerte((w) => ({ ...w, [f.key]: e.target.value }))}
                     placeholder={(f.datatype ?? b?.datatype) === "datum" ? "TT.MM.JJJJ" : (f.datatype ?? b?.datatype) === "betrag" ? "0,00" : ""}
                   />
-                  <span className="sc-feld-gelesen winzig schwach" title={f.value ? `gelesen: ${gelesen}${sicherheit}` : undefined}>
-                    {f.value ? (
+                  <span className="sc-feld-gelesen winzig schwach" title={wertLeer(f.value) ? undefined : `gelesen: ${gelesen}${sicherheit}`}>
+                    {wertLeer(f.value) ? (
+                      "nicht gefunden"
+                    ) : (
                       <>
                         <span className="sc-feld-gelesen-wert">
                           gelesen: <span className="daten">{gelesen}</span>
                         </span>
                         {sicherheit ? <span className="sc-feld-gelesen-sicher">{sicherheit}</span> : null}
                       </>
-                    ) : (
-                      "nicht gefunden"
                     )}
                   </span>
                 </label>

@@ -110,35 +110,10 @@
   object-fit: cover;
   background: #000;
 }
-.mobil-rahmen {
+.mobil-stabil-overlay {
   position: absolute;
-  left: 7%;
-  right: 7%;
-  top: 5%;
-  bottom: 7%;
-  box-shadow: 0 0 0 100vmax rgb(13 12 10 / 0.46);
+  inset: 0;
   pointer-events: none;
-}
-.mobil-rahmen.passer > .passer-ecke {
-  width: 18px;
-  height: 18px;
-  background: var(--farbe-umrandung);
-}
-.mobil-rahmen.passer > .passer-ecke:nth-of-type(1) {
-  top: -2px;
-  left: -2px;
-}
-.mobil-rahmen.passer > .passer-ecke:nth-of-type(2) {
-  top: -2px;
-  right: -2px;
-}
-.mobil-rahmen.passer > .passer-ecke:nth-of-type(3) {
-  bottom: -2px;
-  right: -2px;
-}
-.mobil-rahmen.passer > .passer-ecke:nth-of-type(4) {
-  bottom: -2px;
-  left: -2px;
 }
 .mobil-lage {
   position: absolute;
@@ -371,27 +346,60 @@
 
 .mobil-steuerung {
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
+  gap: var(--abstand-2);
   min-height: 5.5rem;
 }
-.mobil-galerie {
-  justify-self: start;
+.mobil-galerie,
+.mobil-fertig {
   position: relative;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  width: 52px;
-  height: 52px;
-  border-radius: 50%;
+  gap: 0.35rem;
+  max-width: 100%;
+  min-height: 2.75rem;
+  padding: 0.4rem 0.85rem;
+  border-radius: 999px;
+  font-size: var(--schrift-groesse-sm);
+  font-weight: var(--schrift-staerke-fett);
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.mobil-galerie {
+  justify-self: start;
   border: var(--linie-fein) solid rgb(250 248 243 / 0.5);
   color: var(--papier-50);
   background: rgb(255 255 255 / 0.06);
+  cursor: pointer;
 }
-.mobil-galerie svg {
-  width: 22px;
-  height: 22px;
+.mobil-fertig {
+  justify-self: end;
+  border: var(--linie-fein) solid var(--farbe-umrandung);
+  background: var(--farbe-umrandung);
+  color: #fff;
+}
+.mobil-galerie svg,
+.mobil-fertig svg {
+  width: 1.05rem;
+  height: 1.05rem;
+  flex: none;
   pointer-events: none;
+}
+.mobil-galerie span,
+.mobil-fertig span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mobil-kamera-fallback {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
 }
 .mobil-galerie input {
   position: absolute;

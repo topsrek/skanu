@@ -247,6 +247,7 @@
 }
 
 .ch-detail-bild {
+  flex: none;
   display: block;
   border: var(--linie-fein) solid var(--farbe-linie);
   border-radius: var(--radius-2);

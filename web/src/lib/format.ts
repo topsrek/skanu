@@ -17,16 +17,21 @@ function zahlParsen(wert: string | number): number {
   return Number(s.replace(/[\s\u00A0\u202F]/g, ""));
 }
 
+/** Kein Wert. 0, "0" und "0.00" sind Werte und dürfen nicht als leer gelten. */
+export function wertLeer(wert: unknown): boolean {
+  return wert === null || wert === undefined || wert === "";
+}
+
 export function betrag(wert: string | number | null | undefined, waehrung?: string): string {
-  if (wert === null || wert === undefined || wert === "") return "–";
-  const n = zahlParsen(wert);
+  if (wertLeer(wert)) return "–";
+  const n = zahlParsen(wert as string | number);
   if (!Number.isFinite(n)) return String(wert);
   return zahl2.format(n) + (waehrung ? ` ${waehrung === "EUR" ? "€" : waehrung}` : "");
 }
 
 export function zahl(wert: number | string | null | undefined): string {
-  if (wert === null || wert === undefined || wert === "") return "–";
-  const n = zahlParsen(wert);
+  if (wertLeer(wert)) return "–";
+  const n = zahlParsen(wert as string | number);
   return Number.isFinite(n) ? zahlFrei.format(n) : String(wert);
 }
 
@@ -80,18 +85,18 @@ export function dateigroesse(bytes: number | null | undefined): string {
 
 /** Feldwert je nach Datentyp des Schemas für die Anzeige. */
 export function feldwert(wert: unknown, datentyp?: string): string {
-  if (wert === null || wert === undefined || wert === "") return "–";
+  if (wertLeer(wert)) return "–";
   const s = typeof wert === "string" ? wert : typeof wert === "number" ? String(wert) : JSON.stringify(wert);
-  if (datentyp === "betrag") return betrag(s);
+  if (datentyp === "betrag") return betrag(s, "EUR");
   if (datentyp === "zahl") return zahl(s);
   if (datentyp === "datum" || /^\d{4}-\d{2}-\d{2}$/.test(s)) return datum(s);
-  if (!datentyp && /^-?\d+\.\d{2}$/.test(s)) return betrag(s);
+  if (!datentyp && /^-?\d+\.\d{2}$/.test(s)) return betrag(s, "EUR");
   return s;
 }
 
 /** Feldwert zum Vorbelegen von Eingabefeldern: deutsches Format ohne Tausendertrenner. */
 export function feldwertEingabe(wert: unknown, datentyp?: string): string {
-  if (wert === null || wert === undefined || wert === "") return "";
+  if (wertLeer(wert)) return "";
   const s = typeof wert === "string" ? wert : typeof wert === "number" ? String(wert) : JSON.stringify(wert);
   if (datentyp === "betrag") {
     const n = zahlParsen(s);
@@ -243,6 +248,7 @@ export const BAUSTEIN_NAMEN: Record<string, string> = {
   eingang_kamera: "Kamera-Feed",
   eingang_ordner: "Ordner / Webhook",
   segmentieren: "Segmentieren",
+  auto_drehen: "Auto-Drehen",
   entzerren: "Entzerren",
   bereinigen: "Bereinigen",
   kontrast: "Kontrast & Graustufen",
@@ -266,6 +272,7 @@ const BAUSTEIN_NAMEN_EN: Record<string, string> = {
   eingang_kamera: "Camera feed",
   eingang_ordner: "Folder / webhook",
   segmentieren: "Segment",
+  auto_drehen: "Auto-rotate",
   entzerren: "Deskew",
   bereinigen: "Clean up",
   kontrast: "Contrast & grayscale",

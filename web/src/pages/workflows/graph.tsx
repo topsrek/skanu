@@ -8,7 +8,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import {
   Archive, ArrowLeftRight, BookOpen, Box, Calculator, Camera, Contrast, Copy, Crop, FileInput, FileSpreadsheet,
-  FolderInput, Frame, GitBranch, Layers, ListChecks, Maximize, MessageCircleQuestion, Minus, Plus, Scan, ScanText,
+  FolderInput, Frame, GitBranch, Layers, ListChecks, Maximize, MessageCircleQuestion, Minus, Plus, RotateCw, Scan, ScanText,
   ShieldCheck, Sparkles, Tags,
 } from "lucide-react";
 import type { BlockSpec, NodeStatus, Warning, WfEdge, WfGroup, WfNode } from "@/api/types";
@@ -29,6 +29,7 @@ const ZEICHEN: Record<string, typeof Box> = {
   eingang_kamera: Camera,
   eingang_ordner: FolderInput,
   segmentieren: Scan,
+  auto_drehen: RotateCw,
   entzerren: Crop,
   bereinigen: Contrast,
   kontrast: Contrast,
@@ -54,6 +55,7 @@ const FORM: Record<string, string> = {
   ablegen: "ende",
   export_erzeugen: "ende",
   segmentieren: "modell",
+  auto_drehen: "bild",
   text_erkennen: "modell",
   typ_bestimmen: "modell",
   typ_weiche: "weiche",
@@ -290,10 +292,28 @@ const RAND_OBEN = 28;
 
 function istStartband(n: { id: string; type?: string; data: unknown }): boolean {
   if (n.type === "rahmen") return false;
-  if (n.id === "eingang" || n.id === "eingang_kamera" || n.id === "eingang_ordner" || n.id === "segmentieren" || n.id === "gruppe:nachbearbeitung") return true;
+  if (
+    n.id === "eingang" ||
+    n.id === "eingang_kamera" ||
+    n.id === "eingang_ordner" ||
+    n.id === "segmentieren" ||
+    n.id === "auto_drehen" ||
+    n.id === "gruppe:vorverarbeitung" ||
+    n.id === "gruppe:nachbearbeitung"
+  ) {
+    return true;
+  }
   const knoten = (n.data as { knoten?: { type?: string; group?: string } }).knoten;
   const typ = knoten?.type;
-  return typ === "eingang" || typ === "eingang_kamera" || typ === "eingang_ordner" || typ === "segmentieren" || knoten?.group === "nachbearbeitung";
+  return (
+    typ === "eingang" ||
+    typ === "eingang_kamera" ||
+    typ === "eingang_ordner" ||
+    typ === "segmentieren" ||
+    typ === "auto_drehen" ||
+    knoten?.group === "vorverarbeitung" ||
+    knoten?.group === "nachbearbeitung"
+  );
 }
 
 function Zoomknoepfe({ schluessel, brennpunkt, weit }: { schluessel: string; brennpunkt: string[]; weit: boolean }) {
@@ -305,8 +325,8 @@ function Zoomknoepfe({ schluessel, brennpunkt, weit }: { schluessel: string; bre
   const dauer = () => (document.hidden ? 0 : 320);
 
   /**
-   * Setzt den Ausschnitt. `band` zoomt auf Eingänge, Segmentieren und den Supernode
-   * Nachbearbeitung und legt die Oberkante unter den Rand. `alles` zeigt den ganzen Graphen,
+   * Setzt den Ausschnitt. `band` zoomt auf Eingänge, Segmentieren, Auto-Drehen und die
+   * Supernodes Vorverarbeitung und Nachbearbeitung und legt die Oberkante unter den Rand. `alles` zeigt den ganzen Graphen,
    * schneidet die Oberkante aber nie ab.
    */
   const ausschnitt = (modus: "band" | "alles", animiert: boolean) => {

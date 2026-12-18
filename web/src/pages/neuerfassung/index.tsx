@@ -252,7 +252,7 @@ export default function NeuErfassen() {
         const s = await api.reprocessStand();
         setStand(s);
       } else if (id === "agent") {
-        await Promise.all([api.agentStarten("workflow-analyst", "standard"), api.agentStarten("schema-kurator", "standard")]);
+        await Promise.all([api.agentStarten("workflow-analyst", "standard"), api.agentStarten("schema-kurator")]);
         setLaufHinweis(t("Workflow-Analyst und Schema-Kurator gestartet.", "Workflow analyst and schema curator started."));
       } else {
         const format = id === "report" ? "bericht" : exportFormat;
