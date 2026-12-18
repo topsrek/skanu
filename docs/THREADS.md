@@ -2,7 +2,7 @@
 
 Gepflegt vom Koordinator K0. Fragen an einen anderen Thread gehen direkt per `t3_thread_send` an dessen ID. Schnittstellenwünsche gehen an K0.
 
-**Modellregel:** Leitungen laufen auf Claude Opus 5.5. Arbeiter laufen überwiegend auf Gemini 4 Neon, daneben auf Claude Sonnet 5.5, jeweils über die Anbieter `antigravity` und `antigravity_2`. Grok Build übernimmt Bauaufgaben, sobald es angemeldet ist. Kein Fable.
+**Modellregel:** Leitungen laufen auf Claude Opus 5.5 über den Anbieter Claude. Arbeiter laufen überwiegend auf Gemini 4 Neon über die Anbieter `antigravity` und `antigravity_2`, daneben auf Claude Sonnet 5.5 über den Anbieter Claude. Grok Build übernimmt Bauaufgaben, sobald es angemeldet ist. Kein Fable, kein Opus oder Sonnet über Antigravity.
 
 ## Aktiv
 
