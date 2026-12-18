@@ -97,6 +97,27 @@ func TestSeedAndTypes(t *testing.T) {
 	if len(sc["fields"].([]any)) != 9 || sc["version"].(float64) != 1 || sc["created_by"] != "system" {
 		t.Fatalf("Schema rechnung falsch: %v", sc)
 	}
+	hints := map[string]string{}
+	for _, raw := range sc["fields"].([]any) {
+		f := raw.(map[string]any)
+		if h, ok := f["hint"].(string); ok {
+			hints[f["key"].(string)] = h
+		}
+	}
+	if !strings.Contains(hints["lieferant"], "Seitenleiste") || !strings.Contains(hints["datum"], "Belegdatum") || !strings.Contains(hints["brutto"], "brutto") {
+		t.Fatalf("Hinweise Rechnung: %v", hints)
+	}
+	so := e.must(200, "GET", "/v1/types/sonstiges/schema", "r", nil)
+	var zusammenfassung string
+	for _, raw := range so["fields"].([]any) {
+		f := raw.(map[string]any)
+		if f["key"] == "zusammenfassung" {
+			zusammenfassung, _ = f["hint"].(string)
+		}
+	}
+	if !strings.Contains(zusammenfassung, "ein bis zwei Sätzen") {
+		t.Fatalf("Hinweis Zusammenfassung: %q", zusammenfassung)
+	}
 	v := e.must(200, "GET", "/v1/audit/verify", "r", nil)
 	if v["ok"] != true || v["entries"].(float64) != 4 {
 		t.Fatalf("verify nach Start: %v", v)

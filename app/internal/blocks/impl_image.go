@@ -235,24 +235,27 @@ func runSegmentieren(ctx context.Context, e *Env, in RunInput) (RunOutput, error
 		if err != nil {
 			note = "Liquid nicht erreichbar (" + err.Error() + "), klassische Eckensuche."
 		} else {
+			// Handyfotos und Scans nicht zu früh anhalten: unscharf erst über 0,85,
+			// kein Dokument erst unter 0,30, abgeschnitten erst unter 0,25.
+			// Liegt der Typ aus der Vorstufe schon fest, entfällt „kein Dokument“.
 			if loc.IsDocument >= 0 {
 				v := loc.IsDocument
 				o.IsDocument = &v
-				if v < 0.5 {
+				if v < 0.30 && strings.TrimSpace(in.Meta.DocType) == "" {
 					reason, question = "kein_dokument", "Im Bild wurde kein Dokument erkannt. Trotzdem weiterverarbeiten?"
 				}
 			}
 			if loc.Blurry >= 0 {
 				v := loc.Blurry
 				o.Blurry = &v
-				if v > 0.6 && reason == "" {
+				if v > 0.85 && reason == "" {
 					reason, question = "unscharf", "Das Bild ist unscharf. Trotzdem weiterverarbeiten oder neu aufnehmen?"
 				}
 			}
 			if loc.Complete >= 0 {
 				v := loc.Complete
 				o.Complete = &v
-				if v < 0.4 && reason == "" {
+				if v < 0.25 && reason == "" {
 					reason, question = "abgeschnitten", "Ein Rand des Dokuments scheint abgeschnitten. Trotzdem weiterverarbeiten?"
 				}
 			}

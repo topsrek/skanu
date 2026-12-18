@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
@@ -80,6 +81,7 @@ func TestNormalizeAmountAndDate(t *testing.T) {
 type memBlobs struct {
 	mu sync.Mutex
 	m  map[string][]byte
+	n  int
 }
 
 func (b *memBlobs) Put(_ context.Context, data []byte, _ string) (string, error) {
@@ -88,7 +90,8 @@ func (b *memBlobs) Put(_ context.Context, data []byte, _ string) (string, error)
 	if b.m == nil {
 		b.m = map[string][]byte{}
 	}
-	ref := "blob:test"
+	b.n++
+	ref := fmt.Sprintf("blob:test-%d", b.n)
 	b.m[ref] = data
 	return ref, nil
 }
@@ -164,6 +167,13 @@ func (k *stubKB) GetSchema(_ context.Context, typeID string, _ int) (core.KBSche
 	case "sonstiges":
 		return core.KBSchema{TypeID: "sonstiges", Version: 1, Fields: []core.KBSchemaField{
 			{Key: "titel", Label: "Titel", Datatype: "text"},
+		}}, nil
+	case "brief":
+		return core.KBSchema{TypeID: "brief", Version: 1, Fields: []core.KBSchemaField{
+			{Key: "absender", Label: "Absender", Datatype: "text"},
+			{Key: "datum", Label: "Datum", Datatype: "datum"},
+			{Key: "betreff", Label: "Betreff", Datatype: "text"},
+			{Key: "frist", Label: "Frist", Datatype: "text"},
 		}}, nil
 	}
 	return core.KBSchema{}, errors.New("unknown")
@@ -531,4 +541,300 @@ func TestRunTextGrokOCR(t *testing.T) {
 			t.Fatalf("liquid-Standard kaputt: td=%+v model=%q path=%q", td, liqModel, liqPath)
 		}
 	})
+}
+
+// writeFieldAnswers antwortet auf eine d1-Anfrage. Box-Fragen bleiben leer.
+func writeFieldAnswers(w http.ResponseWriter, req map[string]any, fields map[string]struct {
+	text  string
+	found float64
+}) {
+	qs, _ := req["questions"].(map[string]any)
+	var parts []string
+	for name, raw := range qs {
+		q, _ := raw.(map[string]any)
+		if q["type"] == "box" {
+			parts = append(parts, fmt.Sprintf(`%q:{"type":"box","box":null,"found":0.1}`, name))
+			continue
+		}
+		a := fields[name]
+		text, _ := json.Marshal(a.text)
+		if a.text == "" {
+			text = []byte("null")
+		}
+		parts = append(parts, fmt.Sprintf(`%q:{"type":"text","text":%s,"found":%g}`, name, text, a.found))
+	}
+	io.WriteString(w, `{"answers":{`+strings.Join(parts, ",")+`}}`)
+}
+
+func TestRunFelderOhnePflichtfelder(t *testing.T) {
+	type ans struct {
+		text  string
+		found float64
+	}
+	run := func(t *testing.T, fields map[string]ans, schwelle float64) RunOutput {
+		t.Helper()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var req map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			flat := map[string]struct {
+				text  string
+				found float64
+			}{}
+			for k, v := range fields {
+				flat[k] = struct {
+					text  string
+					found float64
+				}{v.text, v.found}
+			}
+			writeFieldAnswers(w, req, flat)
+		}))
+		defer srv.Close()
+		blobs := &memBlobs{}
+		ref, _ := blobs.Put(context.Background(), makeTestJPEG(t), "image/jpeg")
+		env := &Env{Deps: core.Deps{
+			Blobs: blobs,
+			KB:    &stubKB{},
+			Settings: mapSettings{
+				core.SettingLiquidAPIKey:  "test-key",
+				core.SettingLiquidBaseURL: srv.URL,
+			},
+		}}
+		out, err := runFelder(context.Background(), env, RunInput{
+			Meta:   RunMeta{RunID: "run_brief", DocType: "brief"},
+			Params: map[string]any{"schema": "auto", "schwelle": schwelle},
+			Inputs: map[string]Value{
+				"bild": {Type: TBild, Ref: ref},
+				"text": {Type: TText, Data: JSON(TextData{Text: "Absender Müller, Datum 11.12.2026, der Rest des Briefes."})},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	t.Run("nur gefundene Felder", func(t *testing.T) {
+		out := run(t, map[string]ans{
+			"absender": {"Müller GmbH", 0.98},
+			"datum":    {"11.12.2026", 1},
+			"betreff":  {"", 0},
+			"frist":    {"", 0},
+		}, 0.70)
+		v, ok := out.Outputs["sicher"]
+		if !ok {
+			t.Fatalf("fehlende optionale Felder dürfen nicht zur Rückfrage führen: %+v", out)
+		}
+		f := readFields(v)
+		if f.Confidence < 0.98 || f.Confidence > 0.991 {
+			t.Fatalf("Sicherheit = %.3f, erwartet Schnitt aus 0,98 und 1,00", f.Confidence)
+		}
+	})
+	t.Run("nichts gefunden", func(t *testing.T) {
+		out := run(t, map[string]ans{
+			"absender": {"", 0.1},
+			"datum":    {"", 0.2},
+			"betreff":  {"", 0},
+			"frist":    {"", 0},
+		}, 0.70)
+		v, ok := out.Outputs["unsicher"]
+		if !ok || readFields(v).Reason != "feld_unsicher" {
+			t.Fatalf("ohne jedes Fundstück muss unsicher kommen: %+v", out)
+		}
+	})
+	t.Run("schnitt unter schwelle", func(t *testing.T) {
+		out := run(t, map[string]ans{
+			"absender": {"Müller", 0.55},
+			"datum":    {"", 0.1},
+			"betreff":  {"", 0},
+			"frist":    {"", 0},
+		}, 0.70)
+		v, ok := out.Outputs["unsicher"]
+		if !ok || readFields(v).Reason != "feld_unsicher" || readFields(v).Confidence != 0.55 {
+			t.Fatalf("Schnitt 0,55 unter 0,70: %+v", out)
+		}
+	})
+}
+
+func TestRunFelderBildFallbackPflichtfeld(t *testing.T) {
+	var imageCalls int
+	var imageKeys []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		qs, _ := req["questions"].(map[string]any)
+		imgs, _ := req["images"].([]any)
+		fields := map[string]struct {
+			text  string
+			found float64
+		}{
+			"lieferant": {"", 0.1},
+			"waehrung":  {"EUR", 0.9},
+		}
+		if len(imgs) > 0 {
+			var keys []string
+			for k, raw := range qs {
+				q, _ := raw.(map[string]any)
+				if q["type"] != "box" {
+					keys = append(keys, k)
+				}
+			}
+			if len(keys) > 0 {
+				imageCalls++
+				imageKeys = keys
+				fields = map[string]struct {
+					text  string
+					found float64
+				}{
+					"lieferant": {"Seitenleiste GmbH", 0.96},
+				}
+			}
+		}
+		writeFieldAnswers(w, req, fields)
+	}))
+	defer srv.Close()
+
+	blobs := &memBlobs{}
+	ref, _ := blobs.Put(context.Background(), makeTestJPEG(t), "image/jpeg")
+	env := &Env{Deps: core.Deps{
+		Blobs: blobs,
+		KB:    &stubKB{},
+		Settings: mapSettings{
+			core.SettingLiquidAPIKey:  "test-key",
+			core.SettingLiquidBaseURL: srv.URL,
+		},
+	}}
+	text := "Rechnung ohne sichtbaren Absender im Fließtext, Betrag 1.234,00 EUR."
+	out, err := runFelder(context.Background(), env, RunInput{
+		Meta:   RunMeta{RunID: "run_seite", DocType: "rechnung"},
+		Params: map[string]any{"schema": "auto", "schwelle": 0.8},
+		Inputs: map[string]Value{
+			"bild": {Type: TBild, Ref: ref},
+			"text": {Type: TText, Data: JSON(TextData{Text: text})},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if imageCalls != 1 || len(imageKeys) != 1 || imageKeys[0] != "lieferant" {
+		t.Fatalf("Nachfass mit Bild: aufrufe=%d felder=%v", imageCalls, imageKeys)
+	}
+	v, ok := out.Outputs["sicher"]
+	if !ok {
+		t.Fatalf("erwartet sicher nach Bild-Nachfass: %+v", out)
+	}
+	if got := readFields(v).Fields["lieferant"].Value; got != "Seitenleiste GmbH" {
+		t.Fatalf("lieferant = %q", got)
+	}
+
+	imageCalls = 0
+	srvFound := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if imgs, _ := req["images"].([]any); len(imgs) > 0 {
+			if qs, _ := req["questions"].(map[string]any); len(qs) > 0 {
+				for _, raw := range qs {
+					q, _ := raw.(map[string]any)
+					if q["type"] != "box" {
+						imageCalls++
+						break
+					}
+				}
+			}
+		}
+		writeFieldAnswers(w, req, map[string]struct {
+			text  string
+			found float64
+		}{
+			"lieferant": {"Holzmann GmbH", 0.95},
+			"waehrung":  {"EUR", 0.9},
+		})
+	}))
+	defer srvFound.Close()
+	env.Deps.Settings = mapSettings{
+		core.SettingLiquidAPIKey:  "test-key",
+		core.SettingLiquidBaseURL: srvFound.URL,
+	}
+	out, err = runFelder(context.Background(), env, RunInput{
+		Meta:   RunMeta{RunID: "run_ok", DocType: "rechnung"},
+		Params: map[string]any{"schema": "auto", "schwelle": 0.8},
+		Inputs: map[string]Value{
+			"bild": {Type: TBild, Ref: ref},
+			"text": {Type: TText, Data: JSON(TextData{Text: text})},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if imageCalls != 0 {
+		t.Fatalf("vollständiges Pflichtfeld darf keinen Bild-Nachfass auslösen, aufrufe=%d", imageCalls)
+	}
+	if _, ok := out.Outputs["sicher"]; !ok {
+		t.Fatalf("erwartet sicher: %+v", out)
+	}
+}
+
+func TestSegmentierenSchwellen(t *testing.T) {
+	blobs := &memBlobs{}
+	pdfRef, _ := blobs.Put(context.Background(), []byte("%PDF-1.4\n"), "application/pdf")
+	imgRef, _ := blobs.Put(context.Background(), makeTestJPEG(t), "image/jpeg")
+
+	run := func(t *testing.T, isDoc, blurry, complete float64, docType string) RunOutput {
+		t.Helper()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprintf(w, `{"answers":{"dokument":{"type":"box","box":null,"found":0.2,"confidence":0.2},"ist_dokument":{"type":"noul","noul":%g},"unscharf":{"type":"noul","noul":%g},"vollstaendig":{"type":"noul","noul":%g}}}`, isDoc, blurry, complete)
+		}))
+		defer srv.Close()
+		env := &Env{Deps: core.Deps{
+			Blobs: blobs,
+			Settings: mapSettings{
+				core.SettingLiquidAPIKey:  "test-key",
+				core.SettingLiquidBaseURL: srv.URL,
+			},
+		}}
+		out, err := runSegmentieren(context.Background(), env, RunInput{
+			Meta:   RunMeta{FileRef: pdfRef, DocType: docType},
+			Params: map[string]any{"modell": "auto", "min_sicherheit": 0.5},
+			Inputs: map[string]Value{"bild": {Type: TBild, Ref: imgRef}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	reason := func(out RunOutput) string {
+		if out.Wait == nil {
+			return ""
+		}
+		return out.Wait.Reason
+	}
+
+	if got := reason(run(t, 0.99, 0.78, 0.94, "")); got != "" {
+		t.Fatalf("unscharf 0,78 muss durch: %q", got)
+	}
+	if got := reason(run(t, 0.99, 0.86, 0.94, "")); got != "unscharf" {
+		t.Fatalf("unscharf 0,86: %q", got)
+	}
+	if got := reason(run(t, 0.99, 0.85, 0.94, "")); got != "" {
+		t.Fatalf("unscharf genau 0,85 muss durch: %q", got)
+	}
+	if got := reason(run(t, 0.29, 0.1, 0.9, "")); got != "kein_dokument" {
+		t.Fatalf("kein Dokument 0,29: %q", got)
+	}
+	if got := reason(run(t, 0.30, 0.1, 0.9, "")); got != "" {
+		t.Fatalf("ist Dokument 0,30 muss durch: %q", got)
+	}
+	if got := reason(run(t, 0.43, 0.1, 0.9, "")); got != "" {
+		t.Fatalf("ist Dokument 0,43 muss durch: %q", got)
+	}
+	if got := reason(run(t, 0.29, 0.1, 0.9, "kassenbon")); got != "" {
+		t.Fatalf("Vorstufe kassenbon überspringt kein_dokument: %q", got)
+	}
+	if got := reason(run(t, 0.9, 0.1, 0.33, "")); got != "" {
+		t.Fatalf("vollständig 0,33 muss durch: %q", got)
+	}
+	if got := reason(run(t, 0.9, 0.1, 0.25, "")); got != "" {
+		t.Fatalf("vollständig genau 0,25 muss durch: %q", got)
+	}
+	if got := reason(run(t, 0.9, 0.1, 0.24, "")); got != "abgeschnitten" {
+		t.Fatalf("abgeschnitten 0,24: %q", got)
+	}
 }

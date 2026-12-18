@@ -178,6 +178,7 @@ func TestOCR(t *testing.T) {
 	msg := f.lastReq["messages"].([]any)[0].(map[string]any)["content"].([]any)
 	if f.lastReq["model"] != "lfm3-vl-2b" || f.lastReq["max_tokens"].(float64) != 4096 ||
 		!strings.Contains(msg[0].(map[string]any)["text"].(string), "auf Deutsch") ||
+		!strings.Contains(msg[0].(map[string]any)["text"].(string), "Seitenleisten") ||
 		msg[1].(map[string]any)["type"] != "image_url" {
 		t.Errorf("Anfrage: %v", f.lastReq)
 	}
@@ -256,6 +257,27 @@ func TestFieldBoxes(t *testing.T) {
 	}
 	if len(f.lastReq["images"].([]any)) != 1 {
 		t.Error("genau ein Bild erwartet")
+	}
+}
+
+func TestParseDate(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"11.12.2026", "2026-12-11"},
+		{"09.03.92", "1992-03-09"},
+		{"10/23/83", "1983-10-23"},
+		{"11.12.26", "2026-12-11"},
+		{"10/23/1983", "1983-10-23"},
+		{"2026-12-11", "2026-12-11"},
+		{"01.02.35", "2035-02-01"},
+		{"01.02.36", "1936-02-01"},
+		{"23/10/83", "1983-10-23"},
+		{"kein Datum", "kein Datum"},
+		{"13/32/83", "13/32/83"},
+	}
+	for _, tc := range cases {
+		if got := ParseDate(tc.in); got != tc.want {
+			t.Errorf("ParseDate(%q) = %q, want %q", tc.in, got, tc.want)
+		}
 	}
 }
 

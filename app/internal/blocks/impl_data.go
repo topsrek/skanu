@@ -152,10 +152,10 @@ func (e *Env) typeList(ctx context.Context) ([]core.KBType, error) {
 }
 
 var typeHints = map[string]string{
-	"rechnung":  "Rechnung eines Lieferanten mit Rechnungsnummer, Netto, Umsatzsteuer und Bruttobetrag",
+	"rechnung":  "Rechnung, Gutschrift oder Abrechnung eines Lieferanten mit Rechnungsnummer, Netto, Umsatzsteuer und Bruttobetrag",
 	"kassenbon": "Kassenbon oder Quittung aus einem Geschäft, schmal, mit Uhrzeit und Zahlungsart",
 	"brief":     "Brief oder Schreiben mit Absender, Betreff und Fließtext",
-	"sonstiges": "Alles andere",
+	"sonstiges": "Formular, Tabelle, Angebot, Kostenvoranschlag, Vertrag, Dienstplan, Lieferschein, Ausweis oder sonstiges Dokument",
 }
 
 // typ_bestimmen: ask the model which type of the knowledge base the document
@@ -284,6 +284,41 @@ func runFelder(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 			}
 		}
 	}
+	// Text lag vor, das Bild ging nicht mit. Fehlt danach ein Pflichtfeld, liest ein
+	// gezielter Nachfass (Seitenleiste, Briefkopf) dieselben Felder noch einmal aus dem Bild.
+	if imgForExtract == nil && jpg != nil {
+		var missing []vision.FieldSpec
+		for _, s := range specs {
+			req := false
+			for _, sf := range sc.Fields {
+				if sf.Key == s.Key && sf.Required {
+					req = true
+					break
+				}
+			}
+			if !req {
+				continue
+			}
+			fld := f.Fields[s.Key]
+			if fld.Value == "" || fld.Confidence < 0.5 {
+				missing = append(missing, s)
+			}
+		}
+		if len(missing) > 0 {
+			if ans2, err2 := c.Extract(ctx, text, jpg, missing); err2 == nil {
+				for k, a := range ans2 {
+					old, ok := f.Fields[k]
+					if !ok {
+						continue
+					}
+					val := tidyValue(k, a.Value)
+					if val != "" && (old.Value == "" || a.Confidence > old.Confidence) {
+						f.Fields[k] = Field{Value: val, Confidence: a.Confidence, Source: "liquid"}
+					}
+				}
+			}
+		}
+	}
 	if jpg != nil {
 		var found []vision.FieldSpec
 		for _, s := range specs {
@@ -304,15 +339,17 @@ func runFelder(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 			}
 		}
 	}
-	// Sicherheit des Dokuments: Minimum über die Pflichtfelder, sonst Mittel über alle.
-	conf, n, sum := 1.0, 0, 0.0
+	// Sicherheit: Minimum über die Pflichtfelder. Ohne Pflichtfelder nur der Schnitt
+	// der gefundenen Felder (Wert vorhanden und Sicherheit mindestens 0,5).
+	conf := 1.0
 	reason := ""
 	var low []string
+	hasRequired := false
+	foundN, foundSum := 0, 0.0
 	for _, sf := range sc.Fields {
 		fld := f.Fields[sf.Key]
-		sum += fld.Confidence
-		n++
 		if sf.Required {
+			hasRequired = true
 			if fld.Confidence < conf {
 				conf = fld.Confidence
 			}
@@ -325,16 +362,22 @@ func runFelder(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 					reason = "feld_unsicher"
 				}
 			}
+			continue
+		}
+		if fld.Value != "" && fld.Confidence >= 0.5 {
+			foundSum += fld.Confidence
+			foundN++
 		}
 	}
-	hasRequired := false
-	for _, sf := range sc.Fields {
-		hasRequired = hasRequired || sf.Required
-	}
-	if !hasRequired && n > 0 {
-		conf = sum / float64(n)
-		if conf < schwelle {
+	if !hasRequired && len(sc.Fields) > 0 {
+		if foundN == 0 {
+			conf = 0
 			reason = "feld_unsicher"
+		} else {
+			conf = foundSum / float64(foundN)
+			if conf < schwelle {
+				reason = "feld_unsicher"
+			}
 		}
 	}
 	f.Confidence = conf

@@ -353,40 +353,44 @@ type seedType struct {
 	fields    []SchemaField
 }
 
-func sf(key, label, datatype string, required bool) SchemaField {
-	return SchemaField{Key: key, Label: label, Datatype: datatype, Required: required}
+func sf(key, label, datatype string, required bool, hint ...string) SchemaField {
+	f := SchemaField{Key: key, Label: label, Datatype: datatype, Required: required}
+	if len(hint) > 0 {
+		f.Hint = hint[0]
+	}
+	return f
 }
 
 var seedTypes = []seedType{
 	{"rechnung", "Rechnung", []SchemaField{
-		sf("lieferant", "Lieferant", "text", true),
-		sf("rechnungsnummer", "Rechnungsnummer", "text", false),
-		sf("datum", "Datum", "datum", true),
-		sf("netto", "Netto", "betrag", false),
-		sf("ust", "Umsatzsteuer", "betrag", false),
-		sf("brutto", "Brutto", "betrag", true),
-		sf("waehrung", "Währung", "text", false),
-		sf("uid", "UID-Nummer", "text", false),
-		sf("iban", "IBAN", "text", false),
+		sf("lieferant", "Lieferant", "text", true, "Aussteller/Firma im Briefkopf oder der Seitenleiste, nicht der Empfänger"),
+		sf("rechnungsnummer", "Rechnungsnummer", "text", false, "Rechnungsnummer, nicht die Kunden- oder Bestellnummer"),
+		sf("datum", "Datum", "datum", true, "Rechnungs- bzw. Belegdatum"),
+		sf("netto", "Netto", "betrag", false, "Nettobetrag ohne Steuer"),
+		sf("ust", "Umsatzsteuer", "betrag", false, "Umsatzsteuerbetrag"),
+		sf("brutto", "Brutto", "betrag", true, "Endbetrag brutto inkl. Steuer"),
+		sf("waehrung", "Währung", "text", false, "Währung des Endbetrags, zum Beispiel EUR"),
+		sf("uid", "UID-Nummer", "text", false, "UID oder USt-IdNr. des Ausstellers"),
+		sf("iban", "IBAN", "text", false, "IBAN des Ausstellers"),
 	}},
 	{"kassenbon", "Kassenbon", []SchemaField{
-		sf("haendler", "Händler", "text", true),
-		sf("datum", "Datum", "datum", true),
-		sf("uhrzeit", "Uhrzeit", "text", false),
-		sf("brutto", "Brutto", "betrag", true),
-		sf("waehrung", "Währung", "text", false),
-		sf("zahlungsart", "Zahlungsart", "text", false),
+		sf("haendler", "Händler", "text", true, "Name des Geschäfts, nicht der Karteninhaber"),
+		sf("datum", "Datum", "datum", true, "Rechnungs- bzw. Belegdatum"),
+		sf("uhrzeit", "Uhrzeit", "text", false, "Uhrzeit auf dem Bon"),
+		sf("brutto", "Brutto", "betrag", true, "Endbetrag brutto inkl. Steuer"),
+		sf("waehrung", "Währung", "text", false, "Währung des Endbetrags, zum Beispiel EUR"),
+		sf("zahlungsart", "Zahlungsart", "text", false, "Bar, Karte oder andere Zahlungsart"),
 	}},
 	{"brief", "Brief", []SchemaField{
-		sf("absender", "Absender", "text", false),
-		sf("datum", "Datum", "datum", false),
-		sf("betreff", "Betreff", "text", false),
-		sf("frist", "Frist", "text", false),
+		sf("absender", "Absender", "text", false, "Absender des Schreibens, nicht der Empfänger"),
+		sf("datum", "Datum", "datum", false, "Briefdatum"),
+		sf("betreff", "Betreff", "text", false, "Betreffzeile des Schreibens"),
+		sf("frist", "Frist", "text", false, "Genannte Frist oder Termin, falls vorhanden"),
 	}},
 	{"sonstiges", "Sonstiges", []SchemaField{
-		sf("titel", "Titel", "text", false),
-		sf("datum", "Datum", "datum", false),
-		sf("zusammenfassung", "Zusammenfassung", "text", false),
+		sf("titel", "Titel", "text", false, "Titel oder Überschrift des Dokuments"),
+		sf("datum", "Datum", "datum", false, "Datum auf dem Dokument"),
+		sf("zusammenfassung", "Zusammenfassung", "text", false, "Kurze Zusammenfassung des Inhalts in ein bis zwei Sätzen"),
 	}},
 }
 

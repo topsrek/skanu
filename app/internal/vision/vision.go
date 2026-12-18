@@ -297,7 +297,7 @@ func cleanLang(s string) string {
 
 // OCRPrompt liefert den deutschen OCR-Prompt für Liquid- und Grok-Texterkennung.
 func OCRPrompt(lang string) string {
-	prompt := "Gib den gesamten Text des Dokuments zeilenweise wieder, ohne Kommentar."
+	prompt := "Gib den gesamten Text des Dokuments zeilenweise wieder, ohne Kommentar. Erfasse alle Spalten, Kopf-, Fußzeilen und Seitenleisten vollständig."
 	switch l := strings.ToLower(strings.TrimSpace(lang)); l {
 	case "":
 	case "de", "deu", "ger", "deutsch":
@@ -566,7 +566,9 @@ func (c *Client) FieldBoxes(ctx context.Context, jpg []byte, fields []FieldSpec)
 
 var dateRe = regexp.MustCompile(`(\d{1,4})[./-](\d{1,2})[./-](\d{2,4})`)
 
-// ParseDate macht aus "11.12.2026", "11.12.26" oder "2026-12-11" die Form JJJJ-MM-TT.
+// ParseDate macht aus "11.12.2026", "09.03.92", "10/23/83" oder "2026-12-11" die Form JJJJ-MM-TT.
+// Zweistellige Jahre: bis 35 ins 21. Jahrhundert, darüber ins 20. Liegt die mittlere Zahl über 12
+// und die erste zwischen 1 und 12 (US-Format MM/DD), tauschen Monat und Tag.
 // Unbekannte Formen kommen unverändert zurück.
 func ParseDate(s string) string {
 	s = strings.TrimSpace(s)
@@ -581,8 +583,15 @@ func ParseDate(s string) string {
 	if len(m[1]) == 4 {
 		y, mo, d = a, b, c
 	}
+	if b > 12 && a >= 1 && a <= 12 {
+		mo, d = a, b
+	}
 	if y < 100 {
-		y += 2000
+		if y <= 35 {
+			y += 2000
+		} else {
+			y += 1900
+		}
 	}
 	if mo < 1 || mo > 12 || d < 1 || d > 31 {
 		return s
