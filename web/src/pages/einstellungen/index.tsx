@@ -15,9 +15,12 @@ import "./einstellungen.css";
 interface FeldDef {
   key: keyof EinstellungenWerte & string;
   label: string;
+  labelEn: string;
   hinweis?: string;
+  hinweisEn?: string;
   geheim?: boolean;
   platzhalter?: string;
+  platzhalterEn?: string;
 }
 
 const GRUPPEN: { titel: string; felder: FeldDef[] }[] = [
@@ -27,25 +30,35 @@ const GRUPPEN: { titel: string; felder: FeldDef[] }[] = [
       {
         key: "liquidApiKey",
         label: "API-Schlüssel",
+        labelEn: "API key",
         hinweis: "Leer lassen zum Beibehalten.",
+        hinweisEn: "Leave blank to keep.",
         geheim: true,
         platzhalter: "Neuer Schlüssel",
+        platzhalterEn: "New key",
       },
       {
         key: "liquidBaseUrl",
         label: "Basis-URL",
+        labelEn: "Base URL",
         platzhalter: "https://api.liquid.ai",
+        platzhalterEn: "https://api.liquid.ai",
       },
       {
         key: "visionModel",
         label: "Bildmodell",
+        labelEn: "Vision model",
         hinweis: "Dokumenttyp, Rahmen, Felder",
+        hinweisEn: "Document type, frames, fields",
         platzhalter: "d1.3-ultra",
+        platzhalterEn: "d1.3-ultra",
       },
       {
         key: "ocrModel",
         label: "OCR-Modell",
+        labelEn: "OCR model",
         platzhalter: "lfm3-vl-2b",
+        platzhalterEn: "lfm3-vl-2b",
       },
     ],
   },
@@ -55,20 +68,28 @@ const GRUPPEN: { titel: string; felder: FeldDef[] }[] = [
       {
         key: "llmApiKey",
         label: "API-Schlüssel",
+        labelEn: "API key",
         hinweis: "Leer lassen zum Beibehalten.",
+        hinweisEn: "Leave blank to keep.",
         geheim: true,
         platzhalter: "Neuer Schlüssel",
+        platzhalterEn: "New key",
       },
       {
         key: "llmBaseUrl",
         label: "Basis-URL",
+        labelEn: "Base URL",
         hinweis: "OpenAI-kompatibel",
+        hinweisEn: "OpenAI-compatible",
         platzhalter: "https://api.x.ai/v1",
+        platzhalterEn: "https://api.x.ai/v1",
       },
       {
         key: "llmModel",
         label: "Modell",
+        labelEn: "Model",
         platzhalter: "grok-4.7",
+        platzhalterEn: "grok-4.7",
       },
     ],
   },
@@ -109,18 +130,18 @@ function SpracheKarte() {
   );
 }
 
-function herkunftMarke(quelle?: string): { text: string; klasse: string } {
+function herkunftMarke(quelle: string | undefined, t: (de: string, en: string) => string): { text: string; klasse: string } {
   switch (quelle) {
     case "app":
     case "einstellung":
     case "einstellungen":
-      return { text: "Einstellung", klasse: "marke-signal" };
+      return { text: t("Einstellung", "Setting"), klasse: "marke-signal" };
     case "umgebung":
-      return { text: "Umgebung", klasse: "" };
+      return { text: t("Umgebung", "Environment"), klasse: "" };
     case "vorgabe":
-      return { text: "Vorgabe", klasse: "" };
+      return { text: t("Vorgabe", "Default"), klasse: "" };
     default:
-      return { text: "nicht gesetzt", klasse: "marke-warnung" };
+      return { text: t("nicht gesetzt", "not set"), klasse: "marke-warnung" };
   }
 }
 
@@ -135,9 +156,15 @@ function istMaskiert(wert: string): boolean {
 const DEMO_MENGEN = [10, 100, 1000] as const;
 const DEMO_TYP_REIHENFOLGE = ["rechnung", "kassenbon", "brief", "sonstiges"];
 
-function demoGeladenText(ergebnis: { created: number; byType?: Record<string, number> }): string {
+function demoGeladenText(
+  ergebnis: { created: number; byType?: Record<string, number> },
+  t: (de: string, en: string) => string,
+): string {
   const n = ergebnis.created ?? 0;
-  const kopf = `${zahl(n)} ${n === 1 ? "Beleg" : "Belege"} geladen`;
+  const kopf =
+    n === 1
+      ? t("1 Beleg geladen", "1 document loaded")
+      : t(`${zahl(n)} Belege geladen`, `${zahl(n)} documents loaded`);
   const eintraege = Object.entries(ergebnis.byType ?? {}).filter(([, v]) => typeof v === "number" && v > 0);
   eintraege.sort((a, b) => {
     const rang = (typ: string) => {
@@ -167,9 +194,9 @@ function DemoDatensatz() {
     setHinweis(undefined);
     try {
       const ergebnis = await api.demoSeedDataset(count);
-      setHinweis(demoGeladenText(ergebnis));
+      setHinweis(demoGeladenText(ergebnis, t));
     } catch (f) {
-      setFehler(`Demo-Datensatz konnte nicht geladen werden: ${meldung(f)}`);
+      setFehler(t(`Demo-Datensatz konnte nicht geladen werden: ${meldung(f)}`, `Could not load the demo dataset: ${meldung(f)}`));
     } finally {
       laeuft.current = false;
       setLaedt(null);
@@ -182,12 +209,12 @@ function DemoDatensatz() {
         <h2>{t("Demo-Datensatz laden", "Load demo dataset")}</h2>
       </div>
       <div className="ei-region">
-        <p className="ei-region-satz">Lädt bereits analysierte Beispiel-Belege passend zur gewählten Rechnungsregion für Chat, Export und Prüfhinweise (0 API-Kosten).</p>
+        <p className="ei-region-satz">{t("Lädt bereits analysierte Beispiel-Belege passend zur gewählten Rechnungsregion für Chat, Export und Prüfhinweise (0 API-Kosten).", "Loads already analysed sample documents for the selected invoice region, for chat, export and review notes (no API cost).")}</p>
         <div className="reihe umbruch">
           {DEMO_MENGEN.map((n) => (
             <button key={n} type="button" className="knopf" disabled={laedt !== null} onClick={() => void laden(n)}>
               {laedt === n ? <LoaderCircle className="dreht" aria-hidden="true" /> : null}
-              {zahl(n)} Belege
+              {t(`${zahl(n)} Belege`, `${zahl(n)} documents`)}
             </button>
           ))}
         </div>
@@ -219,15 +246,15 @@ function VerzeichnisKarte() {
     e.preventDefault();
     const name = abtName.trim().replace(/\s+/g, " ");
     if (!name) {
-      setAbtHinweis("Bitte eine Abteilung angeben.");
+      setAbtHinweis(t("Bitte eine Abteilung angeben.", "Enter a department."));
       return;
     }
     if (ABTEILUNG_VORBEHALTEN.has(name.toLocaleLowerCase("de"))) {
-      setAbtHinweis("Dieser Name ist für die Auswahl vorbehalten.");
+      setAbtHinweis(t("Dieser Name ist für die Auswahl vorbehalten.", "This name is reserved for the picker."));
       return;
     }
     if (!abteilungen.hinzufuegen(name)) {
-      setAbtHinweis("Diese Abteilung gibt es schon.");
+      setAbtHinweis(t("Diese Abteilung gibt es schon.", "This department already exists."));
       return;
     }
     setAbtName("");
@@ -238,11 +265,11 @@ function VerzeichnisKarte() {
     e.preventDefault();
     const eintrag = mitarbeiterZusammensetzen(maName, maKuerzel);
     if (!eintrag) {
-      setMaHinweis("Name und ein Kürzel aus zwei Buchstaben angeben.");
+      setMaHinweis(t("Name und ein Kürzel aus zwei Buchstaben angeben.", "Enter a name and a two-letter code."));
       return;
     }
     if (!mitarbeiter.hinzufuegen(eintrag)) {
-      setMaHinweis("Diesen Mitarbeiter gibt es schon.");
+      setMaHinweis(t("Diesen Mitarbeiter gibt es schon.", "This staff member already exists."));
       return;
     }
     setMaName("");
@@ -251,28 +278,28 @@ function VerzeichnisKarte() {
   };
 
   return (
-    <section className="karte ei-gruppe" aria-label="Abteilungen und Mitarbeiter-Verzeichnis">
+    <section className="karte ei-gruppe" aria-label={t("Abteilungen und Mitarbeiter-Verzeichnis", "Departments and staff directory")}>
       <details className="ei-verzeichnis">
         <summary>
           <span className="ei-verzeichnis-titel">{t("Abteilungen & Mitarbeiter-Verzeichnis", "Departments & staff directory")}</span>
           <span className="winzig gedaempft">
-            {zahl(abteilungen.liste.length)} {abteilungen.liste.length === 1 ? "Abteilung" : "Abteilungen"}
+            {zahl(abteilungen.liste.length)} {abteilungen.liste.length === 1 ? t("Abteilung", "department") : t("Abteilungen", "departments")}
             {" · "}
-            {zahl(mitarbeiter.liste.length)} Mitarbeiter
+            {zahl(mitarbeiter.liste.length)} {t("Mitarbeiter", "staff")}
           </span>
         </summary>
         <div className="ei-verzeichnis-rumpf">
-          <p className="winzig gedaempft">Nur in diesem Browser. Abteilung und Mitarbeiter sind unabhängig und werden beim Scannen mitgegeben.</p>
+          <p className="winzig gedaempft">{t("Nur in diesem Browser. Abteilung und Mitarbeiter sind unabhängig und werden beim Scannen mitgegeben.", "Stored only in this browser. Department and staff member are independent and are sent with each scan.")}</p>
           <div className="ei-verzeichnis-raster">
             <div className="ei-verzeichnis-spalte">
-              <h3>Abteilungen</h3>
+              <h3>{t("Abteilungen", "Departments")}</h3>
               <form className="ei-verzeichnis-form" onSubmit={abteilungHinzu}>
                 <input
                   className="eingabe"
                   type="text"
                   value={abtName}
-                  placeholder="Neue Abteilung"
-                  aria-label="Neue Abteilung"
+                  placeholder={t("Neue Abteilung", "New department")}
+                  aria-label={t("Neue Abteilung", "New department")}
                   autoComplete="off"
                   maxLength={80}
                   onChange={(ev) => {
@@ -281,7 +308,7 @@ function VerzeichnisKarte() {
                   }}
                 />
                 <button type="submit" className="knopf knopf-klein">
-                  Hinzufügen
+                  {t("Hinzufügen", "Add")}
                 </button>
               </form>
               {abtHinweis ? <span className="ei-warnung">{abtHinweis}</span> : null}
@@ -292,25 +319,25 @@ function VerzeichnisKarte() {
                       <span className="ei-verzeichnis-name" title={name}>
                         {name}
                       </span>
-                      <button type="button" className="ei-verzeichnis-x" aria-label={`${name} entfernen`} title="Entfernen" onClick={() => abteilungen.entfernen(name)}>
+                      <button type="button" className="ei-verzeichnis-x" aria-label={t(`${name} entfernen`, `Remove ${name}`)} title={t("Entfernen", "Remove")} onClick={() => abteilungen.entfernen(name)}>
                         ×
                       </button>
                     </li>
                   ))}
                 </ul>
               ) : (
-                <span className="klein gedaempft">Noch keine Abteilung.</span>
+                <span className="klein gedaempft">{t("Noch keine Abteilung.", "No department yet.")}</span>
               )}
             </div>
             <div className="ei-verzeichnis-spalte">
-              <h3>Mitarbeiter</h3>
+              <h3>{t("Mitarbeiter", "Staff")}</h3>
               <form className="ei-verzeichnis-form" onSubmit={mitarbeiterHinzu}>
                 <input
                   className="eingabe"
                   type="text"
                   value={maName}
-                  placeholder="Name"
-                  aria-label="Name des Mitarbeiters"
+                  placeholder={t("Name", "Name")}
+                  aria-label={t("Name des Mitarbeiters", "Staff member’s name")}
                   autoComplete="off"
                   maxLength={80}
                   onChange={(ev) => {
@@ -323,7 +350,7 @@ function VerzeichnisKarte() {
                   type="text"
                   value={maKuerzel}
                   placeholder="SL"
-                  aria-label="Kürzel"
+                  aria-label={t("Kürzel", "Code")}
                   autoComplete="off"
                   spellCheck={false}
                   maxLength={2}
@@ -333,7 +360,7 @@ function VerzeichnisKarte() {
                   }}
                 />
                 <button type="submit" className="knopf knopf-klein">
-                  Hinzufügen
+                  {t("Hinzufügen", "Add")}
                 </button>
               </form>
               {maHinweis ? <span className="ei-warnung">{maHinweis}</span> : null}
@@ -344,14 +371,14 @@ function VerzeichnisKarte() {
                       <span className="ei-verzeichnis-name" title={name}>
                         {name}
                       </span>
-                      <button type="button" className="ei-verzeichnis-x" aria-label={`${name} entfernen`} title="Entfernen" onClick={() => mitarbeiter.entfernen(name)}>
+                      <button type="button" className="ei-verzeichnis-x" aria-label={t(`${name} entfernen`, `Remove ${name}`)} title={t("Entfernen", "Remove")} onClick={() => mitarbeiter.entfernen(name)}>
                         ×
                       </button>
                     </li>
                   ))}
                 </ul>
               ) : (
-                <span className="klein gedaempft">Noch keine Mitarbeiter.</span>
+                <span className="klein gedaempft">{t("Noch keine Mitarbeiter.", "No staff yet.")}</span>
               )}
             </div>
           </div>
@@ -393,7 +420,7 @@ function RegionKarte({ serverWert }: { serverWert?: string }) {
     setGewechselt(false);
     try {
       await api.einstellungenSpeichern({ rechnungs_region: id });
-      setHinweis(`${regionVon(id).name} gespeichert — gilt ab sofort für neue Belege.`);
+      setHinweis(t(`${regionVon(id).name} gespeichert — gilt ab sofort für neue Belege.`, `${regionVon(id).name} saved — applies to new documents from now on.`));
       if (vorher !== id) setGewechselt(true);
     } catch (f) {
       setFehler(meldung(f));
@@ -404,12 +431,12 @@ function RegionKarte({ serverWert }: { serverWert?: string }) {
 
   const region = regionVon(aktiv);
   return (
-    <section className="karte ei-gruppe" aria-label="Rechnungsregion und Steuerrecht">
+    <section className="karte ei-gruppe" aria-label={t("Rechnungsregion und Steuerrecht", "Invoice region and tax rules")}>
       <div className="ei-gruppe-kopf">
         <h2>{t("Rechnungsregion & Steuerrecht", "Invoice region & tax rules")}</h2>
       </div>
       <div className="ei-region">
-        <div className="ei-region-wahl" role="group" aria-label="Rechnungsregion">
+        <div className="ei-region-wahl" role="group" aria-label={t("Rechnungsregion", "Invoice region")}>
           {REGIONEN.map((r) => (
             <button
               key={r.id}
@@ -435,8 +462,8 @@ function RegionKarte({ serverWert }: { serverWert?: string }) {
             {gewechselt ? (
               <>
                 {" "}
-                Bestehende Belege nach den neuen Regeln{" "}
-                <Link to="/schedules">neu erfassen →</Link>
+                {t("Bestehende Belege nach den neuen Regeln", "Existing documents under the new rules")}{" "}
+                <Link to="/schedules">{t("neu erfassen →", "re-capture →")}</Link>
               </>
             ) : null}
           </span>
@@ -574,7 +601,7 @@ export default function EinstellungenSeite() {
       const neu = await api.einstellungenSpeichern(aenderungen);
       setGeladen(neu);
       formAusDaten(neu);
-      setGespeichertText(anzahl === 1 ? "1 Einstellung gespeichert." : `${anzahl} Einstellungen gespeichert.`);
+      setGespeichertText(anzahl === 1 ? t("1 Einstellung gespeichert.", "1 setting saved.") : t(`${anzahl} Einstellungen gespeichert.`, `${anzahl} settings saved.`));
       healthPruefen();
     } catch (f) {
       setSpeicherFehler(meldung(f));
@@ -597,8 +624,8 @@ export default function EinstellungenSeite() {
         <RegionKarte serverWert={geladen?.settings?.rechnungs_region} />
         <DemoDatensatz />
         <VerzeichnisKarte />
-        {fehler ? <Fehler text={`Einstellungen konnten nicht geladen werden: ${fehler}`} /> : null}
-        {speicherFehler ? <Fehler text={`Speichern fehlgeschlagen: ${speicherFehler}`} /> : null}
+        {fehler ? <Fehler text={t(`Einstellungen konnten nicht geladen werden: ${fehler}`, `Could not load settings: ${fehler}`)} /> : null}
+        {speicherFehler ? <Fehler text={t(`Speichern fehlgeschlagen: ${speicherFehler}`, `Could not save: ${speicherFehler}`)} /> : null}
         {gespeichertText ? (
           <div className="hinweis hinweis-erfolg" role="status">
             <Check aria-hidden="true" />
@@ -607,7 +634,7 @@ export default function EinstellungenSeite() {
         ) : null}
 
         {laedt && !geladen ? (
-          <Laedt text="Lädt Einstellungen" />
+          <Laedt text={t("Lädt Einstellungen", "Loading settings")} />
         ) : geladen ? (
           <form className="ei-form" onSubmit={speichern} autoComplete="off">
             {GRUPPEN.map((gruppe) => (
@@ -618,17 +645,18 @@ export default function EinstellungenSeite() {
                 <div className="ei-felder">
                   {gruppe.felder.map((f) => {
                     const quelle = geladen.sources?.[f.key];
-                    const marke = herkunftMarke(quelle);
+                    const marke = herkunftMarke(quelle, t);
                     const aktuellerWert = geladen.settings?.[f.key] ?? "";
                     const geaendert = geaenderteSchluessel.has(f.key);
                     const istGeloescht = !!geloescht[f.key];
+                    const platzhalter = f.platzhalter ? t(f.platzhalter, f.platzhalterEn ?? f.platzhalter) : undefined;
 
                     return (
                       <div key={f.key} className={`ei-feld${geaendert ? " ei-feld-geaendert" : ""}`}>
                         <div className="ei-feld-meta">
                           <div className="ei-feld-titel">
-                            <label htmlFor={`ei-${f.key}`}>{f.label}</label>
-                            <span className={`marke ${marke.klasse}`} title="Herkunft des aktuellen Wertes">
+                            <label htmlFor={`ei-${f.key}`}>{t(f.label, f.labelEn)}</label>
+                            <span className={`marke ${marke.klasse}`} title={t("Herkunft des aktuellen Wertes", "Source of the current value")}>
                               {marke.text}
                             </span>
                           </div>
@@ -653,9 +681,9 @@ export default function EinstellungenSeite() {
                               placeholder={
                                 f.geheim
                                   ? istGeloescht
-                                    ? "Wird beim Speichern gelöscht"
-                                    : aktuellerWert || f.platzhalter
-                                  : f.platzhalter
+                                    ? t("Wird beim Speichern gelöscht", "Will be deleted on save")
+                                    : aktuellerWert || platzhalter
+                                  : platzhalter
                               }
                               autoComplete={f.geheim ? "new-password" : "off"}
                               spellCheck={false}
@@ -664,7 +692,7 @@ export default function EinstellungenSeite() {
                               <button
                                 type="button"
                                 className="knopf knopf-still"
-                                title="Gespeicherten Schlüssel aus den Einstellungen entfernen"
+                                title={t("Gespeicherten Schlüssel aus den Einstellungen entfernen", "Remove the saved key from settings")}
                                 onClick={() => {
                                   setWerte((alt) => ({ ...alt, [f.key]: "" }));
                                   setGeloescht((alt) => ({ ...alt, [f.key]: true }));
@@ -672,7 +700,7 @@ export default function EinstellungenSeite() {
                                 }}
                               >
                                 <RotateCcw aria-hidden="true" />
-                                Entfernen
+                                {t("Entfernen", "Remove")}
                               </button>
                             ) : null}
                             {f.geheim && istGeloescht ? (
@@ -681,7 +709,7 @@ export default function EinstellungenSeite() {
                                 className="knopf knopf-still"
                                 onClick={() => setGeloescht((alt) => ({ ...alt, [f.key]: false }))}
                               >
-                                Behalten
+                                {t("Behalten", "Keep")}
                               </button>
                             ) : null}
                           </div>
@@ -689,28 +717,28 @@ export default function EinstellungenSeite() {
                           {f.geheim ? (
                             <div className="ei-maskiert">
                               {istGeloescht ? (
-                                <span>Wird beim Speichern entfernt.</span>
+                                <span>{t("Wird beim Speichern entfernt.", "Will be removed on save.")}</span>
                               ) : aktuellerWert ? (
                                 <>
-                                  <span>Aktuell:</span>
+                                  <span>{t("Aktuell:", "Current:")}</span>
                                   <code>{aktuellerWert}</code>
                                 </>
                               ) : (
-                                <span>Nicht gesetzt.</span>
+                                <span>{t("Nicht gesetzt.", "Not set.")}</span>
                               )}
                             </div>
                           ) : null}
 
-                          {f.hinweis ? <span className="winzig gedaempft">{f.hinweis}</span> : null}
+                          {f.hinweis ? <span className="winzig gedaempft">{t(f.hinweis, f.hinweisEn ?? f.hinweis)}</span> : null}
 
                           {f.key === "liquidBaseUrl" && liquidUrlGeaendertOhneKey ? (
                             <span className="ei-warnung">
-                              Bei neuer Basis-URL den API-Schlüssel neu eingeben, sonst wird der alte entfernt.
+                              {t("Bei neuer Basis-URL den API-Schlüssel neu eingeben, sonst wird der alte entfernt.", "Enter the API key again when changing the base URL, otherwise the old key is removed.")}
                             </span>
                           ) : null}
                           {f.key === "llmBaseUrl" && llmUrlGeaendertOhneKey ? (
                             <span className="ei-warnung">
-                              Bei neuer Basis-URL den API-Schlüssel neu eingeben, sonst wird der alte entfernt.
+                              {t("Bei neuer Basis-URL den API-Schlüssel neu eingeben, sonst wird der alte entfernt.", "Enter the API key again when changing the base URL, otherwise the old key is removed.")}
                             </span>
                           ) : null}
                         </div>
@@ -724,13 +752,13 @@ export default function EinstellungenSeite() {
             <div className="ei-fuss">
               <span className="klein gedaempft">
                 {hatAenderungen
-                  ? `${geaenderteSchluessel.size} ${geaenderteSchluessel.size === 1 ? "Feld" : "Felder"} geändert`
-                  : "Alles gespeichert."}
+                  ? `${geaenderteSchluessel.size} ${geaenderteSchluessel.size === 1 ? t("Feld geändert", "field changed") : t("Felder geändert", "fields changed")}`
+                  : t("Alles gespeichert.", "All saved.")}
               </span>
               <div className="reihe">
                 {hatAenderungen ? (
                   <button type="button" className="knopf" onClick={verwerfen} disabled={speichert}>
-                    Verwerfen
+                    {t("Verwerfen", "Discard")}
                   </button>
                 ) : null}
                 <button type="submit" className="knopf knopf-haupt" disabled={!hatAenderungen || speichert}>
@@ -747,18 +775,18 @@ export default function EinstellungenSeite() {
             <div>
               <h2>{t("Anbindungen", "Connections")}</h2>
               <span className="winzig gedaempft">
-                Prüfung alle 10 s{geprueftUm ? ` · ${uhrzeit(geprueftUm)}` : ""}
+                {t("Prüfung alle 10 s", "Check every 10 s")}{geprueftUm ? ` · ${uhrzeit(geprueftUm)}` : ""}
               </span>
             </div>
             <button type="button" className="knopf knopf-klein" onClick={healthPruefen} disabled={healthLaedt}>
               <RefreshCw aria-hidden="true" className={healthLaedt ? "dreht" : undefined} />
-              Prüfen
+              {t("Prüfen", "Check")}
             </button>
           </div>
 
           {healthFehler ? (
             <div className="karte-innen">
-              <Fehler text={`Zustand nicht abrufbar: ${healthFehler}`} />
+              <Fehler text={t(`Zustand nicht abrufbar: ${healthFehler}`, `Could not read status: ${healthFehler}`)} />
             </div>
           ) : (
             <div className="ei-zustand-liste">

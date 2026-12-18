@@ -1,5 +1,7 @@
-// Technische Aktionsnamen des Protokolls in lesbarem Deutsch. Unbekannte Aktionen bleiben roh.
-export const AKTIONEN: Record<string, string> = {
+// Technische Aktionsnamen des Protokolls. Unbekannte Aktionen bleiben roh.
+import { aktuelleSprache, uebersetzen } from "@/lib/i18n";
+
+const AKTION_DE: Record<string, string> = {
   "workflow.change": "Workflow geändert",
   "workflow.change_rejected": "Workflow-Änderung abgewiesen",
   "workflow.change_needs_confirmation": "Workflow-Änderung wartet auf Bestätigung",
@@ -38,11 +40,55 @@ export const AKTIONEN: Record<string, string> = {
   "kb.head": "Kopf-Hash der Wissensbasis gemerkt",
 };
 
+const AKTION_EN: Record<string, string> = {
+  "workflow.change": "Workflow changed",
+  "workflow.change_rejected": "Workflow change rejected",
+  "workflow.change_needs_confirmation": "Workflow change waiting for confirmation",
+  "workflow.restore": "Workflow version restored",
+  "workflow.create": "Workflow created",
+  "proposal.create": "Proposal created",
+  "proposal.accept": "Proposal accepted",
+  "proposal.accept_failed": "Proposal could not be applied",
+  "proposal.reject": "Proposal rejected",
+  "agent.run_start": "Agent run started",
+  "agent.run_end": "Agent run finished",
+  "agent.tool_call": "Tool called",
+  "agent.tool_rejected": "Tool call rejected",
+  "agent.citation_rejected": "Citation rejected",
+  "reprocess.run": "Reprocess started",
+  "reprocess.schedule_update": "Reprocess schedule saved",
+  "run.start": "Run started",
+  "run.finish": "Run finished",
+  "run.node": "Block executed",
+  "run.node_failed": "Block failed",
+  "question.ask": "Question asked",
+  "question.answer": "Question answered",
+  "document.create": "Document filed",
+  "document.update": "Document updated",
+  "document.corrected": "Document corrected",
+  "fields.write": "Fields written",
+  "fields.migrate": "Fields migrated to a new schema",
+  "rendition.add": "Rendition added",
+  "schema.change": "Schema changed",
+  "type.create": "Document type created",
+  "export.run": "Export created",
+  "export.template": "Export template saved",
+  "export.template_save": "Export template saved",
+  "export.template_delete": "Export template deleted",
+  "settings.update": "Settings changed",
+  "kb.head": "Knowledge base head hash recorded",
+};
+
+/** Schlüssel der bekannten Aktionen. Die Anzeige läuft über aktionName. */
+export const AKTIONEN: Record<string, string> = AKTION_DE;
+
 export function aktionName(aktion: string): string | undefined {
-  return AKTIONEN[aktion];
+  const de = AKTION_DE[aktion];
+  if (!de) return undefined;
+  return uebersetzen(aktuelleSprache(), de, AKTION_EN[aktion] ?? de);
 }
 
-const GEGENSTAND: Record<string, string> = {
+const GEGENSTAND_DE: Record<string, string> = {
   document: "Dokument",
   fields: "Felder",
   workflow: "Workflow",
@@ -58,8 +104,28 @@ const GEGENSTAND: Record<string, string> = {
   question: "Rückfrage",
   kb: "Wissensbasis",
 };
+
+const GEGENSTAND_EN: Record<string, string> = {
+  document: "Document",
+  fields: "Fields",
+  workflow: "Workflow",
+  agent_run: "Agent run",
+  run: "Run",
+  proposal: "Proposal",
+  type: "Type",
+  schema: "Schema",
+  settings: "Settings",
+  export: "Export",
+  export_template: "Export template",
+  rendition: "Rendition",
+  question: "Question",
+  kb: "Knowledge base",
+};
+
 export function gegenstandName(typ: string): string {
-  return GEGENSTAND[typ] ?? typ;
+  const de = GEGENSTAND_DE[typ];
+  if (!de) return typ;
+  return uebersetzen(aktuelleSprache(), de, GEGENSTAND_EN[typ] ?? de);
 }
 
 /** Wohin ein Gegenstand führt, falls es dafür eine Seite gibt. */

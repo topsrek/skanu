@@ -11,7 +11,7 @@ import { useEreignisse } from "@/lib/events";
 import { bausteinKurz, bausteinName, datum, paramKurz, paramName, urheber } from "@/lib/format";
 import { useLang } from "@/lib/i18n";
 import { aktiverNutzer } from "@/lib/nutzer";
-import { FORM_NAMEN, Graph, formVon, zeichenVon } from "./graph";
+import { Graph, formName, formVon, zeichenVon } from "./graph";
 import {
   befehlZeilen, befehleAnwenden, diffAnwenden, hatUnterschied, istPruefung, portsVon, unterschied, unterschiedSatz, vereinigung, wertText,
   type BefehlZeile, type Unterschied,
@@ -87,15 +87,14 @@ function Befehle({ ops, diff }: { ops?: Op[]; diff?: WfDiff | null }) {
   );
 }
 
-function pipelineName(name: string | undefined, englisch: boolean): string {
+function pipelineName(name: string | undefined, t: (de: string, en: string) => string): string {
   const roh = name?.trim() ?? "";
-  if (englisch && (!roh || /dokumenten-pipeline/i.test(roh))) return "Document Pipeline";
-  if (!englisch && (!roh || /document pipeline/i.test(roh))) return "Dokumenten-Pipeline";
-  return roh || (englisch ? "Document Pipeline" : "Dokumenten-Pipeline");
+  if (!roh || /dokumenten-pipeline|document pipeline/i.test(roh)) return t("Dokumenten-Pipeline", "Document Pipeline");
+  return roh;
 }
 
 export default function Workflows() {
-  const { t, lang } = useLang();
+  const { t } = useLang();
   const { id: pfadId } = useParams();
   const navigieren = useNavigate();
 
@@ -354,22 +353,22 @@ export default function Workflows() {
   // ---------- Darstellung ----------
   if (liste.fehler && !liste.daten) {
     return (
-      <Seite titel="Workflows">
+      <Seite titel={t("Workflows", "Workflows")}>
         <Fehler text={liste.fehler} />
       </Seite>
     );
   }
   if (!liste.daten) {
     return (
-      <Seite titel="Workflows">
-        <Laedt text="Lädt Workflows" />
+      <Seite titel={t("Workflows", "Workflows")}>
+        <Laedt text={t("Lädt Workflows", "Loading workflows")} />
       </Seite>
     );
   }
   if (!liste.daten.length || !id) {
     return (
-      <Seite titel="Workflows">
-        <Leer titel="Keine Workflows vorhanden." />
+      <Seite titel={t("Workflows", "Workflows")}>
+        <Leer titel={t("Keine Workflows vorhanden.", "No workflows yet.")} />
       </Seite>
     );
   }
@@ -382,13 +381,12 @@ export default function Workflows() {
   const legacy = standard ? workflows.filter((w) => w.id !== "standard") : [];
 
   return (
-    <Seite titel="Workflows" fest>
+    <Seite titel={t("Workflows", "Workflows")} fest>
       <div className="wf-seite">
         <section className="wf-mitte">
           {standard ? (
             <div className="wf-auswahl wf-auswahl-kopf">
               <button type="button" className="wf-auswahl-einzeln wf-pipeline" onClick={() => navigieren("/workflows/standard")}>
-                <span className="wf-auswahl-name">{pipelineName(standard.name, lang === "en")}</span>
                 <span className="wf-auswahl-fassung">
                   {id === standard.id
                     ? fassungsZeile(gezeigtV ?? standard.version, gezeigteFassung?.createdAt)
@@ -420,7 +418,6 @@ export default function Workflows() {
             </div>
           ) : einzeln ? (
             <div className="wf-auswahl wf-auswahl-einzeln">
-              <span className="wf-auswahl-name">{kurz?.name || t("Dokumenten-Pipeline", "Document Pipeline")}</span>
               <span className="wf-auswahl-fassung">{fassungsZeile(gezeigtV ?? kurz?.version, gezeigteFassung?.createdAt)}</span>
               {istAktuell ? <span className="marke">{t("aktuell", "current")}</span> : <span className="marke">{t("ältere Fassung", "older version")}</span>}
             </div>
@@ -449,11 +446,11 @@ export default function Workflows() {
             {vorschlag ? (
               <>
                 <span className="wf-leiste-titel">
-                  Vorschau · v{(aktuell ?? 0) + 1}
+                  {t("Vorschau", "Preview")} · v{(aktuell ?? 0) + 1}
                 </span>
                 <button type="button" className="knopf knopf-klein" onClick={() => setVorschau(null)}>
                   <EyeOff aria-hidden="true" />
-                  Vorschau schließen
+                  {t("Vorschau schließen", "Close preview")}
                 </button>
               </>
             ) : (
@@ -461,17 +458,17 @@ export default function Workflows() {
                 <span className="wf-leiste-titel">
                   {fassungsZeile(gezeigtV, gezeigteFassung?.createdAt)}
                 </span>
-                {istAktuell ? <span className="marke">aktuell</span> : <span className="marke">ältere Fassung</span>}
-                {frisch && frisch.version === gezeigtV ? <span className="marke marke-signal">gerade geändert</span> : null}
-                {frisch?.risk && frisch.version === gezeigtV ? <span className="marke" title="Risikostufe">Risiko {frisch.risk}</span> : null}
+                {istAktuell ? <span className="marke">{t("aktuell", "current")}</span> : <span className="marke">{t("ältere Fassung", "older version")}</span>}
+                {frisch && frisch.version === gezeigtV ? <span className="marke marke-signal">{t("gerade geändert", "just changed")}</span> : null}
+                {frisch?.risk && frisch.version === gezeigtV ? <span className="marke" title={t("Risikostufe", "Risk level")}>{t("Risiko", "Risk")} {frisch.risk}</span> : null}
                 <label className="wf-vergleich">
-                  <span>Vergleich</span>
+                  <span>{t("Vergleich", "Compare")}</span>
                   <select
                     className="auswahl"
                     value={vergleichV === null ? "keine" : String(vergleichV)}
                     onChange={(e) => setVergleich(e.target.value === "keine" ? "keine" : Number(e.target.value))}
                   >
-                    <option value="keine">aus</option>
+                    <option value="keine">{t("aus", "off")}</option>
                     {andereFassungen.map((f) => (
                       <option key={f.version} value={f.version}>
                         {verlaufZeile(f)}
@@ -481,7 +478,7 @@ export default function Workflows() {
                 </label>
                 {!istAktuell && aktuell !== undefined ? (
                   <button type="button" className="knopf knopf-klein" onClick={() => fassungZeigen(aktuell)}>
-                    Zur aktuellen Fassung
+                    {t("Zur aktuellen Fassung", "Back to current version")}
                   </button>
                 ) : null}
               </>
@@ -490,7 +487,7 @@ export default function Workflows() {
             {bild?.u ? <span className="wf-summe">{unterschiedSatz(bild.u)}</span> : null}
             {lauf ? (
               <span className="wf-lauf" title={lauf.datei}>
-                <StatusMarke status={lauf.status} text={`Lauf ${lauf.id}: ${LAEUFT.has(lauf.status) ? (lauf.status === "laeuft" ? "läuft" : "wartet auf Antwort") : lauf.status === "fertig" ? "fertig" : lauf.status}`} />
+                <StatusMarke status={lauf.status} text={`${t("Lauf", "Run")} ${lauf.id}: ${LAEUFT.has(lauf.status) ? (lauf.status === "laeuft" ? t("läuft", "running") : t("wartet auf Antwort", "waiting for an answer")) : lauf.status === "fertig" ? t("fertig", "done") : lauf.status}`} />
               </span>
             ) : null}
           </div>
@@ -501,7 +498,7 @@ export default function Workflows() {
                 <Fehler text={graphFehler} />
               </div>
             ) : !bild ? (
-              <Laedt text="Lädt Graph" />
+              <Laedt text={t("Lädt Graph", "Loading graph")} />
             ) : (
               <Graph
                 schluessel={`${id}@${vorschlag ? "vorschau-" + vorschlag.id : gezeigtV}`}
@@ -518,18 +515,18 @@ export default function Workflows() {
             )}
 
             {bild?.u && hatUnterschied(bild.u) ? (
-              <div className="wf-legende" aria-label="Legende">
+              <div className="wf-legende" aria-label={t("Legende", "Legend")}>
                 <span>
                   <i className="wf-probe wf-probe-neu" aria-hidden="true" />
-                  neu
+                  {t("neu", "new")}
                 </span>
                 <span>
                   <i className="wf-probe wf-probe-geaendert" aria-hidden="true" />
-                  geändert
+                  {t("geändert", "changed")}
                 </span>
                 <span>
                   <i className="wf-probe wf-probe-entfernt" aria-hidden="true" />
-                  <s>entfernt</s>
+                  <s>{t("entfernt", "removed")}</s>
                 </span>
               </div>
             ) : null}
@@ -551,11 +548,11 @@ export default function Workflows() {
           </div>
         </section>
 
-        <aside className="wf-rechts" aria-label="Vorschläge und Änderungsverlauf">
+        <aside className="wf-rechts" aria-label={t("Vorschläge und Änderungsverlauf", "Proposals and history")}>
           {offene.length ? (
             <section className="wf-abschnitt">
               <h2 className="wf-abschnitt-titel">
-                Vorschläge <span className="wf-zahl">{offene.length}</span>
+                {t("Vorschläge", "Proposals")} <span className="wf-zahl">{offene.length}</span>
               </h2>
               {offene.map((v, i) => {
                 const ops = (v.payload as { ops?: Op[] } | undefined)?.ops;
@@ -572,15 +569,15 @@ export default function Workflows() {
                     <div className="wf-knoepfe">
                       <button type="button" className={`knopf knopf-klein${i === 0 ? " knopf-haupt" : ""}`} disabled={beschaeftigt} onClick={() => void entscheiden(v, true)}>
                         <Check aria-hidden="true" />
-                        Annehmen
+                        {t("Annehmen", "Accept")}
                       </button>
                       <button type="button" className="knopf knopf-klein" disabled={beschaeftigt} onClick={() => void entscheiden(v, false)}>
                         <X aria-hidden="true" />
-                        Ablehnen
+                        {t("Ablehnen", "Reject")}
                       </button>
                       <button type="button" className="knopf knopf-klein knopf-still" onClick={() => setVorschau(vorschau === v.id ? null : v.id)}>
                         {vorschau === v.id ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
-                        {vorschau === v.id ? "Vorschau aus" : "Vorschau"}
+                        {vorschau === v.id ? t("Vorschau aus", "Hide preview") : t("Vorschau", "Preview")}
                       </button>
                     </div>
                   </article>
@@ -590,9 +587,9 @@ export default function Workflows() {
           ) : null}
 
           <section className="wf-abschnitt">
-            <h2 className="wf-abschnitt-titel">Verlauf</h2>
+            <h2 className="wf-abschnitt-titel">{t("Verlauf", "History")}</h2>
             {fassungen.fehler ? <Fehler text={fassungen.fehler} /> : null}
-            {!fassungenListe && fassungen.laedt ? <Laedt text="Lädt Verlauf" /> : null}
+            {!fassungenListe && fassungen.laedt ? <Laedt text={t("Lädt Verlauf", "Loading history")} /> : null}
             <ol className="wf-verlauf">
               {(fassungenListe ?? []).map((f) => (
                 <Fassung
@@ -647,22 +644,23 @@ function Fassung(p: {
   setWieder: (w: { version: number; text: string } | null) => void;
   wiederherstellen: () => void;
 }) {
+  const { t } = useLang();
   const { f } = p;
   const agent = urheber(f.author).art === "agent";
   const zuKurz = (p.wieder?.text.trim().length ?? 0) < 10;
   return (
     <li className={`wf-fassung${p.gezeigt ? " wf-gezeigt" : ""}${agent ? " wf-von-agent" : ""}${p.frisch ? " wf-frisch" : ""}`}>
-      <button type="button" className="wf-fassung-kopf" onClick={p.zeigen} aria-current={p.gezeigt ? "true" : undefined} title="Diese Fassung im Graphen zeigen">
+      <button type="button" className="wf-fassung-kopf" onClick={p.zeigen} aria-current={p.gezeigt ? "true" : undefined} title={t("Diese Fassung im Graphen zeigen", "Show this version in the graph")}>
         <span className="wf-fassung-nr">{verlaufZeile(f)}</span>
-        {p.aktuell ? <span className="marke">aktuell</span> : null}
-        {p.vergleich ? <span className="marke">Vergleich</span> : null}
-        {p.frisch ? <span className="marke marke-signal">gerade geändert</span> : null}
+        {p.aktuell ? <span className="marke">{t("aktuell", "current")}</span> : null}
+        {p.vergleich ? <span className="marke">{t("Vergleich", "Compare")}</span> : null}
+        {p.frisch ? <span className="marke marke-signal">{t("gerade geändert", "just changed")}</span> : null}
         <span className="fuellt" />
         <Zeit wert={f.createdAt} />
       </button>
       <div className="wf-eintrag-kopf">
         <UrheberMarke wert={f.author} />
-        {f.confirmedBy ? <span className="klein gedaempft">bestätigt von {urheber(f.confirmedBy).name}</span> : null}
+        {f.confirmedBy ? <span className="klein gedaempft">{t("bestätigt von", "confirmed by")} {urheber(f.confirmedBy).name}</span> : null}
       </div>
       <p className="wf-grund">{f.reason}</p>
       {f.version > 1 || f.ops?.some((o) => (o.op as string) !== "create") ? <Befehle ops={f.ops} diff={f.diff} /> : null}
@@ -672,7 +670,7 @@ function Fassung(p: {
         {!p.aktuell && !p.wieder ? (
           <button type="button" className="knopf knopf-klein" onClick={() => p.setWieder({ version: f.version, text: "" })}>
             <RotateCcw aria-hidden="true" />
-            Wiederherstellen
+            {t("Wiederherstellen", "Restore")}
           </button>
         ) : null}
       </div>
@@ -685,7 +683,7 @@ function Fassung(p: {
           }}
         >
           <label className="feldname" htmlFor={`wf-grund-${f.version}`}>
-            Begründung
+            {t("Begründung", "Reason")}
           </label>
           <textarea
             id={`wf-grund-${f.version}`}
@@ -693,18 +691,18 @@ function Fassung(p: {
             rows={2}
             autoFocus
             value={p.wieder.text}
-            placeholder="Mindestens 10 Zeichen"
+            placeholder={t("Mindestens 10 Zeichen", "At least 10 characters")}
             onChange={(e) => p.setWieder({ version: f.version, text: e.target.value })}
           />
-          <p className="winzig schwach">Legt eine neue Fassung auf Basis von v{f.version} an.</p>
+          <p className="winzig schwach">{t(`Legt eine neue Fassung auf Basis von v${f.version} an.`, `Creates a new version based on v${f.version}.`)}</p>
           {p.wieder.fehler ? <Fehler text={p.wieder.fehler} /> : null}
           <div className="wf-knoepfe">
             <button type="submit" className="knopf knopf-klein" disabled={zuKurz || p.wieder.laeuft}>
               <RotateCcw aria-hidden="true" />
-              {p.wieder.laeuft ? "Stellt wieder her …" : "Wiederherstellen"}
+              {p.wieder.laeuft ? t("Stellt wieder her …", "Restoring …") : t("Wiederherstellen", "Restore")}
             </button>
             <button type="button" className="knopf knopf-klein knopf-still" onClick={() => p.setWieder(null)}>
-              Abbrechen
+              {t("Abbrechen", "Cancel")}
             </button>
           </div>
         </form>
@@ -724,6 +722,7 @@ function KnotenAngaben(p: {
   aenderbar: boolean;
   schliessen: () => void;
 }) {
+  const { t } = useLang();
   const { knoten, spec } = p;
   const Zeichen = zeichenVon(knoten.type);
   const ports = portsVon(knoten, spec, p.edges);
@@ -748,8 +747,8 @@ function KnotenAngaben(p: {
         baseVersion: p.fassung,
         author: aktiverNutzer().actor,
         reason: neu
-          ? `Prüfung „${name}“ blockiert bei Abweichung und stellt eine Rückfrage.`
-          : `Prüfung „${name}“ warnt nur noch und stellt keine Rückfrage.`,
+          ? t(`Prüfung „${name}“ blockiert bei Abweichung und stellt eine Rückfrage.`, `Check “${name}” blocks on a mismatch and asks a question.`)
+          : t(`Prüfung „${name}“ warnt nur noch und stellt keine Rückfrage.`, `Check “${name}” only warns and no longer asks a question.`),
         ops: [{ op: "set_params", id: knoten.id, params: { blockierend: neu } }],
       });
     } catch (f) {
@@ -759,18 +758,18 @@ function KnotenAngaben(p: {
     }
   };
   return (
-    <div className="wf-angaben" role="region" aria-label={`Angaben zum Knoten ${knoten.id}`}>
+    <div className="wf-angaben" role="region" aria-label={t(`Angaben zum Knoten ${knoten.id}`, `Details for node ${knoten.id}`)}>
       <div className="wf-angaben-kopf">
         <Zeichen aria-hidden="true" />
         <div className="fuellt">
           <strong>{spec?.label || bausteinName(knoten.type)}</strong>
           <div className="wf-angaben-id">
-            <code>{knoten.id}</code> · {FORM_NAMEN[pruefung ? "pruefung" : formVon(knoten.type)]}
-            {art === "neu" ? " · neu in dieser Fassung" : art === "entfernt" ? " · in dieser Fassung entfernt" : art === "geaendert" ? " · geändert" : ""}
+            <code>{knoten.id}</code> · {formName(pruefung ? "pruefung" : formVon(knoten.type), t)}
+            {art === "neu" ? t(" · neu in dieser Fassung", " · new in this version") : art === "entfernt" ? t(" · in dieser Fassung entfernt", " · removed in this version") : art === "geaendert" ? t(" · geändert", " · changed") : ""}
           </div>
         </div>
         {p.zustand ? <StatusMarke status={p.zustand} /> : null}
-        <button type="button" className="knopf knopf-klein knopf-still" onClick={p.schliessen} aria-label="Angaben schließen" title="Schließen">
+        <button type="button" className="knopf knopf-klein knopf-still" onClick={p.schliessen} aria-label={t("Angaben schließen", "Close details")} title={t("Schließen", "Close")}>
           <X aria-hidden="true" />
         </button>
       </div>
@@ -786,13 +785,13 @@ function KnotenAngaben(p: {
           />
           <span className="wf-schalter-knopf" aria-hidden="true" />
           <span className="wf-schalter-text">
-            <span>Bei Abweichung blockieren (Rückfrage)</span>
+            <span>{t("Bei Abweichung blockieren (Rückfrage)", "Block on mismatch (question)")}</span>
             <span className="winzig schwach">
               {!p.aenderbar
-                ? "Nur in der aktuellen Fassung änderbar."
+                ? t("Nur in der aktuellen Fassung änderbar.", "Only the current version can be changed.")
                 : blockierend
-                  ? "Der Lauf hält an und fragt nach."
-                  : "Nur eine Warnung, der Lauf läuft weiter."}
+                  ? t("Der Lauf hält an und fragt nach.", "The run stops and asks.")
+                  : t("Nur eine Warnung, der Lauf läuft weiter.", "Only a warning, the run continues.")}
             </span>
           </span>
         </label>
@@ -813,7 +812,7 @@ function KnotenAngaben(p: {
                       {a.vorher !== undefined ? <span className="vorher">{wertText(a.vorher)}</span> : null} <span className="nachher">{wertText(a.nachher)}</span>
                     </>
                   ) : leer ? (
-                    <span className="schwach">{s?.default !== undefined ? `${wertText(s.default)} (Vorgabe)` : "nicht gesetzt"}</span>
+                    <span className="schwach">{s?.default !== undefined ? `${wertText(s.default)} ${t("(Vorgabe)", "(default)")}` : t("nicht gesetzt", "not set")}</span>
                   ) : (
                     wertText(gesetzt[k])
                   )}
@@ -823,16 +822,16 @@ function KnotenAngaben(p: {
           })}
         </dl>
       ) : (
-        <p className="wf-angaben-text schwach">Keine Parameter.</p>
+        <p className="wf-angaben-text schwach">{t("Keine Parameter.", "No parameters.")}</p>
       )}
       <div className="wf-angaben-ports">
         <span>
-          Eingänge:{" "}
-          {ports.ein.length ? ports.ein.map((n) => <code key={n}>{n}{typ(n, spec?.inputs) && typ(n, spec?.inputs) !== n ? `:${typ(n, spec?.inputs)}` : ""}</code>) : "keine"}
+          {t("Eingänge:", "Inputs:")}{" "}
+          {ports.ein.length ? ports.ein.map((n) => <code key={n}>{n}{typ(n, spec?.inputs) && typ(n, spec?.inputs) !== n ? `:${typ(n, spec?.inputs)}` : ""}</code>) : t("keine", "none")}
         </span>
         <span>
-          Ausgänge:{" "}
-          {ports.aus.length ? ports.aus.map((n) => <code key={n}>{n}{typ(n, spec?.outputs) && typ(n, spec?.outputs) !== n ? `:${typ(n, spec?.outputs)}` : ""}</code>) : "keine"}
+          {t("Ausgänge:", "Outputs:")}{" "}
+          {ports.aus.length ? ports.aus.map((n) => <code key={n}>{n}{typ(n, spec?.outputs) && typ(n, spec?.outputs) !== n ? `:${typ(n, spec?.outputs)}` : ""}</code>) : t("keine", "none")}
         </span>
       </div>
     </div>

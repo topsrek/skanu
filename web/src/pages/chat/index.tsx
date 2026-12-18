@@ -64,6 +64,7 @@ function gesamtDauerMs(steps: AgentStep[]): number | undefined {
 
 // Prüfschritte bleiben zugeklappt, bis der Nutzer die Zeile öffnet.
 function WerkzeugBlock(p: { steps: AgentStep[]; laeuft?: boolean }) {
+  const { t } = useLang();
   const [offen, setOffen] = useState(false);
 
   if (!p.steps.length) return null;
@@ -74,7 +75,7 @@ function WerkzeugBlock(p: { steps: AgentStep[]; laeuft?: boolean }) {
     return acc;
   }, []).join(", ");
   const n = p.steps.length;
-  const titel = `${zahl(n)} ${n === 1 ? "Prüfschritt" : "Prüfschritte"}${namen ? ` (${namen})` : ""}`;
+  const titel = `${zahl(n)} ${n === 1 ? t("Prüfschritt", "tool call") : t("Prüfschritte", "tool calls")}${namen ? ` (${namen})` : ""}`;
 
   return (
     <div className="ch-werkzeuge">
@@ -101,10 +102,11 @@ function WerkzeugBlock(p: { steps: AgentStep[]; laeuft?: boolean }) {
 
 // ---------- Eine Nachricht ----------
 function NachrichtZeile(p: { m: ChatEintrag; nochmal?: () => void; onBeleg: (b: Beleg) => void }) {
+  const { t } = useLang();
   const { m } = p;
   if (m.role === "user") {
     return (
-      <article className="ch-nachricht ch-nutzer" aria-label="Deine Frage">
+      <article className="ch-nachricht ch-nutzer" aria-label={t("Deine Frage", "Your question")}>
         <div className="ch-nachricht-kopf">
           <User aria-hidden="true" />
           <span className="ch-nachricht-wer">Peter</span>
@@ -115,10 +117,10 @@ function NachrichtZeile(p: { m: ChatEintrag; nochmal?: () => void; onBeleg: (b: 
     );
   }
   return (
-    <article className="ch-nachricht ch-assistent" aria-label="Antwort des Dokumenten-Chats">
+    <article className="ch-nachricht ch-assistent" aria-label={t("Antwort des Dokumenten-Chats", "Document chat answer")}>
       <div className="ch-nachricht-kopf">
         <Bot aria-hidden="true" />
-        <span className="ch-nachricht-wer">Dokumenten-Chat</span>
+        <span className="ch-nachricht-wer">{t("Dokumenten-Chat", "Document chat")}</span>
         <ModellMarke modell={m.model} />
         {m.at ? <Zeit wert={m.at} /> : null}
       </div>
@@ -134,14 +136,14 @@ function NachrichtZeile(p: { m: ChatEintrag; nochmal?: () => void; onBeleg: (b: 
             {fehltSchluessel(m.fehler) ? (
               <>
                 {" "}
-                <Link to="/settings">In Einstellungen hinterlegen</Link>
+                <Link to="/settings">{t("In Einstellungen hinterlegen", "Add it in Settings")}</Link>
               </>
             ) : null}
           </div>
           {m.retryable && p.nochmal ? (
             <button type="button" className="knopf knopf-klein" onClick={p.nochmal} style={{ marginTop: "var(--abstand-2)" }}>
               <RotateCcw aria-hidden="true" />
-              Nochmal versuchen
+              {t("Nochmal versuchen", "Try again")}
             </button>
           ) : null}
         </Fehler>
@@ -153,7 +155,7 @@ function NachrichtZeile(p: { m: ChatEintrag; nochmal?: () => void; onBeleg: (b: 
 // ---------- Seite ----------
 export default function Chat() {
   const { lang, t } = useLang();
-  const beispiele = lang === "en" ? BEISPIEL_EN : BEISPIEL_DE;
+  const beispiele = lang === "de" ? BEISPIEL_DE : BEISPIEL_EN;
   const [adresse, setAdresse] = useSearchParams();
   const [conversationId, setConversationId] = useState<string>(() => {
     const ausUrl = adresse.get("gespraech");
@@ -347,7 +349,7 @@ export default function Chat() {
         model: stand.model,
         steps: stand.steps,
         citations: stand.citations as Citation[] | undefined,
-        fehler: stand.status === "fehler" ? (stand.message ?? "Keine Antwort erhalten.") : undefined,
+        fehler: stand.status === "fehler" ? (stand.message ?? t("Keine Antwort erhalten.", "No answer received.")) : undefined,
         retryable: stand.retryable,
       };
       setNachrichten((alt) => [...alt, antwort]);
@@ -368,7 +370,7 @@ export default function Chat() {
               model: stand.model,
               steps: stand.steps,
               citations: stand.citations,
-              fehler: "Anfrage abgebrochen.",
+              fehler: t("Anfrage abgebrochen.", "Request cancelled."),
             },
           ]);
         }
@@ -409,8 +411,8 @@ export default function Chat() {
       aktionen={
         <>
           {gespraeche.length > 0 ? (
-            <label className="reihe" aria-label="Früheres Gespräch laden">
-              <span className="klein gedaempft">Verlauf</span>
+            <label className="reihe" aria-label={t("Früheres Gespräch laden", "Load an earlier conversation")}>
+              <span className="klein gedaempft">{t("Gespräche", "Conversations")}</span>
               <select
                 className="auswahl ch-verlauf-wahl"
                 value={gespraeche.some((g) => g.id === conversationId) ? conversationId : ""}
@@ -418,7 +420,7 @@ export default function Chat() {
                   if (e.target.value) gespraechWaehlen(e.target.value);
                 }}
               >
-                <option value="">Aktuelles Gespräch</option>
+                <option value="">{t("Aktuelles Gespräch", "Current conversation")}</option>
                 {gespraeche.map((g) => (
                   <option key={g.id} value={g.id}>
                     {datum(g.at)} · {g.titel}
@@ -429,7 +431,7 @@ export default function Chat() {
           ) : null}
           <button type="button" className="knopf" onClick={neuesGespraech}>
             <Plus aria-hidden="true" />
-            Neues Gespräch
+            {t("Neues Gespräch", "New conversation")}
           </button>
         </>
       }
@@ -438,12 +440,12 @@ export default function Chat() {
       <div className="ch-seite">
         <div className="ch-verlauf" aria-live="polite">
           <div className="ch-verlauf-innen">
-            {verlaufFehler ? <Fehler text={`Verlauf konnte nicht geladen werden: ${verlaufFehler}`} /> : null}
+            {verlaufFehler ? <Fehler text={t(`Verlauf konnte nicht geladen werden: ${verlaufFehler}`, `Could not load the conversation: ${verlaufFehler}`)} /> : null}
 
             {verlaufLaedt && !nachrichten.length ? (
-              <Laedt text="Lädt Gespräch" />
+              <Laedt text={t("Lädt Gespräch", "Loading conversation")} />
             ) : !nachrichten.length && !laufend ? (
-              <section className="karte ch-start" aria-label="Einstieg">
+              <section className="karte ch-start" aria-label={t("Einstieg", "Start")}>
                 <h2>{t("Frag deine Wissensbasis", "Ask your Knowledge Base")}</h2>
                 <p>{t("Antworten mit direktem Beleglink. Nur lesender Zugriff.", "Answers with a direct document link. Read-only access.")}</p>
                 <div className="ch-beispiele">
@@ -466,14 +468,14 @@ export default function Chat() {
                 ))}
 
                 {laufend ? (
-                  <article className="ch-nachricht ch-assistent" aria-label="Dokumenten-Chat arbeitet">
+                  <article className="ch-nachricht ch-assistent" aria-label={t("Dokumenten-Chat arbeitet", "Document chat is working")}>
                     <div className="ch-nachricht-kopf">
                       <Bot aria-hidden="true" />
-                      <span className="ch-nachricht-wer">Dokumenten-Chat</span>
+                      <span className="ch-nachricht-wer">{t("Dokumenten-Chat", "Document chat")}</span>
                       <ModellMarke modell={laufend.model} />
                       <span className="marke marke-laeuft">
                         <LoaderCircle className="dreht" aria-hidden="true" />
-                        arbeitet
+                        {t("arbeitet", "working")}
                       </span>
                     </div>
 
@@ -485,10 +487,10 @@ export default function Chat() {
                       <div className="ch-arbeitet" role="status">
                         <span className="punkt punkt-laeuft" aria-hidden="true" />
                         {laufSchrittAktiv
-                          ? "Liest aus der Wissensbasis …"
+                          ? t("Liest aus der Wissensbasis …", "Reading the knowledge base …")
                           : laufend.steps.length
-                            ? "Schreibt Antwort …"
-                            : "Startet …"}
+                            ? t("Schreibt Antwort …", "Writing the answer …")
+                            : t("Startet …", "Starting …")}
                       </div>
                     )}
                   </article>
@@ -529,7 +531,7 @@ export default function Chat() {
               {laufend ? (
                 <button type="button" className="knopf" onClick={abbrechen}>
                   <Square aria-hidden="true" />
-                  Abbrechen
+                  {t("Abbrechen", "Cancel")}
                 </button>
               ) : (
                 <button type="submit" className="knopf knopf-haupt" disabled={!eingabe.trim()}>
@@ -539,14 +541,14 @@ export default function Chat() {
               )}
             </div>
             <div className="ch-hinweis-zeile">
-              <span>Enter: Senden · Shift+Enter: Zeilenumbruch</span>
+              <span>{t("Enter: Senden · Shift+Enter: Zeilenumbruch", "Enter: send · Shift+Enter: new line")}</span>
               <span className="daten">{conversationId}</span>
             </div>
           </form>
         </footer>
       </div>
       {belegOffen ? (
-        <aside className="ch-detail" aria-label="Belegdetails">
+        <aside className="ch-detail" aria-label={t("Belegdetails", "Document details")}>
           <div className="ch-detail-kopf">
             <div className="fuellt" style={{ minWidth: 0 }}>
               <strong className="kuerzen" title={belegDok?.title ?? belegOffen.title ?? belegOffen.docId}>
@@ -556,18 +558,18 @@ export default function Chat() {
                 {belegDok?.fields?.details?._slug ? String(belegDok.fields.details._slug) : belegOffen.docId}
               </div>
             </div>
-            <button type="button" className="knopf knopf-still knopf-klein" onClick={() => setBelegOffen(null)} aria-label="Beleg schließen">
+            <button type="button" className="knopf knopf-still knopf-klein" onClick={() => setBelegOffen(null)} aria-label={t("Beleg schließen", "Close document")}>
               <X aria-hidden="true" />
             </button>
           </div>
           {belegLaedt && !belegDok ? (
-            <Laedt text="Lädt Beleg" />
+            <Laedt text={t("Lädt Beleg", "Loading document")} />
           ) : (
             <div className="ch-detail-inhalt">
               <div className="ch-detail-aktionen">
                 <Link className="knopf knopf-haupt knopf-klein" to={belegZiel(belegOffen)}>
                   <ExternalLink aria-hidden="true" />
-                  {belegOffen.field ? `Zum Feld „${feldName(belegOffen.field)}“` : "In Wissensbasis öffnen"}
+                  {belegOffen.field ? t(`Zum Feld „${feldName(belegOffen.field)}“`, `Go to field “${feldName(belegOffen.field)}”`) : t("In Wissensbasis öffnen", "Open in Knowledge Base")}
                 </Link>
                 <a
                   className="knopf knopf-still knopf-klein"
@@ -586,7 +588,7 @@ export default function Chat() {
                   kbBildUrl(belegDok, "original");
                 return bild ? (
                   <div className="ch-detail-bild">
-                    <Link to={belegZiel(belegOffen)} title="Markiertes Dokument in der Wissensbasis öffnen">
+                    <Link to={belegZiel(belegOffen)} title={t("Markiertes Dokument in der Wissensbasis öffnen", "Open the annotated document in the Knowledge Base")}>
                       <img src={bild} alt={belegDok?.title ?? belegOffen.docId} />
                     </Link>
                     <PdfSeiten details={belegDok?.fields?.details as Record<string, unknown> | undefined} />
@@ -598,10 +600,10 @@ export default function Chat() {
                 <>
                   <div className="ch-detail-meta">
                     <span className="marke">{doktyp(belegDok.type)}</span>
-                    {belegOffen.field ? <span className="marke marke-signal">Feld: {feldName(belegOffen.field)}</span> : null}
+                    {belegOffen.field ? <span className="marke marke-signal">{t("Feld", "Field")}: {feldName(belegOffen.field)}</span> : null}
                   </div>
                   <section className="ch-detail-block">
-                    <h3>Datenfelder</h3>
+                    <h3>{t("Datenfelder", "Data fields")}</h3>
                     <dl className="ch-detail-felder">
                       {Object.entries(belegDok.fields?.data ?? belegDok.data ?? {})
                         .filter(([, v]) => v !== "" && v !== null && v !== undefined)
@@ -626,20 +628,20 @@ export default function Chat() {
                     const abm = String(q.abmessungen ?? "") || (orig?.width && orig?.height ? `${orig.width}×${orig.height} px` : "");
                     const appVer = String(belegDok.fields?.details?._app_version ?? "");
                     const roh: [string, string][] = [
-                      ["Originaldatei", belegDok.source_name || ""],
-                      ["Eingang", String(q.eingang ?? "")],
-                      ["Dateigröße", groesse],
-                      ["Abmessungen", abm],
-                      ["Dateityp", String(q.mime ?? orig?.mime ?? "")],
-                      ["Gerät / OS", [String(q.geraet ?? ""), String(q.os ?? "")].filter(Boolean).join(" · ")],
-                      ["Aufnahme", q.aufgenommenAm ? datum(String(q.aufgenommenAm)) : ""],
-                      ["App-Version", appVer ? `v${appVer}` : ""],
+                      [t("Originaldatei", "Original file"), belegDok.source_name || ""],
+                      [t("Eingang", "Source"), String(q.eingang ?? "")],
+                      [t("Dateigröße", "File size"), groesse],
+                      [t("Abmessungen", "Dimensions"), abm],
+                      [t("Dateityp", "File type"), String(q.mime ?? orig?.mime ?? "")],
+                      [t("Gerät / OS", "Device / OS"), [String(q.geraet ?? ""), String(q.os ?? "")].filter(Boolean).join(" · ")],
+                      [t("Aufnahme", "Captured"), q.aufgenommenAm ? datum(String(q.aufgenommenAm)) : ""],
+                      [t("App-Version", "App version"), appVer ? `v${appVer}` : ""],
                     ];
                     const zeilen = roh.filter(([, v]) => Boolean(v));
                     if (!zeilen.length) return null;
                     return (
                       <section className="ch-detail-block">
-                        <h3>Originaldatei &amp; Metadaten</h3>
+                        <h3>{t("Originaldatei & Metadaten", "Original file & metadata")}</h3>
                         <dl className="ch-detail-felder">
                           {zeilen.map(([k, v]) => (
                             <div key={k} className="ch-detail-feld">
@@ -653,7 +655,7 @@ export default function Chat() {
                   })()}
                   {belegLog.length ? (
                     <section className="ch-detail-block">
-                      <h3>Audit-Log ({zahl(belegLog.length)})</h3>
+                      <h3>{t("Audit-Log", "Audit log")} ({zahl(belegLog.length)})</h3>
                       <ol className="ch-detail-log">
                         {belegLog.map((e) => (
                           <li key={e.id} className="ch-detail-log-zeile">
@@ -669,7 +671,7 @@ export default function Chat() {
                   ) : null}
                 </>
               ) : (
-                <p className="klein gedaempft">Dokument nicht geladen.</p>
+                <p className="klein gedaempft">{t("Dokument nicht geladen.", "Document not loaded.")}</p>
               )}
             </div>
           )}

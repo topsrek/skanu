@@ -1,0 +1,269 @@
+/* Erststart-Dialog · skanu-Design: Papier, Tinte, ein Zinnober-Akzent. */
+
+.ob-hintergrund {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: var(--abstand-4);
+  background: var(--farbe-ueberlagerung);
+  animation: ob-ein var(--dauer-normal) var(--kurve-aus);
+}
+
+.ob-dialog {
+  width: min(100%, 34rem);
+  max-height: calc(100dvh - 2 * var(--abstand-4));
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-3);
+  padding: var(--abstand-5);
+  background: var(--farbe-flaeche);
+  color: var(--farbe-text);
+  font-family: var(--schrift-text);
+  font-size: var(--schrift-groesse-basis);
+  line-height: var(--zeilenhoehe-basis);
+  border: var(--linie-fein) solid var(--farbe-linie);
+  border-top: 3px solid var(--farbe-signal);
+  border-radius: var(--radius-3);
+  box-shadow: var(--schatten-3);
+  animation: ob-heben var(--dauer-langsam) var(--kurve-aus);
+}
+
+/* ---------- Kopf ---------- */
+.ob-kopf {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-areas:
+    "logo text"
+    "sprachen sprachen";
+  align-items: center;
+  column-gap: var(--abstand-3);
+  row-gap: var(--abstand-2);
+}
+.ob-logo {
+  grid-area: logo;
+  width: 36px;
+  height: 36px;
+}
+.ob-kopf-text {
+  grid-area: text;
+  min-width: 0;
+}
+.ob-kopf h2 {
+  margin: 0;
+  font-family: var(--schrift-titel);
+  font-size: var(--schrift-groesse-xl);
+  font-weight: var(--schrift-staerke-fett);
+  line-height: var(--zeilenhoehe-eng);
+  letter-spacing: var(--laufweite-titel);
+}
+.ob-kopf p {
+  margin: var(--abstand-1) 0 0;
+  color: var(--farbe-text-gedaempft);
+  font-size: var(--schrift-groesse-sm);
+}
+.ob-sprachen {
+  grid-area: sprachen;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--abstand-1);
+}
+
+/* ---------- Pillen (Sprache, Schnellwahl) ---------- */
+.ob-pille {
+  min-width: 2.25rem;
+  padding: 0.125rem var(--abstand-2);
+  font: inherit;
+  font-family: var(--schrift-daten);
+  font-size: var(--schrift-groesse-xs);
+  font-weight: var(--schrift-staerke-mittel);
+  letter-spacing: var(--laufweite-marke);
+  color: var(--farbe-text-gedaempft);
+  background: var(--farbe-flaeche-erhoben);
+  border: var(--linie-fein) solid var(--farbe-linie);
+  border-radius: var(--radius-voll);
+  cursor: pointer;
+  transition:
+    color var(--dauer-schnell),
+    border-color var(--dauer-schnell),
+    background var(--dauer-schnell);
+}
+.ob-pille:hover {
+  color: var(--farbe-text);
+  border-color: var(--farbe-linie-stark);
+}
+.ob-pille[aria-pressed="true"] {
+  color: var(--farbe-signal-text);
+  background: var(--farbe-signal-flaeche);
+  border-color: var(--farbe-signal);
+}
+
+/* ---------- Karten ---------- */
+.ob-karte {
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-2);
+  padding: var(--abstand-3) var(--abstand-4);
+  background: var(--farbe-flaeche-erhoben);
+  border: var(--linie-fein) solid var(--farbe-linie);
+  border-radius: var(--radius-2);
+  box-shadow: var(--schatten-1);
+}
+.ob-karte h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--abstand-2);
+  margin: 0;
+  font-size: var(--schrift-groesse-basis);
+  font-weight: var(--schrift-staerke-fett);
+}
+.ob-nummer {
+  display: inline-grid;
+  place-items: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  font-family: var(--schrift-daten);
+  font-size: var(--schrift-groesse-xs);
+  color: var(--farbe-aktion-text);
+  background: var(--farbe-aktion);
+  border-radius: var(--radius-voll);
+}
+.ob-hinweis {
+  margin-left: auto;
+  font-size: var(--schrift-groesse-xs);
+  font-weight: var(--schrift-staerke-mittel);
+  letter-spacing: var(--laufweite-marke);
+  text-transform: uppercase;
+  color: var(--farbe-text-schwach);
+}
+
+/* ---------- Regionen ---------- */
+.ob-regionen {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: var(--abstand-2);
+}
+.ob-region {
+  padding: var(--abstand-2) 0;
+  font: inherit;
+  font-family: var(--schrift-daten);
+  font-weight: var(--schrift-staerke-mittel);
+  color: var(--farbe-text);
+  background: var(--farbe-flaeche);
+  border: var(--linie-fein) solid var(--farbe-linie-stark);
+  border-radius: var(--radius-2);
+  cursor: pointer;
+  transition:
+    border-color var(--dauer-schnell),
+    background var(--dauer-schnell);
+}
+.ob-region:hover {
+  border-color: var(--farbe-text-gedaempft);
+}
+.ob-region[aria-checked="true"] {
+  color: var(--farbe-signal-text);
+  background: var(--farbe-signal-flaeche);
+  border-color: var(--farbe-signal);
+  box-shadow: inset 0 0 0 1px var(--farbe-signal);
+}
+.ob-regeln {
+  margin: 0;
+  font-size: var(--schrift-groesse-sm);
+  color: var(--farbe-text-gedaempft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ob-regeln strong {
+  color: var(--farbe-text);
+  font-weight: var(--schrift-staerke-mittel);
+}
+
+/* ---------- Name & Kürzel ---------- */
+.ob-name-zeile {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--abstand-2);
+}
+.ob-eingabe {
+  flex: 1 1 10rem;
+  min-width: 0;
+  padding: var(--abstand-2) var(--abstand-3);
+  font: inherit;
+  color: var(--farbe-text);
+  background: var(--farbe-flaeche);
+  border: var(--linie-fein) solid var(--farbe-linie-stark);
+  border-radius: var(--radius-1);
+}
+.ob-eingabe::placeholder {
+  color: var(--farbe-text-schwach);
+}
+.ob-presets {
+  display: flex;
+  gap: var(--abstand-1);
+}
+.ob-erklaerung {
+  margin: 0;
+  font-size: var(--schrift-groesse-xs);
+  color: var(--farbe-text-schwach);
+}
+
+/* ---------- Fuß ---------- */
+.ob-fuss {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--abstand-2);
+  padding-top: var(--abstand-1);
+}
+
+/* ---------- Fokus ---------- */
+.ob-pille:focus-visible,
+.ob-region:focus-visible,
+.ob-eingabe:focus-visible {
+  outline: none;
+  box-shadow: var(--schatten-fokus);
+}
+
+@media (min-width: 30rem) {
+  .ob-kopf {
+    grid-template-columns: auto 1fr auto;
+    grid-template-areas: "logo text sprachen";
+  }
+  .ob-sprachen {
+    align-self: start;
+    justify-content: flex-end;
+    max-width: 9.5rem;
+  }
+}
+
+@media (max-width: 24rem) {
+  .ob-regionen {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .ob-regeln {
+    white-space: normal;
+  }
+}
+
+@keyframes ob-ein {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes ob-heben {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ob-hintergrund,
+  .ob-dialog {
+    animation: none;
+  }
+}

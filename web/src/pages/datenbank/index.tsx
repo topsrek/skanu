@@ -69,7 +69,7 @@ export default function Datenbank() {
   }, [typenLaden]);
 
   const gewaehlterTyp = useMemo(() => {
-    if (typParam && typen.some((t) => t.id === typParam)) return typParam;
+    if (typParam && typen.some((eintrag) => eintrag.id === typParam)) return typParam;
     return typen[0]?.id ?? "";
   }, [typParam, typen]);
 
@@ -141,7 +141,7 @@ export default function Datenbank() {
     }, 400);
   }, ["run.finished", "document.corrected"]);
 
-  const aktuellerTyp = typen.find((t) => t.id === gewaehlterTyp);
+  const aktuellerTyp = typen.find((eintrag) => eintrag.id === gewaehlterTyp);
 
   // Alle Schema-Felder plus eventuelle zusätzliche Schlüssel aus den Dokumenten
   const spalten = useMemo<Spalte[]>(() => {
@@ -195,32 +195,32 @@ export default function Datenbank() {
             <span className="daten">{zahl(typen.length)}</span>
           </div>
           {typenLaedt && !typen.length ? (
-            <Laedt text="Lädt Typen" />
+            <Laedt text={t("Lädt Typen", "Loading types")} />
           ) : typenFehler ? (
             <div className="karte-innen">
               <Fehler text={typenFehler} />
             </div>
           ) : !typen.length ? (
-            <Leer titel="Keine Typen." />
+            <Leer titel={t("Keine Typen.", "No types.")} />
           ) : (
             <div className="db-typen-liste" role="listbox" aria-label={t("Dokumententyp wählen", "Choose document type")}>
-              {typen.map((t) => {
-                const aktiv = t.id === gewaehlterTyp;
+              {typen.map((eintrag) => {
+                const aktiv = eintrag.id === gewaehlterTyp;
                 return (
                   <button
-                    key={t.id}
+                    key={eintrag.id}
                     type="button"
                     role="option"
                     aria-selected={aktiv}
                     className={`db-typ-knopf${aktiv ? " aktiv" : ""}`}
-                    onClick={() => typWaehlen(t.id)}
+                    onClick={() => typWaehlen(eintrag.id)}
                   >
                     <span className="db-typ-name">
-                      <span className="kuerzen">{t.label || doktyp(t.id)}</span>
-                      <span className="db-typ-id">{t.id}</span>
+                      <span className="kuerzen">{eintrag.label || doktyp(eintrag.id)}</span>
+                      <span className="db-typ-id">{eintrag.id}</span>
                     </span>
-                    <span className="db-typ-anzahl" title="Anzahl Dokumente">
-                      {zahl(t.count ?? 0)}
+                    <span className="db-typ-anzahl" title={t("Anzahl Dokumente", "Document count")}>
+                      {zahl(eintrag.count ?? 0)}
                     </span>
                   </button>
                 );
@@ -229,7 +229,7 @@ export default function Datenbank() {
           )}
         </aside>
 
-        <section className="db-haupt" aria-label="Dokumententabelle">
+        <section className="db-haupt" aria-label={t("Dokumententabelle", "Document table")}>
           {gewaehlterTyp ? (
             <>
               <div className="db-leiste">
@@ -239,29 +239,29 @@ export default function Datenbank() {
                   {schema ? <span className="marke">Schema v{schema.version}</span> : null}
                 </div>
                 <span className="klein gedaempft">
-                  {zahl(dokumente.length)} {dokumente.length === 1 ? "Dokument" : "Dokumente"} · {zahl(spalten.length)} Felder
+                  {zahl(dokumente.length)} {dokumente.length === 1 ? t("Dokument", "document") : t("Dokumente", "documents")} · {zahl(spalten.length)} {spalten.length === 1 ? t("Feld", "field") : t("Felder", "fields")}
                 </span>
               </div>
 
               {datenFehler ? (
                 <div className="db-fehler-rahmen">
-                  <Fehler text={`Fehler beim Laden: ${datenFehler}`} />
+                  <Fehler text={t(`Fehler beim Laden: ${datenFehler}`, `Could not load: ${datenFehler}`)} />
                 </div>
               ) : datenLaedt && !dokumente.length ? (
-                <Laedt text="Lädt Dokumente" />
+                <Laedt text={t("Lädt Dokumente", "Loading documents")} />
               ) : !dokumente.length ? (
-                <Leer titel={`Keine Dokumente (${aktuellerTyp?.label || doktyp(gewaehlterTyp)}).`} />
+                <Leer titel={t(`Keine Dokumente (${aktuellerTyp?.label || doktyp(gewaehlterTyp)}).`, `No documents (${aktuellerTyp?.label || doktyp(gewaehlterTyp)}).`)} />
               ) : (
                 <div className="db-tabelle-rahmen">
                   <table className="tabelle db-tabelle">
                     <thead>
                       <tr>
                         <th>
-                          Kennung
+                          {t("Kennung", "Identifier")}
                           <span className="db-th-schluessel">id</span>
                         </th>
                         <th>
-                          Titel
+                          {t("Titel", "Title")}
                           <span className="db-th-schluessel">title</span>
                         </th>
                         {spalten.map((s) => (
@@ -275,11 +275,11 @@ export default function Datenbank() {
                           </th>
                         ))}
                         <th>
-                          Datei
+                          {t("Datei", "File")}
                           <span className="db-th-schluessel">source_name</span>
                         </th>
                         <th>
-                          Angelegt
+                          {t("Angelegt", "Created")}
                           <span className="db-th-schluessel">created_at</span>
                         </th>
                       </tr>
@@ -336,12 +336,12 @@ export default function Datenbank() {
               )}
             </>
           ) : (
-            <Leer titel="Kein Dokumententyp gewählt." />
+            <Leer titel={t("Kein Dokumententyp gewählt.", "No document type selected.")} />
           )}
         </section>
 
         {gewaehltId ? (
-          <aside className="db-detail" aria-label="Dokumentendetails und Protokoll">
+          <aside className="db-detail" aria-label={t("Dokumentendetails und Protokoll", "Document details and audit log")}>
             <div className="db-detail-kopf">
               <div className="fuellt" style={{ minWidth: 0 }}>
                 <strong className="kuerzen" title={detailDok?.title ?? gewaehltId}>
@@ -351,19 +351,19 @@ export default function Datenbank() {
                   {detailDok?.fields?.details?._slug ? String(detailDok.fields.details._slug) : gewaehltId}
                 </div>
               </div>
-              <button type="button" className="knopf knopf-still knopf-klein" onClick={() => setGewaehltId(null)} aria-label="Details schließen">
+              <button type="button" className="knopf knopf-still knopf-klein" onClick={() => setGewaehltId(null)} aria-label={t("Details schließen", "Close details")}>
                 <X aria-hidden="true" />
               </button>
             </div>
 
             {detailLaedt && !detailDok ? (
-              <Laedt text="Lädt Details" />
+              <Laedt text={t("Lädt Details", "Loading details")} />
             ) : detailDok ? (
               <div className="db-detail-inhalt">
                 <div className="db-detail-aktionen">
                   <button type="button" className="knopf knopf-klein" onClick={() => dokumentOeffnen(detailDok.id)}>
                     <ExternalLink aria-hidden="true" />
-                    In Wissensbasis
+                    {t("In Wissensbasis", "Open in Knowledge Base")}
                   </button>
                   <a
                     className="knopf knopf-still knopf-klein"
@@ -386,7 +386,7 @@ export default function Datenbank() {
                         src={bild}
                         alt={detailDok.title || detailDok.id}
                         onClick={() => dokumentOeffnen(detailDok.id)}
-                        title="In Wissensbasis öffnen"
+                        title={t("In Wissensbasis öffnen", "Open in Knowledge Base")}
                       />
                       <PdfSeiten details={detailDok.fields?.details as Record<string, unknown> | undefined} />
                     </div>
@@ -408,24 +408,24 @@ export default function Datenbank() {
                   const hash = String(detailDok.fields?.details?._dateihash ?? orig?.sha256 ?? "");
                   const appVer = String(detailDok.fields?.details?._app_version ?? "");
                   const roh: [string, string][] = [
-                    ["Originaldatei", detailDok.source_name || ""],
-                    ["Originalpfad", String(q.originalPfad ?? "")],
-                    ["Eingang", String(q.eingang ?? "")],
-                    ["Dateigröße", groesse],
-                    ["Abmessungen", abm],
-                    ["Dateityp", String(q.mime ?? orig?.mime ?? "")],
-                    ["Gerät", String(q.geraet ?? "")],
-                    ["OS / Software", String(q.os ?? "")],
-                    ["Aufnahme", q.aufgenommenAm ? datumZeit(String(q.aufgenommenAm)) : ""],
-                    ["Geändert", q.dateiGeaendert ? datumZeit(String(q.dateiGeaendert)) : ""],
-                    ["App-Version", appVer ? `v${appVer}` : ""],
+                    [t("Originaldatei", "Original file"), detailDok.source_name || ""],
+                    [t("Originalpfad", "Original path"), String(q.originalPfad ?? "")],
+                    [t("Eingang", "Source"), String(q.eingang ?? "")],
+                    [t("Dateigröße", "File size"), groesse],
+                    [t("Abmessungen", "Dimensions"), abm],
+                    [t("Dateityp", "File type"), String(q.mime ?? orig?.mime ?? "")],
+                    [t("Gerät", "Device"), String(q.geraet ?? "")],
+                    [t("OS / Software", "OS / software"), String(q.os ?? "")],
+                    [t("Aufnahme", "Captured"), q.aufgenommenAm ? datumZeit(String(q.aufgenommenAm)) : ""],
+                    [t("Geändert", "Modified"), q.dateiGeaendert ? datumZeit(String(q.dateiGeaendert)) : ""],
+                    [t("App-Version", "App version"), appVer ? `v${appVer}` : ""],
                     ["SHA-256", hash ? `${hash.slice(0, 12)}…` : ""],
                   ];
                   const zeilen = roh.filter(([, v]) => Boolean(v));
                   if (!zeilen.length) return null;
                   return (
                     <section className="db-detail-block">
-                      <h3>Originaldatei &amp; Herkunft</h3>
+                      <h3>{t("Originaldatei & Herkunft", "Original file & origin")}</h3>
                       <dl className="db-detail-felder">
                         {zeilen.map(([k, v]) => (
                           <div key={k} className="db-detail-feld">
@@ -443,7 +443,7 @@ export default function Datenbank() {
                   if (!warnungen.length) return null;
                   return (
                     <section className="db-detail-block">
-                      <h3>Prüfhinweise ({warnungen.length})</h3>
+                      <h3>{t("Prüfhinweise", "Review notes")} ({warnungen.length})</h3>
                       <ul className="db-detail-warnungen">
                         {warnungen.map((w, i) => (
                           <li key={i} className={`db-warn db-warn-${w.severity}`}>
@@ -460,7 +460,7 @@ export default function Datenbank() {
                 })()}
 
                 <section className="db-detail-block">
-                  <h3>Felder</h3>
+                  <h3>{t("Felder", "Fields")}</h3>
                   <dl className="db-detail-felder">
                     {Object.entries(detailDok.fields?.data ?? detailDok.data ?? {})
                       .filter(([, v]) => !wertLeer(v))
@@ -474,11 +474,11 @@ export default function Datenbank() {
                 </section>
 
                 <section className="db-detail-block">
-                  <h3>Audit-Log dieser Datei ({zahl(detailLog.length)})</h3>
+                  <h3>{t("Audit-Log dieser Datei", "Audit log for this file")} ({zahl(detailLog.length)})</h3>
                   {detailLaedt && !detailLog.length ? (
-                    <Laedt text="Lädt Protokoll" />
+                    <Laedt text={t("Lädt Protokoll", "Loading audit log")} />
                   ) : !detailLog.length ? (
-                    <p className="klein gedaempft">Keine eigenen Protokolleinträge gefunden.</p>
+                    <p className="klein gedaempft">{t("Keine eigenen Protokolleinträge gefunden.", "No audit entries for this file.")}</p>
                   ) : (
                     <ol className="db-detail-log">
                       {detailLog.map((e) => (
@@ -496,7 +496,7 @@ export default function Datenbank() {
                 </section>
 
                 <details className="db-detail-json">
-                  <summary className="klein gedaempft">Rohdaten (JSON)</summary>
+                  <summary className="klein gedaempft">{t("Rohdaten (JSON)", "Raw data (JSON)")}</summary>
                   <pre>{JSON.stringify(detailDok, null, 2)}</pre>
                 </details>
               </div>

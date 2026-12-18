@@ -10,9 +10,8 @@ import { frageFelder } from "@/lib/felder";
 import { GRUND_NAMEN, GRUND_SATZ, bausteinName, dauer, doktyp, feldName, feldwert, feldwertEingabe, feldwertRoh, prozent, wertLeer } from "@/lib/format";
 import { useLang } from "@/lib/i18n";
 import { useAbteilungen, useMitarbeiter } from "@/lib/organisation";
-import { NUTZER_PRESETS, setzeAktivenNutzer, useAktiverNutzer } from "@/lib/nutzer";
-import { REGIONEN, lokaleRegion, setzeRegionLokal, type RegionId } from "@/lib/regionen";
 import { KameraModal } from "./KameraModal";
+import { feldMarkierung, laufFeldRahmen, sortiereFrageFelder } from "./frageHilfe";
 import { bilderAus, knotenFolge, offeneFrage, useLaeufe, type LaufBild } from "./laeufe";
 import "./scannen.css";
 
@@ -20,31 +19,6 @@ const ERLAUBT = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
 const ENDUNGEN = /\.(jpe?g|png|webp|pdf)$/i;
 const QUALITAET_GRUENDE = new Set(["unscharf", "abgeschnitten", "kein_dokument"]);
 const PRUEF_GRUENDE = new Set(["duplikat", "betrag_abweichung", "seiten_fehlen", "daten_aenderung"]);
-const ONBOARDING = "skanu_onboarding_done";
-
-/** Zwei Initialen: ein Wort ergibt die ersten zwei Buchstaben, sonst die Anfangsbuchstaben der ersten beiden Wörter. */
-function initialenAusName(roh: string): string | null {
-  const vorbereitet = roh
-    .trim()
-    .replace(/ß/g, "ss")
-    .replace(/ä/g, "a")
-    .replace(/ö/g, "o")
-    .replace(/ü/g, "u")
-    .replace(/Ä/g, "A")
-    .replace(/Ö/g, "O")
-    .replace(/Ü/g, "U");
-  const worte = vorbereitet.split(/\s+/).filter(Boolean);
-  if (!worte.length) return null;
-  const buchstaben = (wort: string) => (wort.match(/[A-Za-z]/g) ?? []).join("");
-  if (worte.length === 1) {
-    const b = buchstaben(worte[0]);
-    return b.length >= 2 ? b.slice(0, 2).toUpperCase() : null;
-  }
-  const erstes = buchstaben(worte[0]);
-  const zweites = buchstaben(worte[1]);
-  if (!erstes || !zweites) return null;
-  return (erstes[0] + zweites[0]).toUpperCase();
-}
 
 /** Auswahlwert für den Upload. Leer bleibt weg; bei „Sonstige“ zählt der Freitext, sonst der Schlüssel. */
 function zuordnung(wahl: string, frei: string): string | undefined {
@@ -55,110 +29,6 @@ function zuordnung(wahl: string, frei: string): string | undefined {
     return text || "sonstige";
   }
   return wert;
-}
-
-function onboardingOffen(): boolean {
-  try {
-    return localStorage.getItem(ONBOARDING) !== "1";
-  } catch {
-    return false;
-  }
-}
-
-/** Eine Zeile: Region, Kürzel oder Name, dann weg. Bestehende Seiten bleiben darunter unangetastet. */
-function Onboarding() {
-  const { t } = useLang();
-  const nutzer = useAktiverNutzer();
-  const [sichtbar, setSichtbar] = useState(() => onboardingOffen());
-  const [region, setRegion] = useState<RegionId>(lokaleRegion);
-  const [kuerzel, setKuerzel] = useState(nutzer.kuerzel);
-  const [name, setName] = useState("");
-  const [speichert, setSpeichert] = useState(false);
-  const [fehler, setFehler] = useState<string>();
-  if (!sichtbar) return null;
-  const ausName = initialenAusName(name);
-  const kuerzelAktiv = ausName ?? kuerzel;
-  const uebernehmen = async () => {
-    if (speichert) return;
-    const ziel = initialenAusName(name) ?? kuerzel;
-    setSpeichert(true);
-    setFehler(undefined);
-    if (!setzeAktivenNutzer(ziel)) {
-      setFehler("Bitte einen Namen mit zwei Initialen angeben.");
-      setSpeichert(false);
-      return;
-    }
-    setzeRegionLokal(region);
-    try {
-      await api.einstellungenSpeichern({ rechnungs_region: region });
-      try {
-        localStorage.setItem(ONBOARDING, "1");
-      } catch {
-        /* privater Modus */
-      }
-      setSichtbar(false);
-    } catch (f) {
-      setFehler(meldung(f));
-      setSpeichert(false);
-    }
-  };
-  return (
-    <div className="sc-onboarding" role="region" aria-label={t("Einrichtung Steuerrecht und Name fürs Protokoll", "Tax rules and name for the audit log")}>
-      <span className="sc-onboarding-label">{t("Steuerrecht (einmalig):", "Tax rules (once):")}</span>
-      <span className="sc-onboarding-gruppe" role="group" aria-label="Rechnungsregion">
-        {REGIONEN.map((r) => (
-          <button key={r.id} type="button" className="sc-wahl" aria-pressed={region === r.id} title={r.name} onClick={() => setRegion(r.id)}>
-            {r.id}
-          </button>
-        ))}
-      </span>
-      <span className="sc-onboarding-punkt" aria-hidden="true">
-        ·
-      </span>
-      <span title={t("Erscheint als 2-Buchstaben-Kürzel im Audit-Log bei deinen Scans und Freigaben", "Shows as a 2-letter code in the audit log on your scans and approvals")}>{t("Dein Name fürs Protokoll:", "Your name for the audit log:")}</span>
-      <span className="sc-onboarding-gruppe" role="group" aria-label="Nutzer-Auswahl">
-        {NUTZER_PRESETS.map((p) => (
-          <button
-            key={p.kuerzel}
-            type="button"
-            className="sc-wahl"
-            aria-pressed={kuerzelAktiv === p.kuerzel}
-            title={p.name}
-            onClick={() => {
-              setName("");
-              setKuerzel(p.kuerzel);
-            }}
-          >
-            {p.kuerzel}
-          </button>
-        ))}
-      </span>
-      <input
-        className="eingabe sc-onboarding-name"
-        type="text"
-        value={name}
-        placeholder={t("Name oder Kürzel, z. B. Anna Berg", "Name or initials, e.g. Anna Berg")}
-        aria-label={t("Name oder Kürzel", "Name or initials")}
-        autoComplete="off"
-        spellCheck={false}
-        onChange={(e) => {
-          const wert = e.target.value;
-          setName(wert);
-          const abgeleitet = initialenAusName(wert);
-          if (abgeleitet) setKuerzel(abgeleitet);
-        }}
-      />
-      {!NUTZER_PRESETS.some((p) => p.kuerzel === kuerzelAktiv) ? (
-        <span className="sc-onboarding-initialen" title="Abgeleitete Initialen">
-          {kuerzelAktiv}
-        </span>
-      ) : null}
-      <button type="button" className="knopf knopf-klein" onClick={() => void uebernehmen()} disabled={speichert}>
-        {speichert ? t("Speichert …", "Saving …") : t("Übernehmen", "Apply")}
-      </button>
-      {fehler ? <span className="sc-onboarding-fehler">{fehler}</span> : null}
-    </div>
-  );
 }
 
 export default function Scannen() {
@@ -186,12 +56,13 @@ export default function Scannen() {
       const alle = Array.from(liste ?? []);
       const dateien = alle.filter((d) => ERLAUBT.includes(d.type) || ENDUNGEN.test(d.name));
       if (!dateien.length) {
-        if (alle.length) setMeld("Nur JPEG, PNG, WebP oder PDF.");
+        if (alle.length) setMeld(t("Nur JPEG, PNG, WebP oder PDF.", "JPEG, PNG, WebP or PDF only."));
         return;
       }
       const hinweise: string[] = [];
       if (alle.length > dateien.length) {
-        hinweise.push(`${alle.length - dateien.length} übersprungen (nur JPEG, PNG, WebP, PDF).`);
+        const n = alle.length - dateien.length;
+        hinweise.push(t(`${n} übersprungen (nur JPEG, PNG, WebP, PDF).`, `${n} skipped (JPEG, PNG, WebP or PDF only).`));
       }
       setMeld(hinweise.length ? hinweise.join(" ") : undefined);
       setSendet(true);
@@ -203,18 +74,18 @@ export default function Scannen() {
         if (fehlgeschlagen.length) {
           hinweise.push(
             fehlgeschlagen
-              .map((r) => `${r.fileName || "Datei"}: ${r.error || "Hochladen fehlgeschlagen."}`)
+              .map((r) => `${r.fileName || t("Datei", "File")}: ${r.error || t("Hochladen fehlgeschlagen.", "Upload failed.")}`)
               .join(" · "),
           );
           setMeld(hinweise.join(" "));
         }
       } catch (f) {
-        setMeld(`Hochladen fehlgeschlagen: ${meldung(f)}`);
+        setMeld(t(`Hochladen fehlgeschlagen: ${meldung(f)}`, `Upload failed: ${meldung(f)}`));
       } finally {
         setSendet(false);
       }
     },
-    [anlegen, typVorgabe, abteilungWahl, abteilungFrei, mitarbeiterWahl, mitarbeiterFrei],
+    [anlegen, typVorgabe, abteilungWahl, abteilungFrei, mitarbeiterWahl, mitarbeiterFrei, t],
   );
 
   const beispielLaeuft = useRef(false);
@@ -227,17 +98,17 @@ export default function Scannen() {
       const ergebnis = await api.demoScanRandom(1);
       const gestartet = (ergebnis.runs ?? []).filter((r) => !!r.id);
       if (!gestartet.length) {
-        setMeld("Es wurde kein Beispiel-Beleg gestartet.");
+        setMeld(t("Es wurde kein Beispiel-Beleg gestartet.", "No sample document was started."));
         return;
       }
       anlegen(gestartet);
     } catch (f) {
-      setMeld(`Der Beispiel-Beleg konnte nicht gestartet werden: ${meldung(f)}`);
+      setMeld(t(`Der Beispiel-Beleg konnte nicht gestartet werden: ${meldung(f)}`, `The sample document could not be started: ${meldung(f)}`));
     } finally {
       beispielLaeuft.current = false;
       setBeispiel(false);
     }
-  }, [anlegen, sendet]);
+  }, [anlegen, sendet, t]);
 
   // Dateien dürfen überall auf der Seite fallen gelassen werden.
   const ziehen = {
@@ -269,23 +140,22 @@ export default function Scannen() {
   return (
     <Seite titel={t("Scannen", "Scan")}>
       <div className="sc-seite" {...ziehen}>
-        <Onboarding />
         <div className={`sc-ablage passer${zieht ? " sc-zieht" : ""}`}>
           <Passermarken />
           <div className="sc-ablage-innen raster">
             <FileUp aria-hidden="true" className="sc-ablage-zeichen" />
             <div className="sc-ablage-text">
               <strong>{zieht ? t("Zum Starten loslassen", "Release to start") : t("Belege hierher ziehen", "Drop documents here")}</strong>
-              <span className="gedaempft klein">JPEG, PNG, WebP oder PDF</span>
+              <span className="gedaempft klein">{t("JPEG, PNG, WebP oder PDF", "JPEG, PNG, WebP or PDF")}</span>
             </div>
             <div className="sc-ablage-wahl">
               <label className="klein gedaempft reihe">
-                Typ
-                <select className="auswahl" value={typVorgabe} onChange={(e) => setTypVorgabe(e.target.value)}>
-                  <option value="">automatisch</option>
-                  {(typen.daten ?? []).map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.label}
+                {t("Typ", "Type")}
+                <select className="auswahl" value={typVorgabe} onChange={(e) => setTypVorgabe(e.target.value)} aria-label={t("Typ", "Type")}>
+                  <option value="">{t("automatisch", "automatic")}</option>
+                  {(typen.daten ?? []).map((dok) => (
+                    <option key={dok.id} value={dok.id}>
+                      {dok.label}
                     </option>
                   ))}
                 </select>
@@ -303,11 +173,11 @@ export default function Scannen() {
                 {t("Handy-Scanner", "Mobile Scanner")}
               </Link>
               <details className="sc-erweitert">
-                <summary>Erweitert · Abteilung &amp; Mitarbeiter</summary>
+                <summary>{t("Erweitert · Abteilung & Mitarbeiter", "Advanced · Department & staff")}</summary>
                 <div className="sc-erweitert-inhalt">
                   <div className="sc-erweitert-feld">
                     <label className="feldname" htmlFor="sc-abteilung">
-                      Abteilung
+                      {t("Abteilung", "Department")}
                     </label>
                     <select
                       id="sc-abteilung"
@@ -319,7 +189,7 @@ export default function Scannen() {
                         if (wert !== "sonstige") setAbteilungFrei("");
                       }}
                     >
-                      <option value="">Keine Angabe</option>
+                      <option value="">{t("Keine Angabe", "Not specified")}</option>
                       {abteilungen.liste
                         .filter((name) => name !== "alle" && name !== "sonstige")
                         .map((name) => (
@@ -327,16 +197,16 @@ export default function Scannen() {
                           {name}
                         </option>
                       ))}
-                      <option value="alle">Alle Abteilungen</option>
-                      <option value="sonstige">Sonstige</option>
+                      <option value="alle">{t("Alle Abteilungen", "All departments")}</option>
+                      <option value="sonstige">{t("Sonstige", "Other")}</option>
                     </select>
                     {abteilungWahl === "sonstige" ? (
                       <input
                         className="eingabe"
                         type="text"
                         value={abteilungFrei}
-                        placeholder="Abteilung angeben"
-                        aria-label="Andere Abteilung"
+                        placeholder={t("Abteilung angeben", "Enter a department")}
+                        aria-label={t("Andere Abteilung", "Other department")}
                         autoComplete="off"
                         onChange={(e) => setAbteilungFrei(e.target.value)}
                       />
@@ -344,7 +214,7 @@ export default function Scannen() {
                   </div>
                   <div className="sc-erweitert-feld">
                     <label className="feldname" htmlFor="sc-mitarbeiter">
-                      Mitarbeiter
+                      {t("Mitarbeiter", "Staff")}
                     </label>
                     <select
                       id="sc-mitarbeiter"
@@ -356,9 +226,9 @@ export default function Scannen() {
                         if (wert !== "sonstige") setMitarbeiterFrei("");
                       }}
                     >
-                      <option value="">Weiß nicht</option>
-                      <option value="keiner">Keiner</option>
-                      <option value="alle">Alle</option>
+                      <option value="">{t("Weiß nicht", "Don't know")}</option>
+                      <option value="keiner">{t("Keiner", "None")}</option>
+                      <option value="alle">{t("Alle", "All")}</option>
                       {mitarbeiter.liste
                         .filter((name) => name !== "keiner" && name !== "alle" && name !== "sonstige")
                         .map((name) => (
@@ -366,15 +236,15 @@ export default function Scannen() {
                           {name}
                         </option>
                       ))}
-                      <option value="sonstige">Sonstige</option>
+                      <option value="sonstige">{t("Sonstige", "Other")}</option>
                     </select>
                     {mitarbeiterWahl === "sonstige" ? (
                       <input
                         className="eingabe"
                         type="text"
                         value={mitarbeiterFrei}
-                        placeholder="Name angeben"
-                        aria-label="Anderer Mitarbeiter"
+                        placeholder={t("Name angeben", "Enter a name")}
+                        aria-label={t("Anderer Mitarbeiter", "Other staff member")}
                         autoComplete="off"
                         onChange={(e) => setMitarbeiterFrei(e.target.value)}
                       />
@@ -406,13 +276,13 @@ export default function Scannen() {
         </div>
 
         {meld ? <Fehler text={meld} /> : null}
-        {fehler ? <Fehler text={`Läufe konnten nicht geladen werden: ${fehler}`} /> : null}
+        {fehler ? <Fehler text={t(`Läufe konnten nicht geladen werden: ${fehler}`, `Runs could not be loaded: ${fehler}`)} /> : null}
 
         {fragen.length > 0 ? (
-          <section className="stapel" aria-label="Rückfragen">
+          <section className="stapel" aria-label={t("Rückfragen", "Questions")}>
             <h2 className="reihe">
               <MessageCircleQuestion aria-hidden="true" width={18} height={18} />
-              {fragen.length === 1 ? "Eine Rückfrage" : `${fragen.length} Rückfragen`}
+              {fragen.length === 1 ? t("Eine Rückfrage", "One question") : t(`${fragen.length} Rückfragen`, `${fragen.length} questions`)}
             </h2>
             {fragen.map(({ lauf, offen }, i) => (
               <Rueckfrage key={`${lauf.id}/${offen!.nodeId}`} erste={i === 0} lauf={lauf} nodeId={offen!.nodeId} typen={typen.daten ?? []} beiAntwort={() => beantwortet(lauf.id, offen!.nodeId)} beiBild={setGross} />
@@ -420,9 +290,9 @@ export default function Scannen() {
           </section>
         ) : null}
 
-        <section className="stapel" aria-label="Läufe">
-          {laeufe.length > 0 ? <h2>Läufe</h2> : null}
-          {laedt && laeufe.length === 0 ? <Laedt text="Lädt Läufe" /> : null}
+        <section className="stapel" aria-label={t("Läufe", "Runs")}>
+          {laeufe.length > 0 ? <h2>{t("Läufe", "Runs")}</h2> : null}
+          {laedt && laeufe.length === 0 ? <Laedt text={t("Lädt Läufe", "Loading runs")} /> : null}
           {laeufe.map((l) => (
             <Laufzettel key={l.id} lauf={l} beiBild={setGross} />
           ))}
@@ -441,7 +311,7 @@ export default function Scannen() {
       {gross ? (
         <div className="sc-gross" role="dialog" aria-label={gross.titel} onClick={() => setGross(undefined)}>
           <button type="button" className="knopf sc-gross-zu" onClick={() => setGross(undefined)}>
-            <X aria-hidden="true" /> Schließen
+            <X aria-hidden="true" /> {t("Schließen", "Close")}
           </button>
           <img src={gross.url} alt={gross.titel} />
         </div>
@@ -452,16 +322,21 @@ export default function Scannen() {
 
 // ---------- Laufzettel: ein Lauf mit jedem Knoten ----------
 
-const BILD_NAMEN: Record<string, string> = {
-  eingang: "Original",
-  vorstufe: "Original",
-  segmentieren: "Umriss",
-  entzerren: "Entzerrt",
-  bereinigen: "Bereinigt",
-  umrandung_einzeichnen: "Markiert",
-};
+function bildName(typ: string, t: (de: string, en: string) => string): string {
+  const paar: Record<string, [string, string]> = {
+    eingang: ["Original", "Original"],
+    vorstufe: ["Original", "Original"],
+    segmentieren: ["Umriss", "Outline"],
+    entzerren: ["Entzerrt", "Deskewed"],
+    bereinigen: ["Bereinigt", "Cleaned"],
+    umrandung_einzeichnen: ["Markiert", "Marked"],
+  };
+  const name = paar[typ];
+  return name ? t(name[0], name[1]) : bausteinName(typ);
+}
 
 function Laufzettel({ lauf, beiBild }: { lauf: Run; beiBild: (b: { url: string; titel: string }) => void }) {
+  const { t } = useLang();
   const folge = knotenFolge(lauf);
   const typVon = (id: string) => lauf.workflow?.nodes.find((n) => n.id === id)?.type ?? id;
   const bilder = useMemo(() => {
@@ -471,12 +346,12 @@ function Laufzettel({ lauf, beiBild }: { lauf: Run; beiBild: (b: { url: string; 
       for (const b of bilderAus(id, lauf.nodes[id]?.outputs)) {
         if (gesehen.has(b.verweis)) continue;
         gesehen.add(b.verweis);
-        alle.push({ ...b, name: BILD_NAMEN[typVon(id)] ?? bausteinName(typVon(id)) });
+        alle.push({ ...b, name: bildName(typVon(id), t) });
       }
     }
     return alle;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lauf]);
+  }, [lauf, t]);
   const fehlerKnoten = folge.find((id) => lauf.nodes[id]?.status === "fehler");
   const fertigZahl = folge.filter((id) => ["fertig", "uebersprungen"].includes(lauf.nodes[id]?.status)).length;
 
@@ -491,7 +366,7 @@ function Laufzettel({ lauf, beiBild }: { lauf: Run; beiBild: (b: { url: string; 
             <StatusMarke status={lauf.status} />
             {lauf.docType ? <span className="marke">{doktyp(lauf.docType)}</span> : null}
             {lauf.workflowId ? (
-              <Link className="marke marke-daten" to={`/workflows/${lauf.workflowId}`} title="Verwendeter Workflow" style={{ textDecoration: "none" }}>
+              <Link className="marke marke-daten" to={`/workflows/${lauf.workflowId}`} title={t("Verwendeter Workflow", "Workflow used")} style={{ textDecoration: "none" }}>
                 {lauf.workflowId}@{lauf.version}
               </Link>
             ) : null}
@@ -501,7 +376,7 @@ function Laufzettel({ lauf, beiBild }: { lauf: Run; beiBild: (b: { url: string; 
             <Zeit wert={lauf.startedAt} />
             {folge.length ? (
               <span>
-                {fertigZahl} von {folge.length} Knoten
+                {t(`${fertigZahl} von ${folge.length} Knoten`, `${fertigZahl} of ${folge.length} nodes`)}
               </span>
             ) : null}
           </div>
@@ -510,11 +385,11 @@ function Laufzettel({ lauf, beiBild }: { lauf: Run; beiBild: (b: { url: string; 
           <div className="reihe">
             {typeof lauf.confidence === "number" ? (
               <span className="klein gedaempft reihe">
-                Sicherheit <Sicherheit wert={lauf.confidence} />
+                {t("Sicherheit", "Confidence")} <Sicherheit wert={lauf.confidence} />
               </span>
             ) : null}
             <Link className="knopf" to={`/knowledge/${lauf.docId}`}>
-              Dokument öffnen <ArrowRight aria-hidden="true" />
+              {t("Dokument öffnen", "Open document")} <ArrowRight aria-hidden="true" />
             </Link>
           </div>
         ) : null}
@@ -522,14 +397,14 @@ function Laufzettel({ lauf, beiBild }: { lauf: Run; beiBild: (b: { url: string; 
 
       <div className="sc-lauf-rumpf">
         {folge.length ? (
-          <ol className="sc-strecke" aria-label="Knoten des Laufs">
+          <ol className="sc-strecke" aria-label={t("Knoten des Laufs", "Nodes in this run")}>
             {folge.map((id) => (
               <Knoten key={id} id={id} typ={typVon(id)} zustand={lauf.nodes[id]} />
             ))}
           </ol>
         ) : (
           <div className="reihe klein gedaempft" role="status">
-            <LoaderCircle className="dreht" width={14} height={14} aria-hidden="true" /> Lauf startet …
+            <LoaderCircle className="dreht" width={14} height={14} aria-hidden="true" /> {t("Lauf startet …", "Run starting …")}
           </div>
         )}
 
@@ -539,7 +414,7 @@ function Laufzettel({ lauf, beiBild }: { lauf: Run; beiBild: (b: { url: string; 
               const url = bildUrl(b.verweis);
               if (!url) return null;
               return (
-                <button type="button" key={b.verweis} className="sc-bild" onClick={() => beiBild({ url, titel: `${lauf.fileName} · ${b.name}` })} title={`${b.name} vergrößern`}>
+                <button type="button" key={b.verweis} className="sc-bild" onClick={() => beiBild({ url, titel: `${lauf.fileName} · ${b.name}` })} title={t(`${b.name} vergrößern`, `Enlarge ${b.name}`)}>
                   <img src={url} alt={`${b.name}: ${lauf.fileName}`} loading="lazy" />
                   <span>{b.name}</span>
                 </button>
@@ -553,7 +428,7 @@ function Laufzettel({ lauf, beiBild }: { lauf: Run; beiBild: (b: { url: string; 
         <div className="sc-lauf-fehler" role="alert">
           <AlertTriangle aria-hidden="true" width={15} height={15} />
           <span>
-            Knoten <span className="daten">{fehlerKnoten}</span>: {lauf.nodes[fehlerKnoten]?.error ?? "unbekannter Fehler"}
+            {t("Knoten", "Node")} <span className="daten">{fehlerKnoten}</span>: {lauf.nodes[fehlerKnoten]?.error ?? t("unbekannter Fehler", "unknown error")}
           </span>
         </div>
       ) : null}
@@ -562,10 +437,18 @@ function Laufzettel({ lauf, beiBild }: { lauf: Run; beiBild: (b: { url: string; 
 }
 
 function Knoten({ id, typ, zustand }: { id: string; typ: string; zustand?: NodeState }) {
+  const { t } = useLang();
   const status = zustand?.status ?? "wartet";
   const ms = zustand?.started && zustand?.ended ? new Date(zustand.ended).getTime() - new Date(zustand.started).getTime() : undefined;
-  const name = id === "vorstufe" ? "Typ bestimmen" : bausteinName(typ);
-  const wort: Record<string, string> = { wartet: "wartet", laeuft: "läuft", fertig: ms !== undefined && ms >= 0 ? dauer(ms) : "fertig", uebersprungen: "übersprungen", rueckfrage: "Rückfrage", fehler: "Fehler" };
+  const name = id === "vorstufe" ? t("Typ bestimmen", "Detect type") : bausteinName(typ);
+  const wort: Record<string, string> = {
+    wartet: t("wartet", "Waiting"),
+    laeuft: t("läuft", "Running"),
+    fertig: ms !== undefined && ms >= 0 ? dauer(ms) : t("fertig", "Done"),
+    uebersprungen: t("übersprungen", "Skipped"),
+    rueckfrage: t("Rückfrage", "Question"),
+    fehler: t("Fehler", "Error"),
+  };
   return (
     <li className={`sc-knoten sc-knoten-${status}`} title={`${name} (${id}): ${wort[status]}`}>
       <span className="sc-knoten-feld" aria-hidden="true">
@@ -586,6 +469,7 @@ function schemaLaden(typ: string) {
 }
 
 function Rueckfrage(p: { erste: boolean; lauf: Run; nodeId: string; typen: KbTyp[]; beiAntwort: () => void; beiBild: (b: { url: string; titel: string }) => void }) {
+  const { t } = useLang();
   const frage = p.lauf.nodes[p.nodeId].question!;
   const qualitaetsFrage = !!frage.reason && QUALITAET_GRUENDE.has(frage.reason);
   const pruefFrage = !!frage.reason && PRUEF_GRUENDE.has(frage.reason);
@@ -598,6 +482,16 @@ function Rueckfrage(p: { erste: boolean; lauf: Run; nodeId: string; typen: KbTyp
   const [sendet, setSendet] = useState(false);
   const sendetRef = useRef(false);
   const [fehler, setFehler] = useState<string>();
+  const [aktivFeld, setAktivFeld] = useState<string | null>(null);
+
+  const pflichtSet = useMemo(() => new Set((schema?.fields ?? []).filter((f) => f.required).map((f) => f.key)), [schema]);
+  const sortierteFelder = useMemo(() => sortiereFrageFelder(felder, frage, pflichtSet), [felder, frage, pflichtSet]);
+  const rahmenKarte = useMemo(() => laufFeldRahmen(p.lauf), [p.lauf]);
+  const erstesMarkiert = useMemo(
+    () => sortierteFelder.find((f) => feldMarkierung(f, frage, pflichtSet.has(f.key)) !== null)?.key ?? null,
+    [sortierteFelder, frage, pflichtSet],
+  );
+  const bildRahmen = rahmenKarte[aktivFeld ?? erstesMarkiert ?? ""];
 
   const schemaTyp = typ || p.lauf.docType;
   useEffect(() => {
@@ -652,9 +546,23 @@ function Rueckfrage(p: { erste: boolean; lauf: Run; nodeId: string; typen: KbTyp
       }}
     >
       {bild ? (
-        <button type="button" className="sc-frage-bild passer raster" onClick={() => p.beiBild({ url: bild, titel: p.lauf.fileName })} title="Bild vergrößern">
+        <button type="button" className="sc-frage-bild passer raster" onClick={() => p.beiBild({ url: bild, titel: p.lauf.fileName })} title={t("Bild vergrößern", "Enlarge image")}>
           <Passermarken />
-          <img src={bild} alt={`Beleg ${p.lauf.fileName}`} />
+          <span className="sc-frage-bild-rahmen">
+            <img src={bild} alt={t(`Beleg ${p.lauf.fileName}`, `Document ${p.lauf.fileName}`)} />
+            {bildRahmen ? (
+              <span
+                className="sc-frage-box"
+                aria-hidden="true"
+                style={{
+                  left: `${bildRahmen.left}%`,
+                  top: `${bildRahmen.top}%`,
+                  width: `${bildRahmen.width}%`,
+                  height: `${bildRahmen.height}%`,
+                }}
+              />
+            ) : null}
+          </span>
         </button>
       ) : null}
       <div className="sc-frage-text stapel">
@@ -666,47 +574,67 @@ function Rueckfrage(p: { erste: boolean; lauf: Run; nodeId: string; typen: KbTyp
             <span className="klein gedaempft kuerzen">{p.lauf.fileName}</span>
           </div>
           <p className="sc-frage-satz">
-            {frage.text || (pruefFrage && frage.reason ? GRUND_SATZ[frage.reason] : undefined) || (typFrage ? "Dokumententyp wählen." : "Werte prüfen.")}
+            {frage.text || (pruefFrage && frage.reason ? GRUND_SATZ[frage.reason] : undefined) || (typFrage ? t("Dokumententyp wählen.", "Choose a document type.") : t("Werte prüfen.", "Check the values."))}
           </p>
         </div>
 
         {typFrage ? (
           <fieldset className="sc-typwahl">
-            <legend className="feldname">Dokumententyp</legend>
-            {p.typen.map((t) => (
-              <label key={t.id} className={`sc-typ${typ === t.id ? " sc-typ-an" : ""}`}>
-                <input type="radio" name={`typ-${p.lauf.id}`} value={t.id} checked={typ === t.id} onChange={() => setTyp(t.id)} className="nur-vorleser" />
-                {t.label}
+            <legend className="feldname">{t("Dokumententyp", "Document type")}</legend>
+            {p.typen.map((dok) => (
+              <label key={dok.id} className={`sc-typ${typ === dok.id ? " sc-typ-an" : ""}`}>
+                <input type="radio" name={`typ-${p.lauf.id}`} value={dok.id} checked={typ === dok.id} onChange={() => setTyp(dok.id)} className="nur-vorleser" />
+                {dok.label}
               </label>
             ))}
           </fieldset>
         ) : null}
 
-        {felder.length ? (
+        {sortierteFelder.length ? (
           <div className="sc-felder">
-            {felder.map((f) => {
+            {sortierteFelder.map((f) => {
               const b = beschreibung(f.key);
               const gelesen = wertLeer(f.value) ? "" : feldwert(f.value, f.datatype ?? b?.datatype);
-              const sicherheit = typeof f.confidence === "number" ? ` · Sicherheit ${prozent(f.confidence)}` : "";
+              const sicherheit = typeof f.confidence === "number" ? ` · ${t("Sicherheit", "Confidence")} ${prozent(f.confidence)}` : "";
+              const mark = feldMarkierung(f, frage, pflichtSet.has(f.key));
+              const markText =
+                mark === "fehlt"
+                  ? t("Fehlt", "Missing")
+                  : mark === "unsicher"
+                    ? t("Unsicher", "Uncertain")
+                    : mark === "pruefen"
+                      ? t("Prüfen", "Check")
+                      : null;
               return (
-                <label key={f.key} className="sc-feld">
-                  <span className="feldname">
-                    {f.label ?? b?.label ?? feldName(f.key)}
-                    {(f.required ?? b?.required) ? <span title="Pflichtfeld"> *</span> : null}
+                <label
+                  key={f.key}
+                  className={`sc-feld${mark ? ` sc-feld-markiert sc-feld-${mark}` : ""}`}
+                  onMouseEnter={() => setAktivFeld(f.key)}
+                  onMouseLeave={() => setAktivFeld(null)}
+                >
+                  <span className="sc-feld-kopf">
+                    <span className="feldname">
+                      {f.label ?? b?.label ?? feldName(f.key)}
+                      {(f.required ?? b?.required) ? <span title={t("Pflichtfeld", "Required")}> *</span> : null}
+                    </span>
+                    {markText ? <span className={`marke ${mark === "fehlt" ? "marke-signal" : "marke-warnung"}`}>{markText}</span> : null}
                   </span>
                   <input
                     className="eingabe daten"
+                    autoFocus={p.erste && f.key === erstesMarkiert}
                     value={werte[f.key] ?? ""}
+                    onFocus={() => setAktivFeld(f.key)}
+                    onBlur={() => setAktivFeld(null)}
                     onChange={(e) => setWerte((w) => ({ ...w, [f.key]: e.target.value }))}
-                    placeholder={(f.datatype ?? b?.datatype) === "datum" ? "TT.MM.JJJJ" : (f.datatype ?? b?.datatype) === "betrag" ? "0,00" : ""}
+                    placeholder={(f.datatype ?? b?.datatype) === "datum" ? t("TT.MM.JJJJ", "DD.MM.YYYY") : (f.datatype ?? b?.datatype) === "betrag" ? t("0,00", "0.00") : ""}
                   />
-                  <span className="sc-feld-gelesen winzig schwach" title={wertLeer(f.value) ? undefined : `gelesen: ${gelesen}${sicherheit}`}>
+                  <span className="sc-feld-gelesen winzig schwach" title={wertLeer(f.value) ? undefined : `${t("gelesen:", "read:")} ${gelesen}${sicherheit}`}>
                     {wertLeer(f.value) ? (
-                      "nicht gefunden"
+                      t("nicht gefunden", "not found")
                     ) : (
                       <>
                         <span className="sc-feld-gelesen-wert">
-                          gelesen: <span className="daten">{gelesen}</span>
+                          {t("gelesen:", "read:")} <span className="daten">{gelesen}</span>
                         </span>
                         {sicherheit ? <span className="sc-feld-gelesen-sicher">{sicherheit}</span> : null}
                       </>
@@ -719,18 +647,18 @@ function Rueckfrage(p: { erste: boolean; lauf: Run; nodeId: string; typen: KbTyp
         ) : null}
 
         <label>
-          <span className="feldname">Anmerkung</span>
-          <input className="eingabe" style={{ width: "100%" }} value={notiz} placeholder="Optional, wird protokolliert" onChange={(e) => setNotiz(e.target.value)} />
+          <span className="feldname">{t("Anmerkung", "Note")}</span>
+          <input className="eingabe" style={{ width: "100%" }} value={notiz} placeholder={t("Optional, wird protokolliert", "Optional, written to the audit log")} onChange={(e) => setNotiz(e.target.value)} />
         </label>
 
         {fehler ? <Fehler text={fehler} /> : null}
         <div className="reihe">
           <button type="submit" className={`knopf${p.erste ? " knopf-haupt" : ""}`} disabled={sendet || fehltTyp}>
             {sendet ? <LoaderCircle className="dreht" aria-hidden="true" /> : <Check aria-hidden="true" />}
-            {pruefFrage ? "Trotzdem ablegen" : "Fortsetzen"}
+            {pruefFrage ? t("Trotzdem ablegen", "File anyway") : t("Fortsetzen", "Continue")}
           </button>
           <button type="button" className="knopf knopf-still" disabled={sendet} onClick={() => void senden("verwerfen")}>
-            {pruefFrage ? "Verwerfen" : "Datei verwerfen"}
+            {pruefFrage ? t("Verwerfen", "Discard") : t("Datei verwerfen", "Discard file")}
           </button>
         </div>
       </div>

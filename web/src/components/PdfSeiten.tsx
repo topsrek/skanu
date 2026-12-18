@@ -33,8 +33,9 @@ export function PdfSeiten({ details, ab = 2, klasse }: { details: Details; ab?: 
     };
   }, [hash]);
 
-  if (!hash || seiten < ab) return null;
-  const nummern = Array.from({ length: seiten - ab + 1 }, (_, i) => i + ab);
+  const ende = Math.min(seiten, 200);
+  if (!hash || ende < ab) return null;
+  const nummern = Array.from({ length: ende - ab + 1 }, (_, i) => i + ab);
   // Die Seiten stehen direkt unter Seite 1 im selben Bildfenster.
   return (
     <>

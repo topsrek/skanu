@@ -8,7 +8,7 @@ import { Fehler, Laedt, Leer, ModellMarke, StatusMarke, UrheberMarke, VorherNach
 import { meldung } from "@/lib/abfrage";
 import { useEreignisse } from "@/lib/events";
 import { bausteinName, dauer, datumZeit, modellAus, urheber as urheberLesen, zahl } from "@/lib/format";
-import { useLang } from "@/lib/i18n";
+import { uebersetzen, useLang, type Lang } from "@/lib/i18n";
 import { NUTZER_PRESETS, useAktiverNutzer } from "@/lib/nutzer";
 import { AKTIONEN, aktionName, flach, gegenstandName, gegenstandZiel } from "./aktionen";
 import "./protokoll.css";
@@ -84,20 +84,21 @@ function zeilenGruppieren(eintraege: LogEntry[]): Zeile[] {
   return zeilen;
 }
 
-const URHEBER_FEST: { wert: string; name: string }[] = [
-  { wert: "", name: "Alle" },
-  ...NUTZER_PRESETS.map((p) => ({ wert: `user:${p.kuerzel}`, name: p.name })),
-  { wert: "agent:workflow-analyst", name: "Workflow-Analyst" },
-  { wert: "agent:schema-kurator", name: "Schema-Kurator" },
-  { wert: "agent:export-berater", name: "Export-Berater" },
-  { wert: "agent:dokumenten-chat", name: "Dokumenten-Chat" },
-  { wert: "agent:mcp-pruefer:", name: "MCP-Prüfer" },
-  { wert: "workflow:", name: "Workflows" },
-  { wert: "system", name: "System" },
+const URHEBER_FEST: { wert: string; de: string; en: string }[] = [
+  { wert: "", de: "Alle", en: "All" },
+  ...NUTZER_PRESETS.map((p) => ({ wert: `user:${p.kuerzel}`, de: p.name, en: p.name })),
+  { wert: "agent:workflow-analyst", de: "Workflow-Analyst", en: "Workflow analyst" },
+  { wert: "agent:schema-kurator", de: "Schema-Kurator", en: "Schema curator" },
+  { wert: "agent:export-berater", de: "Export-Berater", en: "Export advisor" },
+  { wert: "agent:dokumenten-chat", de: "Dokumenten-Chat", en: "Document chat" },
+  { wert: "agent:mcp-pruefer:", de: "MCP-Prüfer", en: "MCP reviewer" },
+  { wert: "workflow:", de: "Workflows", en: "Workflows" },
+  { wert: "system", de: "System", en: "System" },
 ];
 
-function urheberWahl(eintraege: LogEntry[], selbst: string): { wert: string; name: string }[] {
-  const bekannt = new Set(URHEBER_FEST.map((u) => u.wert));
+function urheberWahl(eintraege: LogEntry[], selbst: string, lang: Lang): { wert: string; name: string }[] {
+  const fest = URHEBER_FEST.map((u) => ({ wert: u.wert, name: uebersetzen(lang, u.de, u.en) }));
+  const bekannt = new Set(fest.map((u) => u.wert));
   const extra: { wert: string; name: string }[] = [];
   const merken = (actor: string) => {
     if (!actor.startsWith("user:") || bekannt.has(actor)) return;
@@ -106,9 +107,9 @@ function urheberWahl(eintraege: LogEntry[], selbst: string): { wert: string; nam
   };
   merken(selbst);
   for (const e of eintraege) merken(e.actor ?? "");
-  extra.sort((a, b) => a.name.localeCompare(b.name, "de"));
-  const kopf = URHEBER_FEST.slice(0, 1 + NUTZER_PRESETS.length);
-  return [...kopf, ...extra, ...URHEBER_FEST.slice(kopf.length)];
+  extra.sort((a, b) => a.name.localeCompare(b.name, lang));
+  const kopf = fest.slice(0, 1 + NUTZER_PRESETS.length);
+  return [...kopf, ...extra, ...fest.slice(kopf.length)];
 }
 
 function hashKurz(h?: string | null): string {
@@ -159,10 +160,16 @@ function Kette() {
       <span>
         <strong>{k.ok ? `${name} ${t("geprüft:", "checked:")}` : `${name} ${t("unterbrochen:", "broken:")}`}</strong>{" "}
         {k.ok
-          ? `${zahl(k.entries)} ${k.entries === 1 ? "Eintrag" : "Einträge"}, unverändert`
-          : `${zahl(k.entries)} Einträge geprüft, nachträglich verändert.${zusatz ? " " + zusatz : ""}`}
+          ? t(
+              `${zahl(k.entries)} ${k.entries === 1 ? "Eintrag" : "Einträge"}, unverändert`,
+              `${zahl(k.entries)} ${k.entries === 1 ? "entry" : "entries"}, unchanged`,
+            )
+          : `${t(
+              `${zahl(k.entries)} Einträge geprüft, nachträglich verändert.`,
+              `${zahl(k.entries)} entries checked, altered afterwards.`,
+            )}${zusatz ? " " + zusatz : ""}`}
       </span>
-      <span className="pr-hash" title={k.head ? `Kopf-Hash: ${k.head}` : undefined}>
+      <span className="pr-hash" title={k.head ? t(`Kopf-Hash: ${k.head}`, `Head hash: ${k.head}`) : undefined}>
         <Link2 aria-hidden="true" />
         {hashKurz(k.head)}
       </span>
@@ -172,26 +179,26 @@ function Kette() {
   const kbFehlerText = stand?.error
     ? typeof stand.error === "string"
       ? stand.error
-      : stand.error.message || "Die Wissensbasis ist nicht erreichbar."
+      : stand.error.message || t("Die Wissensbasis ist nicht erreichbar.", "The knowledge base is unreachable.")
     : undefined;
   const kbStand: LogKetteStand | undefined = stand && !stand.error ? (stand.kb ?? stand) : undefined;
   const kbBadSeq = kbStand ? (kbStand.first_bad_seq ?? kbStand.firstBadSeq ?? stand?.first_bad_seq ?? stand?.firstBadSeq) : undefined;
   const appBadSeq = stand?.app ? (stand.app.first_bad_seq ?? stand.app.firstBadSeq) : undefined;
 
   return (
-    <section className="pr-kette" aria-label="Hash-Kette">
+    <section className="pr-kette" aria-label={t("Hash-Kette", "Hash chain")}>
       <div className="pr-kette-inhalt">
         {fehler ? (
           <div className="pr-kette-zeile pr-kette-bruch" role="alert">
             <AlertTriangle aria-hidden="true" />
             <span>
-              <strong>Prüfung fehlgeschlagen:</strong> {fehler}
+              <strong>{t("Prüfung fehlgeschlagen:", "Check failed:")}</strong> {fehler}
             </span>
           </div>
         ) : !stand ? (
           <div className="pr-kette-zeile gedaempft">
             <LoaderCircle className="dreht" aria-hidden="true" />
-            <span>Prüft Kette …</span>
+            <span>{t("Prüft Kette …", "Checking chain …")}</span>
           </div>
         ) : (
           <>
@@ -199,21 +206,25 @@ function Kette() {
               <div className="pr-kette-zeile pr-kette-bruch" role="alert">
                 <AlertTriangle aria-hidden="true" />
                 <span>
-                  <strong>Wissensbasis nicht prüfbar:</strong> {kbFehlerText}
+                  <strong>{t("Wissensbasis nicht prüfbar:", "Knowledge base could not be checked:")}</strong> {kbFehlerText}
                 </span>
               </div>
             ) : kbStand ? (
               zeile(
                 t("Kette der Wissensbasis", "Knowledge base chain"),
                 kbStand,
-                [kbBadSeq ? `Erster Bruch bei Eintrag ${kbBadSeq}.` : "", kbStand.message ?? stand.message ?? ""].filter(Boolean).join(" "),
+                [kbBadSeq ? t(`Erster Bruch bei Eintrag ${kbBadSeq}.`, `First break at entry ${kbBadSeq}.`) : "", kbStand.message ?? stand.message ?? ""].filter(Boolean).join(" "),
               )
             ) : null}
             {stand.notedHead && !stand.notedHead.ok ? (
               <div className="pr-kette-zeile pr-kette-bruch" role="alert">
                 <AlertTriangle aria-hidden="true" />
                 <span>
-                  <strong>Kopf-Hash der Wissensbasis weicht ab:</strong> Eintrag {stand.notedHead.seq} ({hashKurz(stand.notedHead.hash)}) stimmt nicht mit dem gemerkten Stand überein.
+                  <strong>{t("Kopf-Hash der Wissensbasis weicht ab:", "Knowledge base head hash differs:")}</strong>{" "}
+                  {t(
+                    `Eintrag ${stand.notedHead.seq} (${hashKurz(stand.notedHead.hash)}) stimmt nicht mit dem gemerkten Stand überein.`,
+                    `Entry ${stand.notedHead.seq} (${hashKurz(stand.notedHead.hash)}) does not match the recorded head.`,
+                  )}
                 </span>
               </div>
             ) : null}
@@ -221,18 +232,18 @@ function Kette() {
               ? zeile(
                   t("Kette der App", "App chain"),
                   stand.app,
-                  [appBadSeq ? `Erster Bruch bei Eintrag ${appBadSeq}.` : "", stand.app.message ?? ""].filter(Boolean).join(" "),
+                  [appBadSeq ? t(`Erster Bruch bei Eintrag ${appBadSeq}.`, `First break at entry ${appBadSeq}.`) : "", stand.app.message ?? ""].filter(Boolean).join(" "),
                 )
               : null}
           </>
         )}
         {geprueft ? (
-          <p className="pr-kette-text schwach">Geprüft um {datumZeit(geprueft).split(", ")[1]}</p>
+          <p className="pr-kette-text schwach">{t("Geprüft um", "Checked at")} {datumZeit(geprueft).split(", ")[1]}</p>
         ) : null}
       </div>
       <button type="button" className="knopf" onClick={pruefen} disabled={laedt}>
         <RefreshCw aria-hidden="true" className={laedt ? "dreht" : undefined} />
-        Erneut prüfen
+        {t("Erneut prüfen", "Check again")}
       </button>
     </section>
   );
@@ -240,6 +251,7 @@ function Kette() {
 
 // ---------- Eine Zeile ----------
 function Eintrag(p: { e: LogEntry; offen: boolean; neu: boolean; ziel: boolean; umschalten: () => void; zeilenRef?: (el: HTMLDivElement | null) => void }) {
+  const { t } = useLang();
   const { e } = p;
   const u = urheberLesen(e.actor);
   const name = aktionName(e.action);
@@ -299,40 +311,40 @@ function Eintrag(p: { e: LogEntry; offen: boolean; neu: boolean; ziel: boolean; 
         <div className="pr-einzelheiten">
           {e.reason ? (
             <div className="pr-block">
-              <h4>Begründung</h4>
+              <h4>{t("Begründung", "Reason")}</h4>
               <p>{e.reason}</p>
             </div>
           ) : null}
           {hatVergleich ? (
             <div className="pr-block">
-              <h4>Änderung</h4>
+              <h4>{t("Änderung", "Change")}</h4>
               <VorherNachherListe vorher={flach(e.before)} nachher={flach(e.after)} />
             </div>
           ) : null}
           {e.data !== undefined && e.data !== null ? (
             <div className="pr-block">
-              <h4>{daten?.tool ? "Werkzeugaufruf" : "Daten"}</h4>
+              <h4>{daten?.tool ? t("Werkzeugaufruf", "Tool call") : t("Daten", "Data")}</h4>
               <pre className="pr-json">{JSON.stringify(e.data, null, 2)}</pre>
             </div>
           ) : null}
           <dl className="pr-kenndaten">
-            <dt>Eintrag</dt>
+            <dt>{t("Eintrag", "Entry")}</dt>
             <dd>{e.id}</dd>
-            <dt>Quelle</dt>
-            <dd>{e.source === "kb" ? "Wissensbasis" : "App"}</dd>
-            <dt>Zeitpunkt</dt>
+            <dt>{t("Quelle", "Source")}</dt>
+            <dd>{e.source === "kb" ? t("Wissensbasis", "Knowledge Base") : "App"}</dd>
+            <dt>{t("Zeitpunkt", "Time")}</dt>
             <dd>{datumZeit(e.at)}</dd>
-            <dt>Urheber</dt>
+            <dt>{t("Urheber", "Author")}</dt>
             <dd>{e.actor || "system"}</dd>
             {e.runId ? (
               <>
-                <dt>Lauf</dt>
+                <dt>{t("Lauf", "Run")}</dt>
                 <dd>{e.runId}</dd>
               </>
             ) : null}
             {daten?.prevHash || daten?.hash ? (
               <>
-                <dt>Kette</dt>
+                <dt>{t("Kette", "Chain")}</dt>
                 <dd title={`${daten?.prevHash ?? ""} → ${daten?.hash ?? ""}`}>
                   {hashKurz(daten?.prevHash)} → {hashKurz(daten?.hash)}
                 </dd>
@@ -347,7 +359,7 @@ function Eintrag(p: { e: LogEntry; offen: boolean; neu: boolean; ziel: boolean; 
 
 // ---------- Seite ----------
 export default function Protokoll() {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const nutzer = useAktiverNutzer();
   const [adresse, setAdresse] = useSearchParams();
   const quelle = (adresse.get("source") ?? "alle") as "alle" | "app" | "kb";
@@ -543,7 +555,7 @@ export default function Protokoll() {
     return [...[...vorsilben].sort(), ...[...menge].sort()];
   }, [eintraege]);
 
-  const wahl = useMemo(() => urheberWahl(eintraege, nutzer.actor), [eintraege, nutzer.actor]);
+  const wahl = useMemo(() => urheberWahl(eintraege, nutzer.actor, lang), [eintraege, nutzer.actor, lang]);
   const zeilen = useMemo(() => (gruppiert && !zielId && !aktion ? zeilenGruppieren(eintraege) : eintraege.map((e): Zeile => ({ art: "einzeln", e }))), [eintraege, gruppiert, zielId, aktion]);
   const aktiveGruppe = useMemo(() => {
     if (!gewaehlterLauf) return undefined;
@@ -563,7 +575,7 @@ export default function Protokoll() {
       <div className="pr-seite">
         <Kette />
 
-        <form className="pr-filter" onSubmit={(t) => t.preventDefault()} aria-label="Filter">
+        <form className="pr-filter" onSubmit={(ev) => ev.preventDefault()} aria-label={t("Filter", "Filters")}>
           <label>
             <span className="feldname">{t("Quelle", "Source")}</span>
             <select className="auswahl" value={quelle} onChange={(ev) => setze("source", ev.target.value)}>
@@ -573,7 +585,7 @@ export default function Protokoll() {
             </select>
           </label>
           <label>
-            <span className="feldname">Urheber</span>
+            <span className="feldname">{t("Urheber", "Author")}</span>
             <select className="auswahl" value={wer} onChange={(t) => setze("actor", t.target.value)}>
               {wahl.map((u) => (
                 <option key={u.wert} value={u.wert}>
@@ -584,36 +596,36 @@ export default function Protokoll() {
             </select>
           </label>
           <label>
-            <span className="feldname">Aktion</span>
+            <span className="feldname">{t("Aktion", "Action")}</span>
             <input
               className="eingabe daten"
               list="pr-aktionen"
               value={aktionLokal}
-              onChange={(t) => setAktionLokal(t.target.value)}
-              placeholder="z. B. workflow."
+              onChange={(ev) => setAktionLokal(ev.target.value)}
+              placeholder={t("z. B. workflow.", "e.g. workflow.")}
               spellCheck={false}
             />
             <datalist id="pr-aktionen">
               {aktionenWahl.map((a) => (
                 <option key={a} value={a}>
-                  {AKTIONEN[a] ?? (a.endsWith(".") ? "alle Aktionen mit dieser Vorsilbe" : "")}
+                  {aktionName(a) ?? (a.endsWith(".") ? t("alle Aktionen mit dieser Vorsilbe", "all actions with this prefix") : "")}
                 </option>
               ))}
             </datalist>
           </label>
           <label>
-            <span className="feldname">Gegenstand</span>
+            <span className="feldname">{t("Gegenstand", "Subject")}</span>
             <input
               className="eingabe daten"
               value={gegenstandLokal}
-              onChange={(t) => setGegenstandLokal(t.target.value)}
-              placeholder="Kennung oder Art"
+              onChange={(ev) => setGegenstandLokal(ev.target.value)}
+              placeholder={t("Kennung oder Art", "Id or type")}
               spellCheck={false}
             />
           </label>
           <label className="pr-filter-suche">
-            <span className="feldname">Suche</span>
-            <input className="eingabe" type="search" value={sucheLokal} onChange={(t) => setSucheLokal(t.target.value)} placeholder="Begründung, Kennung, Werkzeug …" />
+            <span className="feldname">{t("Suche", "Search")}</span>
+            <input className="eingabe" type="search" value={sucheLokal} onChange={(ev) => setSucheLokal(ev.target.value)} placeholder={t("Begründung, Kennung, Werkzeug …", "Reason, id, tool …")} />
           </label>
           {gefiltert ? (
             <button type="button" className="knopf knopf-still" onClick={() => setAdresse(zielId ? { eintrag: zielId } : {}, { replace: true })}>
@@ -628,13 +640,13 @@ export default function Protokoll() {
               setGruppiert((g) => !g);
               setGewaehlterLauf(null);
             }}
-            title="Workflow-Läufe zusammenfassen oder jeden Knoten einzeln listen"
+            title={t("Workflow-Läufe zusammenfassen oder jeden Knoten einzeln listen", "Group workflow runs, or list every node")}
           >
-            {gruppiert ? "Alle Einzelknoten" : "Pro Workflow gruppieren"}
+            {gruppiert ? t("Alle Einzelknoten", "Every node") : t("Pro Workflow gruppieren", "Group by workflow")}
           </button>
         </form>
 
-        {fehler ? <Fehler text={`Protokoll konnte nicht geladen werden: ${fehler}`} /> : null}
+        {fehler ? <Fehler text={t(`Protokoll konnte nicht geladen werden: ${fehler}`, `Audit log could not be loaded: ${fehler}`)} /> : null}
         {warnung ? (
           <div className="hinweis hinweis-warnung" role="status">
             <AlertTriangle aria-hidden="true" />
@@ -643,7 +655,7 @@ export default function Protokoll() {
         ) : null}
         {gesucht === "fehlt" ? (
           <Fehler>
-            Eintrag <code>{zielId}</code> nicht gefunden.
+            {t("Eintrag", "Entry")} <code>{zielId}</code> {t("nicht gefunden.", "not found.")}
           </Fehler>
         ) : null}
 
@@ -651,17 +663,17 @@ export default function Protokoll() {
         <div className="pr-liste karte" role="list">
           <div className="pr-kopf" aria-hidden="true">
             <span />
-            <span>Zeit</span>
-            <span>Urheber</span>
-            <span>Aktion</span>
-            <span>Gegenstand</span>
-            <span>Begründung</span>
+            <span>{t("Zeit", "Time")}</span>
+            <span>{t("Urheber", "Author")}</span>
+            <span>{t("Aktion", "Action")}</span>
+            <span>{t("Gegenstand", "Subject")}</span>
+            <span>{t("Begründung", "Reason")}</span>
           </div>
           {laedt && !eintraege.length ? (
-            <Laedt text="Lädt Protokoll" />
+            <Laedt text={t("Lädt Protokoll", "Loading audit log")} />
           ) : !eintraege.length && !fehler ? (
-            <Leer titel={gefiltert ? "Keine Treffer." : "Keine Einträge."}>
-              {gefiltert ? "Filter anpassen oder leeren." : "Scans, Änderungen und Agentenläufe erscheinen hier."}
+            <Leer titel={gefiltert ? t("Keine Treffer.", "No matches.") : t("Keine Einträge.", "No entries.")}>
+              {gefiltert ? t("Filter anpassen oder leeren.", "Adjust or clear the filters.") : t("Scans, Änderungen und Agentenläufe erscheinen hier.", "Scans, changes and agent runs show up here.")}
             </Leer>
           ) : (
             zeilen.map((z) => {
@@ -708,8 +720,8 @@ export default function Protokoll() {
                       ))}
                     </span>
                     <span className="pr-was">
-                      <span>Workflow-Lauf</span>
-                      <span className="marke marke-daten">{zahl(z.knotenZahl)} Knoten</span>
+                      <span>{t("Workflow-Lauf", "Workflow run")}</span>
+                      <span className="marke marke-daten">{zahl(z.knotenZahl)} {t("Knoten", "nodes")}</span>
                     </span>
                     <span className="pr-worauf">
                       <span className="pr-kennung">{z.fileName || z.runId}</span>
@@ -730,17 +742,17 @@ export default function Protokoll() {
         </div>
 
         {aktiveGruppe ? (
-          <aside className="pr-sidebar karte" aria-label="Workflow-Lauf und Knoten">
+          <aside className="pr-sidebar karte" aria-label={t("Workflow-Lauf und Knoten", "Workflow run and nodes")}>
             <div className="pr-sidebar-kopf">
               <div className="fuellt" style={{ minWidth: 0 }}>
                 <strong className="kuerzen" title={aktiveGruppe.fileName || aktiveGruppe.runId}>
                   {aktiveGruppe.fileName || aktiveGruppe.runId}
                 </strong>
                 <div className="klein gedaempft daten">
-                  {aktiveGruppe.workflowId || "standard"} · Fassung {aktiveGruppe.version || 1} · {aktiveGruppe.runId}
+                  {aktiveGruppe.workflowId || "standard"} · {t("Fassung", "Version")} {aktiveGruppe.version || 1} · {aktiveGruppe.runId}
                 </div>
               </div>
-              <button type="button" className="knopf knopf-still knopf-klein" onClick={() => setGewaehlterLauf(null)} aria-label="Schließen">
+              <button type="button" className="knopf knopf-still knopf-klein" onClick={() => setGewaehlterLauf(null)} aria-label={t("Schließen", "Close")}>
                 <X aria-hidden="true" />
               </button>
             </div>
@@ -750,12 +762,12 @@ export default function Protokoll() {
                 {aktiveGruppe.docId ? (
                   <Link className="knopf knopf-klein" to={`/knowledge/${encodeURIComponent(aktiveGruppe.docId)}`}>
                     <ExternalLink aria-hidden="true" />
-                    Dokument öffnen
+                    {t("Dokument öffnen", "Open document")}
                   </Link>
                 ) : null}
                 {aktiveGruppe.workflowId ? (
                   <Link className="knopf knopf-still knopf-klein" to={`/workflows/${encodeURIComponent(aktiveGruppe.workflowId)}`}>
-                    Workflow
+                    {t("Workflow", "Workflow")}
                   </Link>
                 ) : null}
               </div>
@@ -789,16 +801,21 @@ export default function Protokoll() {
 
         <div className="pr-fuss">
           <span className="schwach klein">
-            {eintraege.length ? `${zahl(eintraege.length)} ${eintraege.length === 1 ? "Eintrag" : "Einträge"}` : ""}
-            {gesucht === "sucht" ? " · Sucht Eintrag …" : ""}
+            {eintraege.length
+              ? t(
+                  `${zahl(eintraege.length)} ${eintraege.length === 1 ? "Eintrag" : "Einträge"}`,
+                  `${zahl(eintraege.length)} ${eintraege.length === 1 ? "entry" : "entries"}`,
+                )
+              : ""}
+            {gesucht === "sucht" ? ` · ${t("Sucht Eintrag …", "Looking for the entry …")}` : ""}
           </span>
           {mehr ? (
             <button type="button" className="knopf" onClick={aeltere} disabled={laedtMehr}>
               {laedtMehr ? <LoaderCircle className="dreht" aria-hidden="true" /> : null}
-              Ältere laden
+              {t("Ältere laden", "Load older")}
             </button>
           ) : eintraege.length ? (
-            <span className="schwach klein">Alle Einträge geladen</span>
+            <span className="schwach klein">{t("Alle Einträge geladen", "All entries loaded")}</span>
           ) : null}
         </div>
       </div>

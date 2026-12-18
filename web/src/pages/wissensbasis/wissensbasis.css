@@ -822,6 +822,72 @@
     grid-template-columns: 9.5rem minmax(11rem, 14rem) minmax(0, 1fr);
   }
 }
+/* Handy: .kb ist der einzige Scroller. .seite-rumpf.fest (overflow: hidden) streckt .kb
+   auf volle Höhe, alle Spalten stehen untereinander und schrumpfen nicht. */
+@media (max-width: 820px) {
+  .kb {
+    display: flex;
+    flex-direction: column;
+    align-self: stretch;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+  .kb > * {
+    flex: none;
+    min-height: auto;
+  }
+  .kb-dokument {
+    flex: none;
+  }
+  .kb-bildleiste {
+    flex-wrap: wrap;
+    row-gap: 0;
+    padding: 0 var(--abstand-3);
+  }
+  .kb-bild {
+    max-height: none;
+    overflow: visible;
+    padding: var(--abstand-3);
+  }
+  .kb-feldspalte {
+    padding: var(--abstand-3);
+  }
+  .kb-dok-kopf {
+    padding: var(--abstand-3);
+  }
+  .kb-typen {
+    border-right: 0;
+    border-bottom: var(--linie-fein) solid var(--farbe-linie);
+    flex: none;
+    overflow: visible;
+  }
+  .kb-typen-liste {
+    display: flex;
+    flex-direction: row;
+    overflow-x: auto;
+    gap: var(--abstand-1);
+    padding: var(--abstand-2);
+  }
+  .kb-typen-liste button {
+    flex: none;
+    white-space: nowrap;
+  }
+  .kb-liste {
+    border-right: 0;
+    border-bottom: var(--linie-fein) solid var(--farbe-linie);
+    max-height: min(32vh, 18rem);
+  }
+  .kb-dok {
+    flex: none;
+    min-height: 60vh;
+    overflow: visible;
+  }
+  .kb-dok-rumpf {
+    overflow: visible;
+  }
+}
 .kb-blatt.pdf-seite {
   line-height: normal;
 }

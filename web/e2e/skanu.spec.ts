@@ -44,6 +44,14 @@ async function navTo(page: Page, label: string, expectedPath: string) {
 }
 
 test.describe("skanu E2E", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      if (!localStorage.getItem("skanu_e2e_onboarding")) {
+        localStorage.setItem("skanu_onboarding_done", "1");
+      }
+    });
+  });
+
   test("durchläuft alle 9 Seiten über die Navigation ohne Fehler", async ({ page }) => {
     const errors = attachErrorCollector(page);
     await page.goto("/");
@@ -96,7 +104,7 @@ test.describe("skanu E2E", () => {
       await expect(page.locator(".wf-knoten").first()).toBeVisible();
     } else if ((await einzeln.count()) > 0) {
       await expect(einzeln).toBeVisible();
-      await expect(einzeln.locator(".wf-auswahl-name")).not.toHaveText("");
+      await expect(einzeln.locator(".wf-auswahl-fassung")).not.toHaveText("");
       await expect(page.locator(".wf-knoten").first()).toBeVisible();
       if ((await legacy.count()) > 0) {
         await expect(legacy).toBeVisible();
@@ -219,10 +227,10 @@ test.describe("skanu E2E", () => {
     // Dokumentkopf zeigt sauberes Leerzeichen zwischen „abgelegt“ und Datum
     const abgelegt = page.locator(".kb-dok-abgelegt");
     await expect(abgelegt).toBeVisible();
-    await expect(abgelegt).toContainText(/^abgelegt \d{2}\.\d{2}\.\d{4}/);
+    await expect(abgelegt).toContainText(/^(?:filed|abgelegt) \d{2}\.\d{2}\.\d{4}/);
 
-    // Bildfassungen: Original, Bereinigt, Markiert
-    for (const tabName of ["Original", "Bereinigt", "Markiert"]) {
+    // Bildfassungen: Original, Cleaned, Annotated
+    for (const tabName of ["Original", "Cleaned", "Annotated"]) {
       const tab = page.getByRole("tab", { name: tabName, exact: true });
       await expect(tab).toBeVisible();
       await tab.click();

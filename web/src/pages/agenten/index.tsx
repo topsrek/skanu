@@ -18,7 +18,7 @@ import { Fehler, Laedt, Leer, ModellMarke, StatusMarke, UrheberMarke, Zeit } fro
 import { meldung } from "@/lib/abfrage";
 import { useEreignisse } from "@/lib/events";
 import { agentName, dauer, datumZeit, zahl } from "@/lib/format";
-import { useLang } from "@/lib/i18n";
+import { aktuelleSprache, uebersetzen, useLang } from "@/lib/i18n";
 import { BelegText } from "@/pages/chat/belege";
 import { Schritte } from "./Schritte";
 import { ausloeserName, ereignisAnwenden, fehltSchluessel, laufDauerMs, laufKennung, leererLauf, type LiveLauf } from "./lauf";
@@ -34,8 +34,9 @@ function vorschlagZiel(kind: string): string {
 }
 
 function vorschlagStatusText(status: string): string {
-  if (status === "angewendet") return "angewendet";
-  if (status === "wartet_auf_bestaetigung") return "wartet auf Bestätigung";
+  const lang = aktuelleSprache();
+  if (status === "angewendet") return uebersetzen(lang, "angewendet", "Applied");
+  if (status === "wartet_auf_bestaetigung") return uebersetzen(lang, "wartet auf Bestätigung", "Waiting for confirmation");
   return status;
 }
 
@@ -80,16 +81,16 @@ function AgentKarte(p: {
       <p className="ag-karte-text">{agent.description}</p>
 
       <dl className="ag-karte-meta">
-        <dt>Werkzeuge</dt>
+        <dt>{t("Werkzeuge", "Tools")}</dt>
         <dd>
           <div className="ag-werkzeuge">
-            {agent.tools.map((t) => {
-              const info = werkzeugInfo(t);
+            {agent.tools.map((werkzeug) => {
+              const info = werkzeugInfo(werkzeug);
               return (
                 <span
                   key={info.name}
                   className={`ag-tool${info.schreibt ? " ag-tool-schreibt" : ""}`}
-                  title={info.description || (info.schreibt ? "Schreibend" : "Lesend")}
+                  title={info.description || (info.schreibt ? t("Schreibend", "Writes") : t("Lesend", "Reads"))}
                 >
                   {info.schreibt ? <PenLine aria-hidden="true" /> : null}
                   {info.name}
@@ -99,10 +100,10 @@ function AgentKarte(p: {
           </div>
         </dd>
 
-        <dt>Auslöser</dt>
+        <dt>{t("Auslöser", "Trigger")}</dt>
         <dd className="ag-ausloeser">{ausloeser.length ? ausloeser.join(" · ") : "–"}</dd>
 
-        <dt>Letzter Lauf</dt>
+        <dt>{t("Letzter Lauf", "Last run")}</dt>
         <dd className="ag-letzter-lauf">
           {agent.lastRun ? (
             <>
@@ -110,12 +111,12 @@ function AgentKarte(p: {
               <Zeit wert={agent.lastRun.startedAt} />
               {p.letztenLaufOeffnen ? (
                 <button type="button" className="knopf knopf-still knopf-klein" onClick={p.letztenLaufOeffnen}>
-                  Ansehen
+                  {t("Ansehen", "View")}
                 </button>
               ) : null}
             </>
           ) : (
-            <span className="schwach">Kein Lauf</span>
+            <span className="schwach">{t("Kein Lauf", "No run")}</span>
           )}
         </dd>
       </dl>
@@ -165,6 +166,7 @@ function LaufZeile(p: {
   schreibend: Set<string>;
   umschalten: () => void;
 }) {
+  const { t } = useLang();
   const { lauf } = p;
   const laeuft = lauf.status === "laeuft";
   const fehler = lauf.status === "fehler";
@@ -202,7 +204,7 @@ function LaufZeile(p: {
           {ausloeserName(lauf.trigger)}
         </span>
         <span className="ag-schritte-zahl">
-          {zahl(lauf.steps.length)} {lauf.steps.length === 1 ? "Schritt" : "Schritte"}
+          {zahl(lauf.steps.length)} {lauf.steps.length === 1 ? t("Schritt", "step") : t("Schritte", "steps")}
         </span>
         <span>
           <StatusMarke status={lauf.status} />
@@ -214,48 +216,48 @@ function LaufZeile(p: {
         <div className="ag-lauf-detail">
           {lauf.input ? (
             <div className="ag-detail-block">
-              <h3>Auftrag</h3>
+              <h3>{t("Auftrag", "Task")}</h3>
               <p className="ag-auftrag">{lauf.input}</p>
             </div>
           ) : null}
 
           <div className="ag-detail-block">
             <div className="ag-detail-kopf">
-              <h3>Werkzeugaufrufe</h3>
+              <h3>{t("Werkzeugaufrufe", "Tool calls")}</h3>
               <Link to={protokollUrl} className="klein reihe">
                 <ExternalLink width={13} height={13} aria-hidden="true" />
-                Im Protokoll
+                {t("Im Protokoll", "In the audit log")}
               </Link>
             </div>
             {p.detailLaedt && !lauf.steps.length ? (
-              <Laedt text="Lädt Schritte" />
+              <Laedt text={t("Lädt Schritte", "Loading steps")} />
             ) : lauf.steps.length ? (
               <Schritte schritte={lauf.steps} schreibend={p.schreibend} />
             ) : !laeuft ? (
-              <p className="schwach klein">Keine Werkzeugaufrufe.</p>
+              <p className="schwach klein">{t("Keine Werkzeugaufrufe.", "No tool calls.")}</p>
             ) : null}
 
             {laeuft ? (
               <div className="ag-arbeitet" role="status" aria-live="polite">
                 <span className="punkt punkt-laeuft" aria-hidden="true" />
                 {schrittLaeuft
-                  ? "Führt Werkzeug aus …"
+                  ? t("Führt Werkzeug aus …", "Running a tool …")
                   : lauf.steps.length
-                    ? "Wertet Ergebnisse aus …"
-                    : "Startet …"}
+                    ? t("Wertet Ergebnisse aus …", "Reading the results …")
+                    : t("Startet …", "Starting …")}
               </div>
             ) : null}
           </div>
 
           {lauf.proposals && lauf.proposals.length > 0 ? (
             <div className="ag-detail-block">
-              <h3>Vorschläge</h3>
+              <h3>{t("Vorschläge", "Proposals")}</h3>
               <ul className="ag-vorschlaege">
                 {lauf.proposals.map((pr) => (
                   <li key={pr.proposalId} className="ag-vorschlag">
                     <span className="daten">{pr.proposalId}</span>
                     <StatusMarke status={pr.status} text={vorschlagStatusText(pr.status)} />
-                    <Link to={vorschlagZiel(pr.kind)}>Öffnen</Link>
+                    <Link to={vorschlagZiel(pr.kind)}>{t("Öffnen", "Open")}</Link>
                   </li>
                 ))}
               </ul>
@@ -264,7 +266,7 @@ function LaufZeile(p: {
 
           {lauf.text ? (
             <div className="ag-detail-block">
-              <h3>Ergebnis</h3>
+              <h3>{t("Ergebnis", "Result")}</h3>
               <div className="ag-ergebnis-text">
                 <BelegText text={lauf.text} citations={lauf.citations} laeuft={laeuft} />
               </div>
@@ -273,38 +275,38 @@ function LaufZeile(p: {
 
           {fehler || lauf.message ? (
             <Fehler>
-              {lauf.message || "Lauf fehlgeschlagen."}
+              {lauf.message || t("Lauf fehlgeschlagen.", "Run failed.")}
               {fehltSchluessel(lauf.message) ? (
                 <>
                   {" "}
-                  <Link to="/settings">Zu den Einstellungen</Link>
+                  <Link to="/settings">{t("Zu den Einstellungen", "Open settings")}</Link>
                 </>
               ) : null}
             </Fehler>
           ) : null}
 
           <dl className="ag-kenndaten">
-            <dt>Lauf</dt>
+            <dt>{t("Lauf", "Run")}</dt>
             <dd>{lauf.id}</dd>
-            <dt>Start</dt>
+            <dt>{t("Start", "Start")}</dt>
             <dd>{datumZeit(lauf.startedAt)}</dd>
             {lauf.endedAt ? (
               <>
-                <dt>Ende</dt>
+                <dt>{t("Ende", "End")}</dt>
                 <dd>{datumZeit(lauf.endedAt)}</dd>
               </>
             ) : null}
             {lauf.tokensIn || lauf.tokensOut ? (
               <>
-                <dt>Tokens</dt>
+                <dt>{t("Tokens", "Tokens")}</dt>
                 <dd>
-                  {zahl(lauf.tokensIn ?? 0)} ein · {zahl(lauf.tokensOut ?? 0)} aus
+                  {zahl(lauf.tokensIn ?? 0)} {t("ein", "in")} · {zahl(lauf.tokensOut ?? 0)} {t("aus", "out")}
                 </dd>
               </>
             ) : null}
             {lauf.conversationId ? (
               <>
-                <dt>Gespräch</dt>
+                <dt>{t("Gespräch", "Conversation")}</dt>
                 <dd>
                   <Link to={`/chat?gespraech=${encodeURIComponent(lauf.conversationId)}`}>{lauf.conversationId}</Link>
                 </dd>
@@ -381,8 +383,8 @@ export default function Agenten() {
   const hatAktiven = useMemo(() => laeufe.some((l) => l.status === "laeuft"), [laeufe]);
   useEffect(() => {
     if (!hatAktiven) return;
-    const t = window.setInterval(() => setJetzt(Date.now()), 500);
-    return () => window.clearInterval(t);
+    const timer = window.setInterval(() => setJetzt(Date.now()), 500);
+    return () => window.clearInterval(timer);
   }, [hatAktiven]);
 
   // Live-Ereignisse aller Agenten einarbeiten.
@@ -598,12 +600,12 @@ export default function Agenten() {
       }
     >
       <div className="ag-seite">
-        {fehler ? <Fehler text={`Agenten konnten nicht geladen werden: ${fehler}`} /> : null}
+        {fehler ? <Fehler text={t(`Agenten konnten nicht geladen werden: ${fehler}`, `Agents could not be loaded: ${fehler}`)} /> : null}
 
         {laedt && !agenten.length ? (
-          <Laedt text="Lädt Agenten" />
+          <Laedt text={t("Lädt Agenten", "Loading agents")} />
         ) : (
-          <section className="ag-karten" aria-label="Die vier Agenten">
+          <section className="ag-karten" aria-label={t("Die vier Agenten", "The four agents")}>
             {agenten.map((a) => {
               const letzterLauf = a.lastRun?.id ? laeufe.find((l) => l.id === a.lastRun!.id) : undefined;
               const aktiv = laeufe.some((l) => l.agent === a.name && l.status === "laeuft");
@@ -626,15 +628,15 @@ export default function Agenten() {
           </section>
         )}
 
-        <section className="ag-abschnitt" aria-label="Agentenläufe">
+        <section className="ag-abschnitt" aria-label={t("Agentenläufe", "Agent runs")}>
           <div className="ag-abschnitt-kopf">
             <div className="reihe">
               <h2>{t("Agentenläufe", "Agent runs")}</h2>
               <span className="schwach klein daten">{zahl(gefiltert.length)}</span>
             </div>
-            <div className="ag-filter" role="group" aria-label="Nach Agent filtern">
+            <div className="ag-filter" role="group" aria-label={t("Nach Agent filtern", "Filter by agent")}>
               <button type="button" aria-pressed={filterAgent === ""} onClick={() => setFilterAgent("")}>
-                Alle
+                {t("Alle", "All")}
               </button>
               {agenten.map((a) => (
                 <button
@@ -652,19 +654,19 @@ export default function Agenten() {
           <div className="karte ag-laeufe">
             <div className="ag-laeufe-kopf" aria-hidden="true">
               <span />
-              <span>Zeit</span>
-              <span>Agent</span>
-              <span>Auslöser</span>
-              <span>Schritte</span>
-              <span>Status</span>
-              <span className="rechts">Dauer</span>
+              <span>{t("Zeit", "Time")}</span>
+              <span>{t("Agent", "Agent")}</span>
+              <span>{t("Auslöser", "Trigger")}</span>
+              <span>{t("Schritte", "Steps")}</span>
+              <span>{t("Status", "Status")}</span>
+              <span className="rechts">{t("Dauer", "Duration")}</span>
             </div>
 
             {laedt && !laeufe.length ? (
-              <Laedt text="Lädt Läufe" />
+              <Laedt text={t("Lädt Läufe", "Loading runs")} />
             ) : !gefiltert.length ? (
-              <Leer titel={filterAgent ? `Keine Läufe für ${agentName(filterAgent)}.` : "Keine Läufe."}>
-                Oben einen Agenten starten oder im Chat fragen.
+              <Leer titel={filterAgent ? t(`Keine Läufe für ${agentName(filterAgent)}.`, `No runs for ${agentName(filterAgent)}.`) : t("Keine Läufe.", "No runs.")}>
+                {t("Oben einen Agenten starten oder im Chat fragen.", "Start an agent above, or ask in the chat.")}
               </Leer>
             ) : (
               gefiltert.map((l) => (

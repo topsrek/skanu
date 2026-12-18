@@ -22,11 +22,11 @@ import { betrag, datum, doktyp, feldName, zahl } from "@/lib/format";
 import { useLang } from "@/lib/i18n";
 import "./export.css";
 
-const FORMATE: { wert: string; name: string }[] = [
-  { wert: "text", name: "Text" },
-  { wert: "betrag", name: "Betrag" },
-  { wert: "zahl", name: "Zahl" },
-  { wert: "datum", name: "Datum" },
+const FORMATE: { wert: string; de: string; en: string }[] = [
+  { wert: "text", de: "Text", en: "Text" },
+  { wert: "betrag", de: "Betrag", en: "Amount" },
+  { wert: "zahl", de: "Zahl", en: "Number" },
+  { wert: "datum", de: "Datum", en: "Date" },
 ];
 
 const VORSCHAU_ZEILEN = 20;
@@ -219,7 +219,7 @@ export default function Export() {
       setBearbeitet(false);
     } else {
       setAktiveVorlageId(null);
-      setVorlageName(`${doktyp(docType)} – Standard`);
+      setVorlageName(t(`${doktyp(docType)} – Standard`, `${doktyp(docType)} – standard`));
       setSpalten(spaltenAusSchema(schema));
       setBearbeitet(false);
     }
@@ -234,7 +234,7 @@ export default function Export() {
         if (runId && !beraterBeendetRef.current.has(runId)) {
           beraterRunIdRef.current = runId;
           setBeraterLaeuft(true);
-          setBeraterMeldung("Prüft Dokumente …");
+          setBeraterMeldung(t("Prüft Dokumente …", "Checking documents …"));
         }
       } else if (e.type === "agent.proposal" && e.data?.kind === "export") {
         void vorlagenUndVorschlaegeLaden();
@@ -244,11 +244,11 @@ export default function Export() {
         if (passt) {
           beraterRunIdRef.current = null;
           setBeraterLaeuft(false);
-          setBeraterMeldung("Fertig.");
+          setBeraterMeldung(t("Fertig.", "Done."));
           void vorlagenUndVorschlaegeLaden();
         }
       } else if (e.type === "agent.failed") {
-        const msg = e.data?.message ? `Abgebrochen: ${e.data.message}` : "Fehlgeschlagen.";
+        const msg = e.data?.message ? t(`Abgebrochen: ${e.data.message}`, `Cancelled: ${e.data.message}`) : t("Fehlgeschlagen.", "Failed.");
         if (runId) beraterBeendetRef.current.set(runId, { ok: false, message: msg });
         const passt = (!!runId && runId === beraterRunIdRef.current) || e.data?.agent === "export-berater";
         if (passt) {
@@ -271,7 +271,7 @@ export default function Export() {
 
   const neueVorlageStarten = () => {
     setAktiveVorlageId(null);
-    setVorlageName(`${doktyp(docType)} – neu`);
+    setVorlageName(t(`${doktyp(docType)} – neu`, `${doktyp(docType)} – new`));
     setSpalten(spaltenAusSchema(schema));
     setBearbeitet(true);
     setHinweis(undefined);
@@ -311,11 +311,11 @@ export default function Export() {
   const vorlageSpeichern = async () => {
     const name = vorlageName.trim();
     if (!name) {
-      setFehler("Die Vorlage braucht einen Namen.");
+      setFehler(t("Die Vorlage braucht einen Namen.", "The template needs a name."));
       return;
     }
     if (!spalten.length) {
-      setFehler("Wähle mindestens eine Spalte für die Vorlage.");
+      setFehler(t("Wähle mindestens eine Spalte für die Vorlage.", "Choose at least one column for the template."));
       return;
     }
     setSpeichert(true);
@@ -341,7 +341,7 @@ export default function Export() {
       setVorlageName(gespeichert.name);
       setSpalten(gespeichert.columns);
       setBearbeitet(false);
-      setHinweis(`Vorlage „${gespeichert.name}“ gespeichert.`);
+      setHinweis(t(`Vorlage „${gespeichert.name}“ gespeichert.`, `Template “${gespeichert.name}” saved.`));
     } catch (f) {
       setFehler(meldung(f));
     } finally {
@@ -357,11 +357,11 @@ export default function Export() {
       await vorlagenUndVorschlaegeLaden();
       if (aktiveVorlageId === v.id) {
         setAktiveVorlageId(null);
-        setVorlageName(`${doktyp(docType)} – Standard`);
+        setVorlageName(t(`${doktyp(docType)} – Standard`, `${doktyp(docType)} – standard`));
         setSpalten(spaltenAusSchema(schema));
         setBearbeitet(false);
       }
-      setHinweis(`Vorlage „${v.name}“ gelöscht.`);
+      setHinweis(t(`Vorlage „${v.name}“ gelöscht.`, `Template “${v.name}” deleted.`));
     } catch (f) {
       setFehler(meldung(f));
     }
@@ -369,7 +369,7 @@ export default function Export() {
 
   const beraterStarten = async () => {
     setBeraterLaeuft(true);
-    setBeraterMeldung("Startet …");
+    setBeraterMeldung(t("Startet …", "Starting …"));
     setFehler(undefined);
     try {
       const { agentRunId } = await api.agentStarten("export-berater", docType || undefined);
@@ -377,7 +377,7 @@ export default function Export() {
       if (beendet) {
         beraterRunIdRef.current = null;
         setBeraterLaeuft(false);
-        setBeraterMeldung(beendet.ok ? "Fertig." : (beendet.message ?? "Fehlgeschlagen."));
+        setBeraterMeldung(beendet.ok ? t("Fertig.", "Done.") : (beendet.message ?? t("Fehlgeschlagen.", "Failed.")));
         if (beendet.ok) void vorlagenUndVorschlaegeLaden();
       } else {
         beraterRunIdRef.current = agentRunId;
@@ -386,7 +386,7 @@ export default function Export() {
       beraterRunIdRef.current = null;
       setBeraterLaeuft(false);
       setBeraterMeldung(undefined);
-      setFehler(`Export-Berater konnte nicht gestartet werden: ${meldung(f)}`);
+      setFehler(t(`Export-Berater konnte nicht gestartet werden: ${meldung(f)}`, `Could not start the export advisor: ${meldung(f)}`));
     }
   };
 
@@ -404,8 +404,8 @@ export default function Export() {
       const tpl = vorschlagVorlage(p);
       setHinweis(
         annehmen
-          ? `Vorschlag „${tpl?.name ?? p.target}“ angenommen und als Vorlage aktiviert.`
-          : `Vorschlag „${tpl?.name ?? p.target}“ abgelehnt.`,
+          ? t(`Vorschlag „${tpl?.name ?? p.target}“ angenommen und als Vorlage aktiviert.`, `Proposal “${tpl?.name ?? p.target}” accepted and activated as a template.`)
+          : t(`Vorschlag „${tpl?.name ?? p.target}“ abgelehnt.`, `Proposal “${tpl?.name ?? p.target}” rejected.`),
       );
     } catch (f) {
       setFehler(meldung(f));
@@ -420,7 +420,7 @@ export default function Export() {
     try {
       await api.exportVorlageSpeichern({ ...v, status: "aktiv" });
       await vorlagenUndVorschlaegeLaden();
-      setHinweis(`Entwurf „${v.name}“ übernommen.`);
+      setHinweis(t(`Entwurf „${v.name}“ übernommen.`, `Draft “${v.name}” applied.`));
     } catch (f) {
       setFehler(meldung(f));
     } finally {
@@ -434,7 +434,7 @@ export default function Export() {
     try {
       await api.exportVorlageLoeschen(v.id);
       await vorlagenUndVorschlaegeLaden();
-      setHinweis(`Entwurf „${v.name}“ verworfen.`);
+      setHinweis(t(`Entwurf „${v.name}“ verworfen.`, `Draft “${v.name}” discarded.`));
     } catch (f) {
       setFehler(meldung(f));
     } finally {
@@ -511,7 +511,7 @@ export default function Export() {
   const offeneAnzahl = vorschlaege.length + entwuerfeOhneVorschlag.length;
 
   return (
-    <Seite titel="Export">
+    <Seite titel={t("Export", "Export")}>
       <div className="ex-seite">
         {fehler ? <Fehler text={fehler} /> : null}
         {hinweis ? (
@@ -522,30 +522,30 @@ export default function Export() {
         ) : null}
 
         {laedtBasis && !typen.length ? (
-          <Laedt text="Lädt Exportdaten" />
+          <Laedt text={t("Lädt Exportdaten", "Loading export data")} />
         ) : !typen.length ? (
-          <Leer titel="Keine Dokumententypen vorhanden." />
+          <Leer titel={t("Keine Dokumententypen vorhanden.", "No document types.")} />
         ) : (
           <>
             {/* ---------- Kopfzeile: Typ, Zeitraum, Download ---------- */}
-            <section className="karte ex-leiste" aria-label="Export-Einstellungen">
+            <section className="karte ex-leiste" aria-label={t("Export-Einstellungen", "Export settings")}>
               <div className="ex-leiste-links">
                 <label>
-                  <span className="feldname">Dokumententyp</span>
+                  <span className="feldname">{t("Dokumententyp", "Document type")}</span>
                   <select className="auswahl" value={docType} onChange={(e) => setDocType(e.target.value)}>
-                    {typen.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.label || doktyp(t.id)} ({zahl(t.count ?? 0)})
+                    {typen.map((typ) => (
+                      <option key={typ.id} value={typ.id}>
+                        {typ.label || doktyp(typ.id)} ({zahl(typ.count ?? 0)})
                       </option>
                     ))}
                   </select>
                 </label>
                 <label>
-                  <span className="feldname">Datum von</span>
+                  <span className="feldname">{t("Datum von", "Date from")}</span>
                   <input className="eingabe daten" type="date" value={von} onChange={(e) => setVon(e.target.value)} />
                 </label>
                 <label>
-                  <span className="feldname">Datum bis</span>
+                  <span className="feldname">{t("Datum bis", "Date to")}</span>
                   <input className="eingabe daten" type="date" value={bis} onChange={(e) => setBis(e.target.value)} />
                 </label>
                 {von || bis ? (
@@ -558,7 +558,7 @@ export default function Export() {
                     }}
                   >
                     <X aria-hidden="true" />
-                    Zeitraum leeren
+                    {t("Zeitraum leeren", "Clear period")}
                   </button>
                 ) : null}
               </div>
@@ -569,7 +569,7 @@ export default function Export() {
                   className="knopf"
                   onClick={() => exportStarten("bericht")}
                   disabled={!docType || exportiert !== null}
-                  title="Druckfertiger Ausgaben- und Prüfbericht im neuen Tab"
+                  title={t("Druckfertiger HTML-Bericht im neuen Tab", "Print-ready HTML report in a new tab")}
                 >
                   {exportiert === "bericht" ? <LoaderCircle className="dreht" aria-hidden="true" /> : <Download aria-hidden="true" />}
                   {t("Bericht", "Report")}
@@ -579,7 +579,7 @@ export default function Export() {
                   className="knopf"
                   onClick={() => exportStarten("pdf")}
                   disabled={!docType || exportiert !== null}
-                  title="Bereinigte Belege als mehrseitige PDF-Mappe"
+                  title={t("Bereinigte Belege als mehrseitige PDF-Mappe", "Cleaned documents as a multi-page PDF bundle")}
                 >
                   {exportiert === "pdf" ? <LoaderCircle className="dreht" aria-hidden="true" /> : <Download aria-hidden="true" />}
                   PDF
@@ -606,16 +606,16 @@ export default function Export() {
             </section>
 
             {/* ---------- Export-Berater (Vorschläge) ---------- */}
-            <section className="karte ex-berater" aria-label="Vorschläge des Export-Beraters">
+            <section className="karte ex-berater" aria-label={t("Vorschläge des Export-Beraters", "Export advisor proposals")}>
               <div className="ex-berater-kopf">
                 <div className="ex-berater-titel">
-                  <h2>Export-Berater</h2>
-                  {offeneAnzahl > 0 ? <span className="marke marke-signal">{zahl(offeneAnzahl)} offen</span> : null}
+                  <h2>{t("Export-Berater", "Export advisor")}</h2>
+                  {offeneAnzahl > 0 ? <span className="marke marke-signal">{zahl(offeneAnzahl)} {t("offen", "open")}</span> : null}
                   {beraterMeldung ? <span className="klein gedaempft">{beraterMeldung}</span> : null}
                 </div>
                 <button type="button" className="knopf" onClick={beraterStarten} disabled={beraterLaeuft}>
                   {beraterLaeuft ? <LoaderCircle className="dreht" aria-hidden="true" /> : <Bot aria-hidden="true" />}
-                  {beraterLaeuft ? "Läuft …" : "Vorlage vorschlagen"}
+                  {beraterLaeuft ? t("Läuft …", "Running …") : t("Vorlage vorschlagen", "Suggest template")}
                 </button>
               </div>
 
@@ -656,7 +656,7 @@ export default function Export() {
                             onClick={() => vorschlagEntscheiden(p, false)}
                           >
                             <X aria-hidden="true" />
-                            Ablehnen
+                            {t("Ablehnen", "Reject")}
                           </button>
                           <button
                             type="button"
@@ -665,7 +665,7 @@ export default function Export() {
                             onClick={() => vorschlagEntscheiden(p, true)}
                           >
                             {beschaeftigt ? <LoaderCircle className="dreht" aria-hidden="true" /> : <Check aria-hidden="true" />}
-                            Annehmen
+                            {t("Annehmen", "Accept")}
                           </button>
                         </div>
                       </div>
@@ -695,11 +695,11 @@ export default function Export() {
                         <div className="ex-vorschlag-aktionen">
                           <button type="button" className="knopf" disabled={beschaeftigt} onClick={() => entwurfVerwerfen(v)}>
                             <X aria-hidden="true" />
-                            Ablehnen
+                            {t("Ablehnen", "Reject")}
                           </button>
                           <button type="button" className="knopf" disabled={beschaeftigt} onClick={() => entwurfUebernehmen(v)}>
                             {beschaeftigt ? <LoaderCircle className="dreht" aria-hidden="true" /> : <Check aria-hidden="true" />}
-                            Annehmen
+                            {t("Annehmen", "Accept")}
                           </button>
                         </div>
                       </div>
@@ -707,22 +707,22 @@ export default function Export() {
                   })}
                 </div>
               ) : (
-                <div className="karte-innen klein gedaempft">Keine offenen Vorschläge.</div>
+                <div className="karte-innen klein gedaempft">{t("Keine offenen Vorschläge.", "No open proposals.")}</div>
               )}
             </section>
 
             {/* ---------- Vorlagen & Spalten-Editor ---------- */}
             <div className="ex-arbeitsbereich">
-              <section className="karte ex-vorlagen" aria-label="Gespeicherte Vorlagen">
+              <section className="karte ex-vorlagen" aria-label={t("Gespeicherte Vorlagen", "Saved templates")}>
                 <div className="karte-kopf">
-                  <h3>Vorlagen ({doktyp(docType)})</h3>
+                  <h3>{t("Vorlagen", "Templates")} ({doktyp(docType)})</h3>
                   <button type="button" className="knopf knopf-klein" onClick={neueVorlageStarten}>
                     <Plus aria-hidden="true" />
-                    Neu
+                    {t("Neu", "New")}
                   </button>
                 </div>
                 {typVorlagen.length === 0 ? (
-                  <div className="karte-innen klein gedaempft">Keine Vorlagen für {doktyp(docType)}.</div>
+                  <div className="karte-innen klein gedaempft">{t(`Keine Vorlagen für ${doktyp(docType)}.`, `No templates for ${doktyp(docType)}.`)}</div>
                 ) : (
                   <div className="ex-vorlagen-liste">
                     {typVorlagen.map((v) => {
@@ -734,7 +734,7 @@ export default function Export() {
                               {v.name}
                             </span>
                             <span className="ex-vorlage-meta">
-                              <span className="daten">{zahl(v.columns.length)} Spalten</span>
+                              <span className="daten">{zahl(v.columns.length)} {t("Spalten", "columns")}</span>
                               <span>·</span>
                               <UrheberMarke wert={v.author} klein />
                             </span>
@@ -742,8 +742,8 @@ export default function Export() {
                           <button
                             type="button"
                             className="knopf knopf-still knopf-klein"
-                            title="Vorlage löschen"
-                            aria-label={`Vorlage ${v.name} löschen`}
+                            title={t("Vorlage löschen", "Delete template")}
+                            aria-label={t(`Vorlage ${v.name} löschen`, `Delete template ${v.name}`)}
                             onClick={() => vorlageLoeschen(v)}
                           >
                             <Trash2 aria-hidden="true" />
@@ -755,22 +755,22 @@ export default function Export() {
                 )}
               </section>
 
-              <section className="karte ex-editor" aria-label="Vorlage bearbeiten">
+              <section className="karte ex-editor" aria-label={t("Vorlage bearbeiten", "Edit template")}>
                 <div className="karte-kopf">
                   <div className="reihe">
-                    <h3>{aktiveVorlageId ? "Vorlage bearbeiten" : "Neue Vorlage"}</h3>
-                    {bearbeitet ? <span className="marke marke-signal">ungespeichert</span> : null}
+                    <h3>{aktiveVorlageId ? t("Vorlage bearbeiten", "Edit template") : t("Neue Vorlage", "New template")}</h3>
+                    {bearbeitet ? <span className="marke marke-signal">{t("ungespeichert", "unsaved")}</span> : null}
                   </div>
                   <button type="button" className="knopf" onClick={vorlageSpeichern} disabled={speichert || !spalten.length}>
                     {speichert ? <LoaderCircle className="dreht" aria-hidden="true" /> : <Save aria-hidden="true" />}
-                    Vorlage speichern
+                    {t("Vorlage speichern", "Save template")}
                   </button>
                 </div>
 
                 <div className="ex-editor-form">
                   <div className="ex-editor-kopfzeile">
                     <label>
-                      <span className="feldname">Name</span>
+                      <span className="feldname">{t("Name", "Name")}</span>
                       <input
                         className="eingabe"
                         value={vorlageName}
@@ -778,13 +778,13 @@ export default function Export() {
                           setVorlageName(e.target.value);
                           setBearbeitet(true);
                         }}
-                        placeholder="z. B. Monatsübersicht Steuerberater"
+                        placeholder={t("z. B. Monatsübersicht Steuerberater", "e.g. monthly overview for the tax advisor")}
                       />
                     </label>
                   </div>
 
                   <div className="ex-feldwahl">
-                    <span className="feldname">Felder</span>
+                    <span className="feldname">{t("Felder", "Fields")}</span>
                     <div className="ex-feldchips">
                       {verfuegbareFelder.map((f) => {
                         const aktiv = gewaehlteFeldKeys.has(f.key);
@@ -805,15 +805,15 @@ export default function Export() {
                   </div>
 
                   {spalten.length === 0 ? (
-                    <Leer titel="Keine Spalten gewählt.">Oben mindestens ein Feld auswählen.</Leer>
+                    <Leer titel={t("Keine Spalten gewählt.", "No columns selected.")}>{t("Oben mindestens ein Feld auswählen.", "Select at least one field above.")}</Leer>
                   ) : (
                     <div className="ex-spalten-liste">
                       <div className="ex-spalte-kopf" aria-hidden="true">
                         <span>#</span>
-                        <span>Feld</span>
-                        <span>Überschrift</span>
-                        <span>Format</span>
-                        <span>Reihenfolge</span>
+                        <span>{t("Feld", "Field")}</span>
+                        <span>{t("Überschrift", "Heading")}</span>
+                        <span>{t("Format", "Format")}</span>
+                        <span>{t("Reihenfolge", "Order")}</span>
                       </div>
                       {spalten.map((s, idx) => (
                         <div key={`${s.field}-${idx}`} className="ex-spalte-zeile">
@@ -824,18 +824,18 @@ export default function Export() {
                           <input
                             className="eingabe"
                             value={s.header}
-                            aria-label={`Überschrift für ${s.field}`}
+                            aria-label={t(`Überschrift für ${s.field}`, `Heading for ${s.field}`)}
                             onChange={(e) => spalteAendern(idx, { header: e.target.value })}
                           />
                           <select
                             className="auswahl"
                             value={s.format || "text"}
-                            aria-label={`Format für ${s.field}`}
+                            aria-label={t(`Format für ${s.field}`, `Format for ${s.field}`)}
                             onChange={(e) => spalteAendern(idx, { format: e.target.value })}
                           >
                             {FORMATE.map((f) => (
                               <option key={f.wert} value={f.wert}>
-                                {f.name}
+                                {t(f.de, f.en)}
                               </option>
                             ))}
                           </select>
@@ -843,8 +843,8 @@ export default function Export() {
                             <button
                               type="button"
                               className="knopf knopf-still knopf-klein"
-                              title="Nach oben"
-                              aria-label={`${s.header} nach oben`}
+                              title={t("Nach oben", "Move up")}
+                              aria-label={t(`${s.header} nach oben`, `Move ${s.header} up`)}
                               disabled={idx === 0}
                               onClick={() => spalteVerschieben(idx, -1)}
                             >
@@ -853,8 +853,8 @@ export default function Export() {
                             <button
                               type="button"
                               className="knopf knopf-still knopf-klein"
-                              title="Nach unten"
-                              aria-label={`${s.header} nach unten`}
+                              title={t("Nach unten", "Move down")}
+                              aria-label={t(`${s.header} nach unten`, `Move ${s.header} down`)}
                               disabled={idx === spalten.length - 1}
                               onClick={() => spalteVerschieben(idx, 1)}
                             >
@@ -863,8 +863,8 @@ export default function Export() {
                             <button
                               type="button"
                               className="knopf knopf-still knopf-klein"
-                              title="Spalte entfernen"
-                              aria-label={`${s.header} entfernen`}
+                              title={t("Spalte entfernen", "Remove column")}
+                              aria-label={t(`${s.header} entfernen`, `Remove ${s.header}`)}
                               onClick={() => spalteEntfernen(idx)}
                             >
                               <X aria-hidden="true" />
@@ -879,25 +879,25 @@ export default function Export() {
             </div>
 
             {/* ---------- Vorschau ---------- */}
-            <section className="karte ex-vorschau" aria-label="Export-Vorschau">
+            <section className="karte ex-vorschau" aria-label={t("Export-Vorschau", "Export preview")}>
               <div className="karte-kopf">
-                <h3>Vorschau</h3>
+                <h3>{t("Vorschau", "Preview")}</h3>
                 <span className="klein gedaempft">
                   {laedtTypDaten
-                    ? "Lädt …"
+                    ? t("Lädt …", "Loading …")
                     : gefilterteDokumente.length > VORSCHAU_ZEILEN
-                      ? `Erste ${zahl(VORSCHAU_ZEILEN)} von ${zahl(gefilterteDokumente.length)} Zeilen`
-                      : `${zahl(gefilterteDokumente.length)} ${gefilterteDokumente.length === 1 ? "Zeile" : "Zeilen"}`}
+                      ? t(`Erste ${zahl(VORSCHAU_ZEILEN)} von ${zahl(gefilterteDokumente.length)} Zeilen`, `First ${zahl(VORSCHAU_ZEILEN)} of ${zahl(gefilterteDokumente.length)} rows`)
+                      : `${zahl(gefilterteDokumente.length)} ${gefilterteDokumente.length === 1 ? t("Zeile", "row") : t("Zeilen", "rows")}`}
                 </span>
               </div>
 
               {laedtTypDaten && !dokumente.length ? (
-                <Laedt text="Lädt Dokumente" />
+                <Laedt text={t("Lädt Dokumente", "Loading documents")} />
               ) : !spalten.length ? (
-                <Leer titel="Keine Spalten gewählt." />
+                <Leer titel={t("Keine Spalten gewählt.", "No columns selected.")} />
               ) : !vorschauDokumente.length ? (
-                <Leer titel="Keine Dokumente.">
-                  {von || bis ? "Keine Treffer im gewählten Zeitraum." : undefined}
+                <Leer titel={t("Keine Dokumente.", "No documents.")}>
+                  {von || bis ? t("Keine Treffer im gewählten Zeitraum.", "No matches in the selected period.") : undefined}
                 </Leer>
               ) : (
                 <div className="ex-vorschau-rahmen">

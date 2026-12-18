@@ -1,7 +1,7 @@
-// Handy-Scanner unter /mobil. Live-Rückkamera, Stabilität im Browser, Upload an POST /api/scans.
+// Handy-Scanner unter /mobil. Live-Rückkamera, manueller oder Audio-Auslöser, Upload an POST /api/scans.
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, Check, ChevronDown, Image } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, Image, Mic, MicOff } from "lucide-react";
 import { alsListe, anfrage, api } from "@/api/client";
 import type { Ereignis, Run, RunStatus, RunSummary } from "@/api/types";
 import { Initialen } from "@/components/bausteine";
@@ -12,6 +12,7 @@ import { useLang } from "@/lib/i18n";
 import { aktiverNutzer, useAktiverNutzer } from "@/lib/nutzer";
 import { useAbteilungen, useMitarbeiter } from "@/lib/organisation";
 import mark from "@/assets/mark-dunkel.svg";
+import { audioEntsperren, useAudioAusloeser, type AudioFehler } from "./useAudioAusloeser";
 import "./mobil.css";
 
 const STAPEL_MAX = 8;
@@ -82,14 +83,67 @@ function geraetMeta(info?: { breite?: number; hoehe?: number; kamera?: string; m
   return teile.join(" · ");
 }
 
-function kameraHinweisText(f: unknown): string {
+type Uebersetzer = (de: string, en: string) => string;
+
+type KameraHinweis = "verweigert" | "nicht_gefunden" | "belegt" | "https" | "constraints" | "unbekannt" | "beendet" | "foto" | "sucher";
+
+function kameraHinweisCode(f: unknown): KameraHinweis {
   const name = f && typeof f === "object" && "name" in f ? String((f as { name: unknown }).name) : "";
-  if (name === "NotAllowedError" || name === "PermissionDeniedError") return "Kamerazugriff verweigert. Foto geht über die Kamera-Taste.";
-  if (name === "NotFoundError" || name === "DevicesNotFoundError") return "Keine Kamera gefunden. Foto geht über die Kamera-Taste.";
-  if (name === "NotReadableError" || name === "TrackStartError") return "Die Kamera ist gerade belegt. Foto geht über die Kamera-Taste.";
-  if (name === "SecurityError") return "Die Live-Kamera braucht HTTPS. Foto geht über die Kamera-Taste.";
-  if (name === "OverconstrainedError") return "Die Rückkamera lässt sich so nicht öffnen. Foto geht über die Kamera-Taste.";
-  return "Live-Kamera nicht gestartet. Foto geht über die Kamera-Taste.";
+  if (name === "NotAllowedError" || name === "PermissionDeniedError") return "verweigert";
+  if (name === "NotFoundError" || name === "DevicesNotFoundError") return "nicht_gefunden";
+  if (name === "NotReadableError" || name === "TrackStartError") return "belegt";
+  if (name === "SecurityError") return "https";
+  if (name === "OverconstrainedError") return "constraints";
+  return "unbekannt";
+}
+
+function kameraHinweisText(code: KameraHinweis, t: Uebersetzer): string {
+  const rest = t("Foto geht über die Kamera-Taste.", "Use the shutter button to take a photo.");
+  switch (code) {
+    case "verweigert":
+      return `${t("Kamerazugriff verweigert.", "Camera access denied.")} ${rest}`;
+    case "nicht_gefunden":
+      return `${t("Keine Kamera gefunden.", "No camera found.")} ${rest}`;
+    case "belegt":
+      return `${t("Die Kamera ist gerade belegt.", "The camera is in use.")} ${rest}`;
+    case "https":
+      return `${t("Die Live-Kamera braucht HTTPS.", "The live camera needs HTTPS.")} ${rest}`;
+    case "constraints":
+      return `${t("Die Rückkamera lässt sich so nicht öffnen.", "The rear camera could not be opened.")} ${rest}`;
+    case "beendet":
+      return `${t("Die Kamera wurde beendet.", "The camera was stopped.")} ${rest}`;
+    case "foto":
+      return t("Foto konnte nicht erzeugt werden.", "Could not create the photo.");
+    case "sucher":
+      return `${t("Sucher konnte nicht gestartet werden.", "Could not start the viewfinder.")} ${rest}`;
+    default:
+      return `${t("Live-Kamera nicht gestartet.", "Live camera not started.")} ${rest}`;
+  }
+}
+
+function audioFehlerText(code: AudioFehler, t: Uebersetzer): string {
+  switch (code) {
+    case "beendet":
+      return t("Das Mikrofon wurde beendet.", "The microphone was stopped.");
+    case "kein_mikrofon_api":
+      return t("Dieser Browser stellt kein Mikrofon bereit.", "This browser does not provide a microphone.");
+    case "https":
+      return t("Der Audio-Auslöser braucht HTTPS.", "The audio trigger needs HTTPS.");
+    case "kein_audio":
+      return t("Dieser Browser kann das Audiosignal nicht auswerten.", "This browser cannot analyse the audio signal.");
+    case "verweigert":
+      return t("Mikrofonzugriff verweigert.", "Microphone access denied.");
+    case "nicht_gefunden":
+      return t("Kein Mikrofon gefunden.", "No microphone found.");
+    case "belegt":
+      return t("Das Mikrofon ist gerade belegt.", "The microphone is in use.");
+    case "constraints":
+      return t("Das Mikrofon lässt sich so nicht öffnen.", "The microphone could not be opened.");
+    case "abgebrochen":
+      return t("Der Mikrofonzugriff wurde abgebrochen.", "Microphone access was aborted.");
+    default:
+      return t("Das Mikrofon konnte nicht gestartet werden.", "The microphone could not be started.");
+  }
 }
 
 function alsStatus(wert: unknown, sonst: RunStatus): RunStatus {
@@ -149,8 +203,8 @@ function ausLauf(lauf: Run): FeldFund {
   return fund;
 }
 
-function statusWort(status: RunStatus): string {
-  if (status === "wartet_auf_antwort") return "Rückfrage";
+function statusWort(status: RunStatus, t: Uebersetzer): string {
+  if (status === "wartet_auf_antwort") return t("Rückfrage", "Question");
   return statusName(status);
 }
 
@@ -211,11 +265,12 @@ export default function Mobil() {
   const [abteilung, setAbteilung] = useState(() => lesen("skanu_mobil_abteilung") ?? "");
   const [mitarbeiterWahl, setMitarbeiterWahl] = useState(() => lesen("skanu_mobil_mitarbeiter") ?? "");
   const [startNoetig, setStartNoetig] = useState(false);
-  const [kameraHinweis, setKameraHinweis] = useState<string>();
+  const [kameraHinweis, setKameraHinweis] = useState<KameraHinweis>();
   const [belichtet, setBelichtet] = useState(false);
   const [blitz, setBlitz] = useState(0);
   const [stapel, setStapel] = useState<Eintrag[]>([]);
   const [genommen, setGenommen] = useState(0);
+  const [tonAktiv, setTonAktiv] = useState(false);
 
   zuordnungRef.current = { abteilung, mitarbeiter: mitarbeiterWahl };
   const zuordnungText = [abteilung, mitarbeiterWahl].filter(Boolean).join(" · ");
@@ -310,7 +365,7 @@ export default function Mobil() {
           aufnahmeRef.current = false;
           if (lebendig.current) setBelichtet(false);
           if (!blob) {
-            if (lebendig.current) setKameraHinweis("Foto konnte nicht erzeugt werden.");
+            if (lebendig.current) setKameraHinweis("foto");
             return;
           }
           void senden(new File([blob], `kamera_${Date.now()}.jpg`, { type: "image/jpeg", lastModified: Date.now() }), {
@@ -325,6 +380,12 @@ export default function Mobil() {
     },
     [senden],
   );
+
+  const audio = useAudioAusloeser({
+    aktiv: tonAktiv,
+    cooldownMs: 2500,
+    onAusloesen: () => aufnehmen("auto"),
+  });
 
   useEffect(() => {
     lebendig.current = true;
@@ -341,7 +402,7 @@ export default function Mobil() {
     let lokal: MediaStream | null = null;
     const video = videoRef.current;
     if (!navigator.mediaDevices?.getUserMedia) {
-      setKameraHinweis("Die Live-Kamera braucht HTTPS. Foto geht über die Kamera-Taste.");
+      setKameraHinweis(window.isSecureContext ? "unbekannt" : "https");
       return;
     }
     const constraints: MediaStreamConstraints = {
@@ -359,7 +420,7 @@ export default function Mobil() {
         kameraNameRef.current = track?.label?.trim() ?? "";
         track?.addEventListener("ended", () => {
           if (weg) return;
-          setKameraHinweis("Die Kamera wurde beendet. Foto geht über die Kamera-Taste.");
+          setKameraHinweis("beendet");
         });
         video.srcObject = stream;
         video.muted = true;
@@ -373,7 +434,7 @@ export default function Mobil() {
         }
       },
       (f) => {
-        if (!weg) setKameraHinweis(kameraHinweisText(f));
+        if (!weg) setKameraHinweis(kameraHinweisCode(f));
       },
     );
     return () => {
@@ -411,15 +472,15 @@ export default function Mobil() {
       .then(() => {
         setStartNoetig(false);
       })
-      .catch(() => setKameraHinweis("Sucher konnte nicht gestartet werden. Foto geht über die Kamera-Taste."));
+      .catch(() => setKameraHinweis("sucher"));
   };
 
   return (
     <div className="mobil">
       <header className="mobil-kopf">
-        <Link className="mobil-zurueck" to="/" aria-label="Zurück zur Übersicht">
+        <Link className="mobil-zurueck" to="/" aria-label={t("Zurück zur Übersicht", "Back to overview")}>
           <ArrowLeft aria-hidden="true" />
-          <span>Zurück</span>
+          <span>{t("Zurück", "Back")}</span>
         </Link>
         <span className="mobil-marke">
           <img src={mark} alt="" />
@@ -428,19 +489,38 @@ export default function Mobil() {
         <span className="mobil-kuerzel">
           <Initialen kuerzel={nutzer.kuerzel} title={nutzer.name} />
         </span>
+        <button
+          type="button"
+          className={`mobil-auto${tonAktiv ? " aktiv" : ""}`}
+          aria-pressed={tonAktiv}
+          title={t("Klick, Schnippen oder Zungenschnalzen löst das Foto aus", "Click, snap or tongue-click triggers capture")}
+          onClick={() => {
+            // Im Tap selbst entsperren, sonst bleibt der AudioContext auf iOS stumm.
+            if (!tonAktiv) audioEntsperren();
+            setTonAktiv(!tonAktiv);
+          }}
+        >
+          {tonAktiv ? <Mic aria-hidden="true" width={14} height={14} /> : <MicOff aria-hidden="true" width={14} height={14} />}
+          <span>{tonAktiv ? t("Klick: AN", "Click: ON") : t("Klick: AUS", "Click: OFF")}</span>
+          {tonAktiv && audio.bereit ? (
+            <span className="mobil-ton-pegel" aria-hidden="true">
+              <span style={{ width: `${Math.min(100, Math.round(audio.pegel * 220))}%` }} />
+            </span>
+          ) : null}
+        </button>
       </header>
 
-      <section className="mobil-sucher" aria-label="Kamerasucher">
+      <section className="mobil-sucher" aria-label={t("Kamerasucher", "Camera viewfinder")}>
         <video ref={videoRef} className="mobil-video" autoPlay muted playsInline disablePictureInPicture />
         {blitz > 0 ? <div key={blitz} className="mobil-blitz" /> : null}
-        {kameraHinweis ? (
+        {kameraHinweis || audio.fehler ? (
           <p className="mobil-kamera-hinweis" role="status">
-            {kameraHinweis}
+            {audio.fehler ? audioFehlerText(audio.fehler, t) : kameraHinweis ? kameraHinweisText(kameraHinweis, t) : null}
           </p>
         ) : null}
         {startNoetig ? (
           <button type="button" className="mobil-start" onClick={sucherStarten}>
-            Sucher starten
+            {t("Sucher starten", "Start viewfinder")}
           </button>
         ) : null}
       </section>
@@ -448,12 +528,14 @@ export default function Mobil() {
       <footer className="mobil-fuss">
         <details className="mobil-org">
           <summary>
-            <span className="fuellt">{zuordnungText ? `Abteilung & Mitarbeiter · ${zuordnungText}` : "Abteilung & Mitarbeiter"}</span>
+            <span className="fuellt">{zuordnungText
+                ? `${t("Abteilung & Mitarbeiter", "Department & employee")} · ${zuordnungText}`
+                : t("Abteilung & Mitarbeiter", "Department & employee")}</span>
             <ChevronDown aria-hidden="true" />
           </summary>
           <div className="mobil-org-felder">
             <label>
-              Abteilung
+              {t("Abteilung", "Department")}
               <select
                 value={abteilung}
                 onChange={(ev) => {
@@ -470,7 +552,7 @@ export default function Mobil() {
               </select>
             </label>
             <label>
-              Mitarbeiter
+              {t("Mitarbeiter", "Employee")}
               <select
                 value={mitarbeiterWahl}
                 onChange={(ev) => {
@@ -489,12 +571,12 @@ export default function Mobil() {
           </div>
         </details>
 
-        <div className="mobil-stapel" aria-live="polite" aria-label="Gescannte Belege">
-          {stapel.length === 0 ? <p className="mobil-stapel-leer">Noch kein Beleg</p> : null}
+        <div className="mobil-stapel" aria-live="polite" aria-label={t("Gescannte Belege", "Scanned receipts")}>
+          {stapel.length === 0 ? <p className="mobil-stapel-leer">{t("Noch kein Beleg", "No receipt yet")}</p> : null}
           {stapel.map((e) => (
             <article key={e.id} className={`mobil-karte ${kartenKlasse(e.status)}`}>
               <div className="mobil-karte-kopf">
-                <span className="mobil-karte-status">{statusWort(e.status)}</span>
+                <span className="mobil-karte-status">{statusWort(e.status, t)}</span>
                 <span className="mobil-karte-zeit">{uhrzeit(e.um, false)}</span>
               </div>
               {e.status === "fertig" && (e.docType || e.betrag) ? (
@@ -505,7 +587,7 @@ export default function Mobil() {
               ) : null}
               {e.status === "wartet_auf_antwort" ? (
                 <Link className="mobil-antwort" to="/">
-                  Antworten
+                  {t("Antworten", "Answer")}
                 </Link>
               ) : null}
               {e.fehler ? <p className="mobil-karte-fehlertext">{e.fehler}</p> : null}
@@ -520,7 +602,7 @@ export default function Mobil() {
           accept="image/*"
           capture="environment"
           tabIndex={-1}
-          aria-label="Kamera"
+          aria-label={t("Kamera", "Camera")}
           onChange={dateiGewaehlt("hand")}
         />
         <div className="mobil-steuerung">
@@ -530,7 +612,7 @@ export default function Mobil() {
             <input type="file" accept="image/*" aria-label={t("Galerie", "Gallery")} onChange={dateiGewaehlt("galerie")} />
           </label>
           <div className="mobil-ausloeser-feld">
-            <button type="button" className="mobil-ausloeser" aria-label="Foto auslösen" disabled={belichtet} onClick={() => aufnehmen("hand")}>
+            <button type="button" className="mobil-ausloeser" aria-label={t("Foto auslösen", "Take photo")} disabled={belichtet} onClick={() => aufnehmen("hand")}>
               <span />
             </button>
           </div>

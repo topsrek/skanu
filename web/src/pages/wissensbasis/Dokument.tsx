@@ -8,6 +8,7 @@ import { PdfSeiten } from "@/components/PdfSeiten";
 import { meldung, useAbfrage } from "@/lib/abfrage";
 import { feldSicherheit, sicherheitStufe } from "@/lib/felder";
 import { bausteinName, datum, datumZeit, doktyp, dokumentWarnungen, feldName, feldwert, feldwertEingabe, feldwertRoh, wertLeer } from "@/lib/format";
+import { useLang } from "@/lib/i18n";
 
 function positionenTeile(wert: string): string[] {
   const roh = wert.replace(/\r\n/g, "\n").trim();
@@ -31,17 +32,17 @@ function PositionenListe({ wert }: { wert: string }) {
   );
 }
 
-function appVersionText(details: unknown): string {
-  if (!details || typeof details !== "object" || Array.isArray(details)) return "App-Version nicht gespeichert";
+function appVersionText(details: unknown, t: (de: string, en: string) => string): string {
+  if (!details || typeof details !== "object" || Array.isArray(details)) return t("App-Version nicht gespeichert", "App version not stored");
   const v = (details as Record<string, unknown>)._app_version;
-  if (typeof v !== "string" || !v.trim()) return "App-Version nicht gespeichert";
+  if (typeof v !== "string" || !v.trim()) return t("App-Version nicht gespeichert", "App version not stored");
   return `App v${v.trim().replace(/^v/i, "")}`;
 }
 
-const ARTEN: { art: RenditionArt; name: string }[] = [
-  { art: "original", name: "Original" },
-  { art: "cleaned", name: "Bereinigt" },
-  { art: "annotated", name: "Markiert" },
+const ARTEN: { art: RenditionArt; de: string; en: string }[] = [
+  { art: "original", de: "Original", en: "Original" },
+  { art: "cleaned", de: "Bereinigt", en: "Cleaned" },
+  { art: "annotated", de: "Markiert", en: "Annotated" },
 ];
 
 interface Zeile extends KbFeldSchema {
@@ -95,9 +96,10 @@ function nichtAufBelegSetzen(details: Record<string, any>, key: string, aktiv: b
 }
 
 function NichtAufBeleg() {
+  const { t } = useLang();
   return (
-    <span className="marke kb-nicht-auf-beleg" title="Bestätigt nicht auf diesem Beleg vorhanden">
-      Nicht auf Beleg
+    <span className="marke kb-nicht-auf-beleg" title={t("Bestätigt nicht auf diesem Beleg vorhanden", "Confirmed absent from this document")}>
+      {t("Nicht auf Beleg", "Not on document")}
     </span>
   );
 }
@@ -109,34 +111,46 @@ function herkunftZeilen(details: KbFelder["details"] | undefined): [string, stri
   const text = (v: unknown) => (typeof v === "string" || typeof v === "number" ? String(v).trim() : "");
   const zeit = (v: unknown) => (typeof v === "string" || typeof v === "number" ? datumZeit(String(v)) : "");
   const roh: [string, string][] = [
-    ["Eingang", text(o.eingang)],
-    ["Originalpfad", text(o.originalPfad)],
-    ["Gerät", text(o.geraet)],
-    ["OS / Software", text(o.os)],
-    ["Aufnahmedatum", zeit(o.aufgenommenAm)],
-    ["Abmessungen", text(o.abmessungen)],
-    ["Geändert", zeit(o.dateiGeaendert)],
-    ["MIME", text(o.mime)],
+    ["eingang", text(o.eingang)],
+    ["pfad", text(o.originalPfad)],
+    ["geraet", text(o.geraet)],
+    ["os", text(o.os)],
+    ["aufnahme", zeit(o.aufgenommenAm)],
+    ["abmessungen", text(o.abmessungen)],
+    ["geaendert", zeit(o.dateiGeaendert)],
+    ["mime", text(o.mime)],
   ];
   return roh.filter(([, v]) => v.length > 0 && v !== "–");
 }
 
+const HERKUNFT_LABEL: Record<string, [string, string]> = {
+  eingang: ["Eingang", "Intake"],
+  pfad: ["Originalpfad", "Original path"],
+  geraet: ["Gerät", "Device"],
+  os: ["OS / Software", "OS / software"],
+  aufnahme: ["Aufnahmedatum", "Captured"],
+  abmessungen: ["Abmessungen", "Dimensions"],
+  geaendert: ["Geändert", "Modified"],
+  mime: ["MIME", "MIME"],
+};
+
 function Herkunft({ details }: { details?: KbFelder["details"] }) {
+  const { t } = useLang();
   const zeilen = herkunftZeilen(details);
   if (!zeilen.length) return null;
-  const eingang = zeilen.find(([name]) => name === "Eingang")?.[1];
+  const eingang = zeilen.find(([name]) => name === "eingang")?.[1];
   return (
     <details className="kb-herkunft">
       <summary>
         <span className="kb-herkunft-kopf">
-          <span className="kb-herkunft-titel">Datenquelle &amp; Herkunft</span>
+          <span className="kb-herkunft-titel">{t("Datenquelle & Herkunft", "Original file & origin")}</span>
           {eingang ? <span className="kb-herkunft-kurz daten">{eingang}</span> : null}
         </span>
       </summary>
       <dl>
         {zeilen.map(([name, wert]) => (
           <div key={name}>
-            <dt>{name}</dt>
+            <dt>{t(HERKUNFT_LABEL[name]?.[0] ?? name, HERKUNFT_LABEL[name]?.[1] ?? name)}</dt>
             <dd className="daten" title={wert}>
               {wert}
             </dd>
@@ -148,6 +162,7 @@ function Herkunft({ details }: { details?: KbFelder["details"] }) {
 }
 
 export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: number; beiAenderung: () => void }) {
+  const { t } = useLang();
   const doc = useAbfrage<KbDokument>(() => api.kb.dokument(p.id), [p.id]);
   const d = doc.daten?.id === p.id ? doc.daten : undefined;
   useEffect(() => {
@@ -307,7 +322,7 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
         data: alle,
         details,
         ocr_text: aktuell?.ocr_text,
-        reason: aktiv ? "Feld als nicht auf dem Beleg bestätigt." : "Markierung „nicht auf dem Beleg“ aufgehoben.",
+        reason: aktiv ? t("Feld als nicht auf dem Beleg bestätigt.", "Field confirmed as not on this document.") : t("Markierung „nicht auf dem Beleg“ aufgehoben.", "Cleared the “not on this document” mark."),
       });
       setEntwurf((e) => {
         if (!(key in e)) return e;
@@ -337,7 +352,7 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
     if (titel.trim() && titel.trim() !== d.title) inhalt.title = titel.trim();
     if (typ && typ !== d.type) inhalt.type = typ;
     if (!inhalt.title && !inhalt.type) return setKopfOffen(false);
-    inhalt.reason = inhalt.title && inhalt.type ? "Titel und Typ geändert" : inhalt.title ? "Titel geändert" : "Dokumententyp geändert";
+    inhalt.reason = inhalt.title && inhalt.type ? t("Titel und Typ geändert", "Title and type changed") : inhalt.title ? t("Titel geändert", "Title changed") : t("Dokumententyp geändert", "Document type changed");
     schreibt.current = true;
     setSpeichert(true);
     setFehler(undefined);
@@ -361,8 +376,8 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
     if (p.feld && bereit) feldRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
   }, [p.feld, bereit]);
 
-  if (doc.fehler && !d) return <div className="kb-dok-meldung"><Fehler text={`Dokument nicht geladen: ${doc.fehler}`} /></div>;
-  if (!d) return <Laedt text="Lädt Dokument" />;
+  if (doc.fehler && !d) return <div className="kb-dok-meldung"><Fehler text={t(`Dokument nicht geladen: ${doc.fehler}`, `Could not load document: ${doc.fehler}`)} /></div>;
+  if (!d) return <Laedt text={t("Lädt Dokument", "Loading document")} />;
 
   const rahmenFeld = schwebt ?? p.feld;
   const rahmen = art !== "original" ? rahmenVon(gezeigt?.details, rahmenFeld) : undefined;
@@ -381,33 +396,33 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
             }}
           >
             <label className="fuellt">
-              <span className="feldname">Titel</span>
+              <span className="feldname">{t("Titel", "Title")}</span>
               <input className="eingabe" style={{ width: "100%" }} value={titel} onChange={(e) => setTitel(e.target.value)} autoFocus />
             </label>
             <label>
-              <span className="feldname">Typ</span>
+              <span className="feldname">{t("Typ", "Type")}</span>
               <select className="auswahl" value={typ} onChange={(e) => setTyp(e.target.value)}>
-                {!d.type ? <option value="">Unbestimmt</option> : null}
-                {p.typen.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.label || doktyp(t.id)}
+                {!d.type ? <option value="">{t("Unbestimmt", "Undetermined")}</option> : null}
+                {p.typen.map((eintrag) => (
+                  <option key={eintrag.id} value={eintrag.id}>
+                    {eintrag.label || doktyp(eintrag.id)}
                   </option>
                 ))}
               </select>
             </label>
             <button type="submit" className="knopf" disabled={speichert}>
               <Check aria-hidden="true" />
-              Übernehmen
+              {t("Übernehmen", "Apply")}
             </button>
             <button type="button" className="knopf knopf-still" onClick={() => setKopfOffen(false)}>
-              Abbrechen
+              {t("Abbrechen", "Cancel")}
             </button>
           </form>
         ) : (
           <>
             <div className="fuellt">
               <h2 className="kuerzen" title={d.title}>
-                {d.title || "Ohne Titel"}
+                {d.title || t("Ohne Titel", "Untitled")}
               </h2>
               <div className="kb-dok-meta">
                 <span className="marke">{typEintrag?.label ?? doktyp(d.type)}</span>
@@ -415,11 +430,11 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
                   {d.source_name}
                 </span>
                 <span className="kb-dok-abgelegt">
-                  <span>abgelegt</span>{" "}
+                  <span>{t("abgelegt", "filed")}</span>{" "}
                   <Zeit wert={d.created_at} immerDatum />
                 </span>
                 {gezeigt?.details?._slug ? (
-                  <span className="daten schwach" title="Kurz-Slug">
+                  <span className="daten schwach" title={t("Kurz-Slug", "Short slug")}>
                     {String(gezeigt.details._slug)}
                   </span>
                 ) : (
@@ -432,7 +447,7 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
                 className="knopf knopf-still"
                 href={`/api/kb/documents/${encodeURIComponent(d.id)}/pdf?kind=${art}`}
                 download
-                title="Gewählte Bildfassung als PDF herunterladen"
+                title={t("Gewählte Bildfassung als PDF herunterladen", "Download the selected image version as PDF")}
               >
                 <FileDown aria-hidden="true" />
                 PDF
@@ -448,7 +463,7 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
               }}
             >
               <Pencil aria-hidden="true" />
-              Titel &amp; Typ
+              {t("Titel & Typ", "Title & type")}
             </button>
           </>
         )}
@@ -457,16 +472,16 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
       <div className="kb-dok-rumpf">
         <div className="kb-bildspalte">
           <div className="kb-bildleiste">
-            <div className="reiter" role="tablist" aria-label="Bildfassung">
+            <div className="reiter" role="tablist" aria-label={t("Bildfassung", "Image version")}>
               {ARTEN.map((a) => (
                 <button key={a.art} type="button" role="tab" aria-selected={art === a.art} onClick={() => setArt(a.art)}>
-                  {a.name}
+                  {t(a.de, a.en)}
                 </button>
               ))}
             </div>
             {bildListe.length > 1 ? (
               <label className="reihe winzig gedaempft">
-                Bildstand
+                {t("Bildstand", "Image version")}
                 <select
                   className="auswahl kb-klein"
                   value={bild?.version ?? ""}
@@ -479,7 +494,7 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
                     <option key={r.version} value={r.version}>
                       v{r.version}
                       {r.created_at ? ` · ${datum(r.created_at)}` : ""}
-                      {i === 0 ? " (neueste)" : ""}
+                      {i === 0 ? t(" (neueste)", " (latest)") : ""}
                     </option>
                   ))}
                 </select>
@@ -489,16 +504,16 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
           <div className="kb-bild raster">
             {!bildAdresse ? (
               <p className="kb-bild-leer">
-                {art === "original" ? "Kein Original." : art === "cleaned" ? "Kein bereinigtes Bild." : "Kein markiertes Bild."}
+                {art === "original" ? t("Kein Original.", "No original.") : art === "cleaned" ? t("Kein bereinigtes Bild.", "No cleaned image.") : t("Kein markiertes Bild.", "No annotated image.")}
               </p>
             ) : bildFehler ? (
-              <Fehler text="Bild konnte nicht geladen werden." />
+              <Fehler text={t("Bild konnte nicht geladen werden.", "Could not load the image.")} />
             ) : (
               <div className="kb-blatt passer">
                 <img
                   key={bildAdresse}
                   src={bildAdresse}
-                  alt={`${ARTEN.find((a) => a.art === art)?.name}: ${d.title}`}
+                  alt={`${t(ARTEN.find((a) => a.art === art)?.de ?? "", ARTEN.find((a) => a.art === art)?.en ?? "")}: ${d.title}`}
                   onLoad={(e) => setNatur({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
                   onError={() => setBildFehler(true)}
                 />
@@ -539,21 +554,21 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
               ) : null}
               <UrheberMarke wert={bild.created_by} klein />
               <Zeit wert={bild.created_at} />
-              {rahmen ? <span className="kb-rahmenhinweis">Rahmen: {zeilen.find((z) => z.key === rahmenFeld)?.label ?? rahmenFeld}</span> : null}
+              {rahmen ? <span className="kb-rahmenhinweis">{t("Rahmen", "Frame")}: {zeilen.find((z) => z.key === rahmenFeld)?.label ?? rahmenFeld}</span> : null}
             </div>
           ) : null}
         </div>
 
         <div className="kb-feldspalte">
           <div className="kb-feldkopf">
-            <h3>Felder</h3>
+            <h3>{t("Felder", "Fields")}</h3>
             {fassungen.length ? (
               <label className="reihe winzig gedaempft">
-                Feldstand
+                {t("Feldstand", "Field version")}
                 <select className="auswahl kb-klein" value={fassung ?? ""} onChange={(e) => setFassung(e.target.value ? Number(e.target.value) : undefined)}>
                   <option value="">
                     v{aktuell?.version ?? fassungen[fassungen.length - 1]}
-                    {aktuell?.created_at ? ` · ${datum(aktuell.created_at)}` : ""} · aktuell
+                    {aktuell?.created_at ? ` · ${datum(aktuell.created_at)}` : ""} · {t("aktuell", "current")}
                   </option>
                   {[...fassungen]
                     .reverse()
@@ -571,19 +586,19 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
           {gezeigt ? (
             <div className="kb-fassungszeile">
               <span>
-                Feldstand v{gezeigt.version}
+                {t("Feldstand", "Field version")} v{gezeigt.version}
                 {gezeigt.created_at ? ` · ${datum(gezeigt.created_at)}` : ""}
               </span>
               <UrheberMarke wert={gezeigt.created_by} klein />
               <span className="schwach">· Schema v{gezeigt.schema_version}</span>
-              <span className="schwach">· {appVersionText(gezeigt.details)}</span>
+              <span className="schwach">· {appVersionText(gezeigt.details, t)}</span>
             </div>
           ) : null}
           {fassung ? (
             <p className="kb-althinweis">
-              Älterer Feldstand (Abweichungen markiert).{" "}
+              {t("Älterer Feldstand (Abweichungen markiert).", "Older field version (differences marked).")}{" "}
               <button type="button" className="kb-link" onClick={() => setFassung(undefined)}>
-                Zum aktuellen Feldstand
+                {t("Zum aktuellen Feldstand", "Back to the current field version")}
               </button>
             </p>
           ) : null}
@@ -591,18 +606,18 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
           <Pruefplakette details={gezeigt?.details} />
           <Pruefhinweise details={gezeigt?.details} />
 
-          {fassung && alt.fehler ? <Fehler text={`Feldstand nicht geladen: ${alt.fehler}`} /> : null}
-          {schema.fehler ? <Fehler text={`Schema nicht geladen: ${schema.fehler}`} /> : null}
-          {fassung && !alteFelder && !alt.fehler ? <Laedt text="Lädt Feldstand" /> : null}
-          {!aktuell && !fassung ? <p className="kb-bild-leer">Noch keine Felder. Zum Eintragen auf einen Wert klicken.</p> : null}
+          {fassung && alt.fehler ? <Fehler text={t(`Feldstand nicht geladen: ${alt.fehler}`, `Could not load field version: ${alt.fehler}`)} /> : null}
+          {schema.fehler ? <Fehler text={t(`Schema nicht geladen: ${schema.fehler}`, `Could not load schema: ${schema.fehler}`)} /> : null}
+          {fassung && !alteFelder && !alt.fehler ? <Laedt text={t("Lädt Feldstand", "Loading field version")} /> : null}
+          {!aktuell && !fassung ? <p className="kb-bild-leer">{t("Noch keine Felder. Zum Eintragen auf einen Wert klicken.", "No fields yet. Click a value to enter one.")}</p> : null}
 
           {(gezeigt || !fassung) && zeilen.length ? (
             <table className="kb-felder">
               <thead>
                 <tr>
-                  <th>Feld</th>
-                  <th>Wert</th>
-                  <th className="rechts">Sicherheit</th>
+                  <th>{t("Feld", "Field")}</th>
+                  <th>{t("Wert", "Value")}</th>
+                  <th className="rechts">{t("Sicherheit", "Confidence")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -620,7 +635,7 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
                   const hervor = p.feld === z.key;
                   const hatRahmen = !!rahmenVon(gezeigt?.details, z.key);
                   const aktion = !fassung && leer && (inArbeit !== z.key || !text.trim());
-                  const leerText = (markiert: boolean) => (markiert ? "Nicht auf Beleg" : "leer");
+                  const leerText = (markiert: boolean) => (markiert ? t("Nicht auf Beleg", "Not on document") : t("leer", "empty"));
                   const leereBestaetigen = (e: { key: string; ctrlKey: boolean; metaKey: boolean; preventDefault: () => void }, nurMitStrg: boolean) => {
                     if (e.key === "Escape") {
                       setInArbeit(undefined);
@@ -639,7 +654,7 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
                   const leerAnzeige = bestaetigtLeer ? (
                     <NichtAufBeleg />
                   ) : (
-                    <span className="daten schwach">{!fassung && fehlt ? "fehlt" : "–"}</span>
+                    <span className="daten schwach">{!fassung && fehlt ? t("fehlt", "missing") : "–"}</span>
                   );
                   return (
                     <tr
@@ -652,11 +667,11 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
                       <th scope="row">
                         <span title={z.hint || z.key}>{z.label || feldName(z.key)}</span>
                         {z.required ? (
-                          <span className="kb-pflicht" title="Pflichtfeld">
-                            Pflicht
+                          <span className="kb-pflicht" title={t("Pflichtfeld", "Required field")}>
+                            {t("Pflicht", "Required")}
                           </span>
                         ) : null}
-                        {z.fremd ? <span className="kb-pflicht" title="Dieses Feld steht nicht im Schema dieser Fassung">nicht im Schema</span> : null}
+                        {z.fremd ? <span className="kb-pflicht" title={t("Dieses Feld steht nicht im Schema dieser Fassung", "This field is not in this version’s schema")}>{t("nicht im Schema", "not in schema")}</span> : null}
                       </th>
                       <td>
                         <div className="kb-wertzelle">
@@ -667,8 +682,8 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
                                 value={text}
                                 autoFocus
                                 rows={Math.min(8, Math.max(3, text.split("\n").length + 1))}
-                                aria-label="Einzelpositionen korrigieren"
-                                placeholder={"Eine Position je Zeile"}
+                                aria-label={t("Einzelpositionen korrigieren", "Correct line items")}
+                                placeholder={t("Eine Position je Zeile", "One line item per row")}
                                 onChange={(e) => setText(e.target.value)}
                                 onBlur={() => {
                                   if (blurHalten.current) {
@@ -684,8 +699,8 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
                                 className="eingabe daten kb-eingabe"
                                 value={text}
                                 autoFocus
-                                aria-label={`${z.label || z.key} korrigieren`}
-                                placeholder={dt === "datum" ? "TT.MM.JJJJ" : dt === "betrag" ? "0,00" : ""}
+                                aria-label={t(`${z.label || z.key} korrigieren`, `Correct ${z.label || z.key}`)}
+                                placeholder={dt === "datum" ? t("TT.MM.JJJJ", "DD.MM.YYYY") : dt === "betrag" ? "0,00" : ""}
                                 inputMode={dt === "betrag" || dt === "zahl" ? "decimal" : undefined}
                                 onChange={(e) => setText(e.target.value)}
                                 onBlur={() => {
@@ -702,7 +717,7 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
                             fassung ? (
                               <PositionenListe wert={wert} />
                             ) : (
-                              <button type="button" className="kb-wert kb-wert-block" onClick={() => bearbeiten(z)} title="Klicken zum Korrigieren">
+                              <button type="button" className="kb-wert kb-wert-block" onClick={() => bearbeiten(z)} title={t("Klicken zum Korrigieren", "Click to correct")}>
                                 <PositionenListe wert={angezeigt} />
                                 <Pencil aria-hidden="true" className="kb-stift" />
                               </button>
@@ -723,12 +738,12 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
                               type="button"
                               className="kb-wert"
                               onClick={() => bearbeiten(z)}
-                              title={bestaetigtLeer ? "Bestätigt nicht auf diesem Beleg vorhanden. Klicken zum Eintragen." : "Klicken zum Korrigieren"}
+                              title={bestaetigtLeer ? t("Bestätigt nicht auf diesem Beleg vorhanden. Klicken zum Eintragen.", "Confirmed absent from this document. Click to enter a value.") : t("Klicken zum Korrigieren", "Click to correct")}
                             >
                               {neu !== undefined ? (
                                 <VorherNachher
-                                  vorher={wertLeer(wert) ? (nichtAufBeleg(aktuell?.details, z.key) ? "Nicht auf Beleg" : undefined) : feldwert(wert, dt)}
-                                  nachher={wertLeer(neu) ? "leer" : feldwert(neu, dt)}
+                                  vorher={wertLeer(wert) ? (nichtAufBeleg(aktuell?.details, z.key) ? t("Nicht auf Beleg", "Not on document") : undefined) : feldwert(wert, dt)}
+                                  nachher={wertLeer(neu) ? t("leer", "empty") : feldwert(neu, dt)}
                                 />
                               ) : !wertLeer(wert) ? (
                                 <span className="daten">{feldwert(wert, dt)}</span>
@@ -744,23 +759,23 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
                               className="kb-leeraktion"
                               aria-pressed={bestaetigtLeer}
                               disabled={speichert}
-                              title={bestaetigtLeer ? "Markierung aufheben" : "Als nicht auf diesem Beleg markieren"}
+                              title={bestaetigtLeer ? t("Markierung aufheben", "Clear mark") : t("Als nicht auf diesem Beleg markieren", "Mark as not on this document")}
                               onMouseDown={(e) => e.preventDefault()}
                               onClick={() => void nichtVorhandenSetzen(z.key, !bestaetigtLeer)}
                             >
-                              {bestaetigtLeer ? "Aufheben" : "Nicht vorhanden"}
+                              {bestaetigtLeer ? t("Aufheben", "Clear") : t("Nicht vorhanden", "Not present")}
                             </button>
                           ) : null}
                         </div>
                       </td>
                       <td className="kb-sicher">
                         {niedrig || fehlt ? (
-                          <span className="kb-warn" title={fehlt ? "Pflichtfeld ohne Wert" : "Unsicher gelesen, bitte prüfen"}>
+                          <span className="kb-warn" title={fehlt ? t("Pflichtfeld ohne Wert", "Required field without a value") : t("Unsicher gelesen, bitte prüfen", "Read uncertainly, please review")}>
                             <AlertTriangle aria-hidden="true" />
-                            {fehlt ? "fehlt" : "prüfen"}
+                            {fehlt ? t("fehlt", "missing") : t("prüfen", "review")}
                           </span>
                         ) : null}
-                        {neu !== undefined ? <span className="schwach winzig">geändert</span> : <Sicherheit wert={sicher} />}
+                        {neu !== undefined ? <span className="schwach winzig">{t("geändert", "changed")}</span> : <Sicherheit wert={sicher} />}
                       </td>
                     </tr>
                   );
@@ -771,8 +786,8 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
 
           {Object.keys(unbekannt).length ? (
             <div className="kb-unbekannt">
-              <h4>Zusätzliche Felder</h4>
-              <p>Nicht im Schema enthalten; der Schema-Kurator prüft sie.</p>
+              <h4>{t("Zusätzliche Felder", "Additional fields")}</h4>
+              <p>{t("Nicht im Schema enthalten; der Schema-Kurator prüft sie.", "Not in the schema; the schema curator reviews them.")}</p>
               <dl>
                 {Object.entries(unbekannt).map(([k, v]) => (
                   <div key={k}>
@@ -786,11 +801,11 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
 
           <Herkunft details={gezeigt?.details} />
 
-          {fehler ? <Fehler text={`Nicht gespeichert: ${fehler}`} /> : null}
+          {fehler ? <Fehler text={t(`Nicht gespeichert: ${fehler}`, `Not saved: ${fehler}`)} /> : null}
           {gespeichert && !geaendert.length ? (
             <p className="kb-gespeichert" role="status">
               <Check aria-hidden="true" />
-              Als Feldstand v{aktuell?.version} gespeichert.
+              {t(`Als Feldstand v${aktuell?.version} gespeichert.`, `Saved as field version v${aktuell?.version}.`)}
             </p>
           ) : null}
 
@@ -798,13 +813,13 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
             <div className="kb-speichern">
               <label className="fuellt">
                 <span className="feldname">
-                  {geaendert.length === 1 ? "1 Feld geändert" : `${geaendert.length} Felder geändert`} · Begründung (optional)
+                  {geaendert.length === 1 ? t("1 Feld geändert", "1 field changed") : t(`${geaendert.length} Felder geändert`, `${geaendert.length} fields changed`)} · {t("Begründung (optional)", "Reason (optional)")}
                 </span>
                 <input
                   className="eingabe"
                   style={{ width: "100%" }}
                   value={grund}
-                  placeholder="z. B. Betrag vom Beleg abgelesen"
+                  placeholder={t("z. B. Betrag vom Beleg abgelesen", "e.g. amount read from the document")}
                   onChange={(e) => setGrund(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") void speichern();
@@ -813,11 +828,11 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
               </label>
               <button type="button" className="knopf knopf-still" onClick={() => setEntwurf({})} disabled={speichert}>
                 <Undo2 aria-hidden="true" />
-                Verwerfen
+                {t("Verwerfen", "Discard")}
               </button>
               <button type="button" className="knopf knopf-haupt" onClick={() => void speichern()} disabled={speichert}>
                 <Save aria-hidden="true" />
-                {speichert ? "Speichert …" : "Feldstand speichern"}
+                {speichert ? t("Speichert …", "Saving …") : t("Feldstand speichern", "Save field version")}
               </button>
             </div>
           ) : null}
@@ -828,6 +843,7 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
 }
 
 function Pruefplakette({ details }: { details?: KbFelder["details"] }) {
+  const { t } = useLang();
   const roh = details?._pruefung;
   if (!roh || typeof roh !== "object" || Array.isArray(roh)) return null;
   const p = roh as Record<string, unknown>;
@@ -839,21 +855,21 @@ function Pruefplakette({ details }: { details?: KbFelder["details"] }) {
   const ok = verdict === "ok";
   const korrektur = verdict === "korrektur_noetig";
   const text = ok
-    ? "MCP-Prüfung: OK"
+    ? t("MCP-Prüfung: OK", "MCP review: OK")
     : korrektur
-      ? "MCP-Prüfung: Korrektur nötig"
+      ? t("MCP-Prüfung: Korrektur nötig", "MCP review: correction needed")
       : verdict === "abgelehnt"
-        ? "MCP-Prüfung: abgelehnt"
+        ? t("MCP-Prüfung: abgelehnt", "MCP review: rejected")
         : verdict
-          ? `MCP-Prüfung: ${verdict}`
-          : "MCP-Prüfung";
+          ? t(`MCP-Prüfung: ${verdict}`, `MCP review: ${verdict}`)
+          : t("MCP-Prüfung", "MCP review");
   const klasse = ok ? "kb-pruefung-ok" : korrektur || verdict === "abgelehnt" ? "kb-pruefung-korrektur" : "";
   return (
-    <section className={`kb-pruefung ${klasse}`} aria-label="MCP-Prüfung">
+    <section className={`kb-pruefung ${klasse}`} aria-label={t("MCP-Prüfung", "MCP review")}>
       <div className="kb-pruefung-kopf">
         <strong>{text}</strong>
         <ModellMarke modell={modell} />
-        {p.applied === true ? <span className="marke marke-erfolg">übernommen</span> : null}
+        {p.applied === true ? <span className="marke marke-erfolg">{t("übernommen", "applied")}</span> : null}
         {zeit ? <Zeit wert={zeit} /> : null}
       </div>
       {kommentar ? <p className="kb-pruefung-kommentar">{kommentar}</p> : null}
@@ -862,11 +878,12 @@ function Pruefplakette({ details }: { details?: KbFelder["details"] }) {
 }
 
 function Pruefhinweise({ details }: { details?: KbFelder["details"] }) {
+  const { t } = useLang();
   const liste = dokumentWarnungen({ details });
   if (!liste.length) return null;
   return (
-    <section className="kb-hinweise" aria-label="Prüfhinweise">
-      <h3>Prüfhinweise</h3>
+    <section className="kb-hinweise" aria-label={t("Prüfhinweise", "Review notes")}>
+      <h3>{t("Prüfhinweise", "Review notes")}</h3>
       <ul>
         {liste.map((w, i) => (
           <li key={`${w.code}-${w.nodeId ?? i}`} className={`kb-hinweis${w.severity === "kritisch" ? " kb-hinweis-kritisch" : ""}`}>
@@ -877,7 +894,7 @@ function Pruefhinweise({ details }: { details?: KbFelder["details"] }) {
             <p>{w.detail}</p>
             {w.refDocId ? (
               <Link className="kb-hinweis-link" to={`/knowledge/${encodeURIComponent(w.refDocId)}`}>
-                Vergleichsdokument öffnen
+                {t("Vergleichsdokument öffnen", "Open comparison document")}
               </Link>
             ) : null}
           </li>

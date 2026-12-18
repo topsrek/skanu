@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import { api, istScheinbetrieb } from "@/api/client";
 import { Initialen } from "@/components/bausteine";
+import { OnboardingModal } from "@/components/OnboardingModal";
 import { useEreignisse, useLiveVerbunden } from "@/lib/events";
 import { useLang } from "@/lib/i18n";
 import { NUTZER_PRESETS, kuerzelGueltig, setzeAktivenNutzer, useAktiverNutzer } from "@/lib/nutzer";
@@ -182,6 +183,7 @@ export function Layout() {
       <main className="inhalt">
         <Outlet />
       </main>
+      <OnboardingModal />
     </div>
   );
 }

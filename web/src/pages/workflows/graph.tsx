@@ -13,11 +13,12 @@ import {
 } from "lucide-react";
 import type { BlockSpec, NodeStatus, Warning, WfEdge, WfGroup, WfNode } from "@/api/types";
 import { bausteinName, doktyp, paramKurz, paramName } from "@/lib/format";
+import { aktuelleSprache, uebersetzen, useLang } from "@/lib/i18n";
 import { StatusMarke } from "@/components/bausteine";
 import {
   MASS, TRIGGER_HOEHE, anordnen, betragSperre, eingangOhne, eingangPassiv, eingangsReihe, falteKanten, gruppeKantenAnders,
   gruppenArt, gruppenFinden, gruppenZustand, istEingang, istFernKante, istPruefung, knotenHoehe, knotenVon, layoutKantenOhnePruefung,
-  paramZeilen, platzMitRahmen, portVon, portsAn, portsVon, pruefOhne, pruefZurSeite, pruefZusatz, supernodeBadge, supernodeHoehe,
+  paramZeilen, platzMitRahmen, portVon, portsAn, portsVon, pruefOhne, pruefZurSeite, pruefZusatz, supernodeHoehe,
   triggerZeile, wertText,
   type KnotenArt, type KnotenPorts, type ParamAenderung, type Unterschied,
 } from "./logik";
@@ -76,6 +77,18 @@ export const FORM_NAMEN: Record<string, string> = {
   weiche: "Weiche",
   bild: "Bildschritt",
 };
+const FORM_EN: Record<string, string> = {
+  anfang: "Input",
+  ende: "Filing",
+  modell: "Model",
+  mensch: "Question",
+  pruefung: "Check",
+  weiche: "Branch",
+  bild: "Image step",
+};
+export function formName(form: string, t: (de: string, en: string) => string = (de, en) => uebersetzen(aktuelleSprache(), de, en)): string {
+  return t(FORM_NAMEN[form] ?? form, FORM_EN[form] ?? form);
+}
 const TYP_ZWEIGE = new Set(["rechnung", "kassenbon", "brief", "sonstiges", "unsicher"]);
 export const formVon = (typ: string) => FORM[typ] ?? "bild";
 export const zeichenVon = (typ: string) => ZEICHEN[typ] ?? Box;
@@ -120,6 +133,7 @@ interface RahmenDaten extends Record<string, unknown> {
 type RahmenKnoten = Node<RahmenDaten, "rahmen">;
 
 const Baustein = memo(function Baustein({ data }: NodeProps<WfKnoten>) {
+  const { t } = useLang();
   const { knoten, name, ports, art, aenderungen, verborgen, trigger, passiv, zustand, gewaehlt, pruefung, blockierend, hinweis, warnungen } = data;
   const Zeichen = zeichenVon(knoten.type);
   const form = trigger ? "anfang" : pruefung ? "pruefung" : formVon(knoten.type);
@@ -133,17 +147,17 @@ const Baustein = memo(function Baustein({ data }: NodeProps<WfKnoten>) {
   return (
     <div
       className={`wf-knoten wf-form-${form} wf-art-${art}${pruefung ? ` wf-ast ${blockierend ? "wf-ast-block" : "wf-ast-warn"}` : ""}${trigger ? (passiv ? " wf-eingang-passiv" : " wf-eingang-aktiv") : ""}${zustand ? ` wf-z-${zustand}` : ""}${gewaehlt ? " wf-gewaehlt" : ""}`}
-      title={FORM_NAMEN[form]}
+      title={formName(form, t)}
     >
       {pruefung && warnungen?.length ? (
         <span className={`wf-plakette ${kritisch ? "wf-plakette-kritisch" : "wf-plakette-warnung"}`}>
-          {warnungen.length === 1 ? "⚠ 1 Hinweis" : `⚠ ${warnungen.length} Hinweise`}
+          {warnungen.length === 1 ? t("⚠ 1 Hinweis", "⚠ 1 note") : t(`⚠ ${warnungen.length} Hinweise`, `⚠ ${warnungen.length} notes`)}
         </span>
       ) : null}
       {ports.ein.length ? (
         <div className="wf-ports-band wf-ports-ein">
           {ports.ein.map((p) => (
-            <span key={p} title={`Eingang: ${p}`}>
+            <span key={p} title={t(`Eingang: ${p}`, `Input: ${p}`)}>
               {p}
             </span>
           ))}
@@ -155,14 +169,14 @@ const Baustein = memo(function Baustein({ data }: NodeProps<WfKnoten>) {
           <span className="wf-knoten-name">{name}</span>
           <span className="wf-knoten-id">{knoten.id}</span>
         </div>
-        {art === "neu" ? <span className="wf-stempel wf-stempel-neu">neu</span> : null}
-        {art === "entfernt" ? <span className="wf-stempel">entfernt</span> : null}
-        {art === "geaendert" ? <span className="wf-stempel wf-stempel-neu">geändert</span> : null}
+        {art === "neu" ? <span className="wf-stempel wf-stempel-neu">{t("neu", "new")}</span> : null}
+        {art === "entfernt" ? <span className="wf-stempel">{t("entfernt", "removed")}</span> : null}
+        {art === "geaendert" ? <span className="wf-stempel wf-stempel-neu">{t("geändert", "changed")}</span> : null}
       </div>
       {trigger ? <div className="wf-trigger">{trigger}</div> : null}
       {pruefung ? (
         <div className="wf-pruef-zeile">
-          <span className={`wf-pruef-badge ${blockierend ? "wf-pruef-block" : "wf-pruef-warn"}`}>{blockierend ? "Blockierend" : "Warnung"}</span>
+          <span className={`wf-pruef-badge ${blockierend ? "wf-pruef-block" : "wf-pruef-warn"}`}>{blockierend ? t("Blockierend", "Blocking") : t("Warnung", "Warning")}</span>
         </div>
       ) : null}
       {hinweis ? <div className="wf-pruef-hinweis">{hinweis}</div> : null}
@@ -193,7 +207,7 @@ const Baustein = memo(function Baustein({ data }: NodeProps<WfKnoten>) {
       {ports.aus.length ? (
         <div className="wf-ports-band wf-ports-aus">
           {ports.aus.map((p) => (
-            <span key={p} title={`Ausgang: ${p}`}>
+            <span key={p} title={t(`Ausgang: ${p}`, `Output: ${p}`)}>
               {p}
             </span>
           ))}
@@ -214,13 +228,14 @@ function KnoepfeHalten(e: { stopPropagation: () => void }) {
 }
 
 const Supernode = memo(function Supernode({ data }: NodeProps<SuperKnoten>) {
+  const { t } = useLang();
   const { label, badge, schritte, ports, art, zustand, umschalten } = data;
   return (
     <div className={`wf-knoten wf-supernode wf-art-${art}${zustand ? ` wf-z-${zustand}` : ""}`} aria-label={`${label}, ${badge}`}>
       {ports.ein.length ? (
         <div className="wf-ports-band wf-ports-ein">
           {ports.ein.map((p) => (
-            <span key={p} title={`Eingang: ${p}`}>
+            <span key={p} title={t(`Eingang: ${p}`, `Input: ${p}`)}>
               {p}
             </span>
           ))}
@@ -232,9 +247,9 @@ const Supernode = memo(function Supernode({ data }: NodeProps<SuperKnoten>) {
           <span className="wf-knoten-name">{label}</span>
           <span className="wf-super-badge">{badge}</span>
         </div>
-        {art === "neu" ? <span className="wf-stempel wf-stempel-neu">neu</span> : null}
-        {art === "entfernt" ? <span className="wf-stempel">entfernt</span> : null}
-        {art === "geaendert" ? <span className="wf-stempel wf-stempel-neu">geändert</span> : null}
+        {art === "neu" ? <span className="wf-stempel wf-stempel-neu">{t("neu", "new")}</span> : null}
+        {art === "entfernt" ? <span className="wf-stempel">{t("entfernt", "removed")}</span> : null}
+        {art === "geaendert" ? <span className="wf-stempel wf-stempel-neu">{t("geändert", "changed")}</span> : null}
       </div>
       <ol className="wf-super-schritte">
         {schritte.map((s) => (
@@ -256,7 +271,7 @@ const Supernode = memo(function Supernode({ data }: NodeProps<SuperKnoten>) {
       {ports.aus.length ? (
         <div className="wf-ports-band wf-ports-aus">
           {ports.aus.map((p) => (
-            <span key={p} title={`Ausgang: ${p}`}>
+            <span key={p} title={t(`Ausgang: ${p}`, `Output: ${p}`)}>
               {p}
             </span>
           ))}
@@ -317,6 +332,7 @@ function istStartband(n: { id: string; type?: string; data: unknown }): boolean 
 }
 
 function Zoomknoepfe({ schluessel, brennpunkt, weit }: { schluessel: string; brennpunkt: string[]; weit: boolean }) {
+  const { t } = useLang();
   const rf = useReactFlow();
   const bereit = useNodesInitialized();
   const ziel = useRef(brennpunkt);
@@ -387,14 +403,14 @@ function Zoomknoepfe({ schluessel, brennpunkt, weit }: { schluessel: string; bre
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [schluessel, rf, bereit, weit]);
   return (
-    <div className="wf-zoom" role="group" aria-label="Ansicht">
-      <button type="button" onClick={() => void rf.zoomIn({ duration: dauer() / 2 })} title="Größer" aria-label="Größer">
+    <div className="wf-zoom" role="group" aria-label={t("Ansicht", "View")}>
+      <button type="button" onClick={() => void rf.zoomIn({ duration: dauer() / 2 })} title={t("Größer", "Zoom in")} aria-label={t("Größer", "Zoom in")}>
         <Plus />
       </button>
-      <button type="button" onClick={() => void rf.zoomOut({ duration: dauer() / 2 })} title="Kleiner" aria-label="Kleiner">
+      <button type="button" onClick={() => void rf.zoomOut({ duration: dauer() / 2 })} title={t("Kleiner", "Zoom out")} aria-label={t("Kleiner", "Zoom out")}>
         <Minus />
       </button>
-      <button type="button" onClick={allesZeigen} title="Alles zeigen" aria-label="Alles zeigen">
+      <button type="button" onClick={allesZeigen} title={t("Alles zeigen", "Show all")} aria-label={t("Alles zeigen", "Show all")}>
         <Maximize />
       </button>
     </div>
@@ -417,6 +433,7 @@ export interface GraphProps {
 }
 
 function Leinwand(p: GraphProps) {
+  const { lang } = useLang();
   const [gemerkterSchluessel, setGemerkterSchluessel] = useState(p.schluessel);
   const [override, setOverride] = useState<Record<string, boolean>>({});
   if (gemerkterSchluessel !== p.schluessel) {
@@ -562,7 +579,9 @@ function Leinwand(p: GraphProps) {
         selectable: false,
         data: {
           label: s.g.label,
-          badge: supernodeBadge(s.schritte.length),
+          badge: s.schritte.length === 1
+            ? uebersetzen(lang, "Supernode · 1 Schritt", "Supernode · 1 step")
+            : uebersetzen(lang, `Supernode · ${s.schritte.length} Schritte`, `Supernode · ${s.schritte.length} steps`),
           schritte: s.schritte,
           ports: s.ports,
           art: s.art,
@@ -592,7 +611,7 @@ function Leinwand(p: GraphProps) {
       ];
     });
     return [...rahmen, ...bloecke, ...supers];
-  }, [ansicht, p.bausteine, p.unterschied, p.zustand, p.warnungen, p.gewaehlt, umschalten]);
+  }, [ansicht, p.bausteine, p.unterschied, p.zustand, p.warnungen, p.gewaehlt, umschalten, lang]);
 
   const kanten: Edge[] = useMemo(() => {
     const status = (id: string): NodeStatus | undefined => {
@@ -674,7 +693,7 @@ function Leinwand(p: GraphProps) {
         p.beiWahl(n.id === p.gewaehlt ? null : n.id);
       }}
       onPaneClick={() => p.beiWahl(null)}
-      aria-label="Graph des Workflows"
+      aria-label={uebersetzen(lang, "Graph des Workflows", "Workflow graph")}
     >
       <Background variant={BackgroundVariant.Lines} gap={24} lineWidth={1} color="var(--farbe-raster)" />
       <Zoomknoepfe schluessel={menge} brennpunkt={brennpunkt} weit={p.nodes.some((n) => n.type === "typ_weiche" || istPruefung(n.type, p.bausteine[n.type]?.category))} />

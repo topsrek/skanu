@@ -20,9 +20,15 @@ function werte(d: KbDokumentKurz): Record<string, string> {
 const DEMO_MENGEN = [10, 100, 1000] as const;
 const DEMO_TYP_REIHENFOLGE = ["rechnung", "kassenbon", "brief", "sonstiges"];
 
-function demoGeladenText(ergebnis: { created: number; byType?: Record<string, number> }): string {
+function demoGeladenText(
+  ergebnis: { created: number; byType?: Record<string, number> },
+  t: (de: string, en: string) => string,
+): string {
   const n = ergebnis.created ?? 0;
-  const kopf = `${zahl(n)} ${n === 1 ? "Beleg" : "Belege"} geladen`;
+  const kopf =
+    n === 1
+      ? t("1 Beleg geladen", "1 document loaded")
+      : t(`${zahl(n)} Belege geladen`, `${zahl(n)} documents loaded`);
   const eintraege = Object.entries(ergebnis.byType ?? {}).filter(([, v]) => typeof v === "number" && v > 0);
   eintraege.sort((a, b) => {
     const rang = (typ: string) => {
@@ -37,13 +43,14 @@ function demoGeladenText(ergebnis: { created: number; byType?: Record<string, nu
 }
 
 function DemoKnopfzeile(p: { laedt: number | null; hinweis?: string; fehler?: string; laden: (n: number) => void; meldungZeigen?: boolean }) {
+  const { t } = useLang();
   return (
     <div className="stapel-eng">
       <div className="reihe umbruch">
         {DEMO_MENGEN.map((n) => (
           <button key={n} type="button" className="knopf knopf-klein" disabled={p.laedt !== null} onClick={() => p.laden(n)}>
             {p.laedt === n ? <LoaderCircle className="dreht" aria-hidden="true" /> : null}
-            {zahl(n)} Demo-Belege laden
+            {t(`${zahl(n)} Demo-Belege laden`, `Load ${zahl(n)} demo documents`)}
           </button>
         ))}
       </div>
@@ -117,8 +124,8 @@ export default function Wissensbasis() {
     () => [...(liste.daten ?? [])].sort((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? "")),
     [liste.daten],
   );
-  const gesamt = (typen.daten ?? []).reduce((s, t) => s + (t.count ?? 0), 0);
-  const zaehlt = (typen.daten ?? []).some((t) => t.count !== undefined);
+  const gesamt = (typen.daten ?? []).reduce((s, eintrag) => s + (eintrag.count ?? 0), 0);
+  const zaehlt = (typen.daten ?? []).some((eintrag) => eintrag.count !== undefined);
   const typName = (id?: string | null) => typen.daten?.find((t) => t.id === id)?.label ?? doktyp(id);
   const bestandLeer = !typ && !frage && !liste.fehler && liste.daten !== undefined && dokumente.length === 0;
   const oeffnen = (id: string) => navigieren(`/knowledge/${encodeURIComponent(id)}`);
@@ -131,11 +138,11 @@ export default function Wissensbasis() {
     setDemoHinweis(undefined);
     try {
       const ergebnis = await api.demoSeedDataset(count);
-      setDemoHinweis(demoGeladenText(ergebnis));
+      setDemoHinweis(demoGeladenText(ergebnis, t));
       typen.neu();
       liste.neu();
     } catch (f) {
-      setDemoFehler(`Demo-Belege konnten nicht geladen werden: ${meldung(f)}`);
+      setDemoFehler(t(`Demo-Belege konnten nicht geladen werden: ${meldung(f)}`, `Could not load demo documents: ${meldung(f)}`));
     } finally {
       demoLaeuft.current = false;
       setDemoLaedt(null);
@@ -145,70 +152,74 @@ export default function Wissensbasis() {
   return (
     <Seite titel={t("Wissensbasis", "Knowledge Base")} fest>
       <div className="kb">
-        <aside className="kb-typen" aria-label="Dokumententypen">
+        <aside className="kb-typen" aria-label={t("Dokumententypen", "Document types")}>
           <label className="kb-suche">
             <Search aria-hidden="true" />
-            <span className="nur-vorleser">Suche</span>
+            <span className="nur-vorleser">{t("Suche", "Search")}</span>
             <input
               className="eingabe"
               type="search"
-              placeholder="Suchen"
+              placeholder={t("Suchen", "Search")}
               value={eingabe}
               onChange={(e) => setEingabe(e.target.value)}
             />
             {eingabe ? (
-              <button type="button" onClick={() => setEingabe("")} aria-label="Suche leeren" title="Suche leeren">
+              <button type="button" onClick={() => setEingabe("")} aria-label={t("Suche leeren", "Clear search")} title={t("Suche leeren", "Clear search")}>
                 <X aria-hidden="true" />
               </button>
             ) : null}
           </label>
           <nav>
             <button type="button" className="kb-typ" aria-current={typ === "" ? "true" : undefined} onClick={() => setTyp("")}>
-              <span className="kuerzen">Alle</span>
+              <span className="kuerzen">{t("Alle", "All")}</span>
               {zaehlt ? <span className="daten">{gesamt}</span> : null}
             </button>
-            {(typen.daten ?? []).map((t) => (
-              <button key={t.id} type="button" className="kb-typ" aria-current={typ === t.id ? "true" : undefined} onClick={() => setTyp(t.id)}>
-                <span className="kuerzen">{t.label || doktyp(t.id)}</span>
-                {t.count !== undefined ? <span className="daten">{t.count}</span> : null}
+            {(typen.daten ?? []).map((eintrag) => (
+              <button key={eintrag.id} type="button" className="kb-typ" aria-current={typ === eintrag.id ? "true" : undefined} onClick={() => setTyp(eintrag.id)}>
+                <span className="kuerzen">{eintrag.label || doktyp(eintrag.id)}</span>
+                {eintrag.count !== undefined ? <span className="daten">{eintrag.count}</span> : null}
               </button>
             ))}
           </nav>
-          {typen.fehler ? <Fehler text={`Typen nicht geladen: ${typen.fehler}`} /> : null}
+          {typen.fehler ? <Fehler text={t(`Typen nicht geladen: ${typen.fehler}`, `Could not load types: ${typen.fehler}`)} /> : null}
         </aside>
 
-        <section className="kb-liste" aria-label="Dokumente">
+        <section className="kb-liste" aria-label={t("Dokumente", "Documents")}>
           <div className="kb-liste-kopf">
-            <strong className="kuerzen">{frage ? `Treffer für „${frage}“` : typ ? typName(typ) : "Alle Dokumente"}</strong>
+            <strong className="kuerzen">{frage ? t(`Treffer für „${frage}“`, `Results for “${frage}”`) : typ ? typName(typ) : t("Alle Dokumente", "All documents")}</strong>
             <span className="daten schwach">{frage ? (treffer.daten?.length ?? "…") : dokumente.length}</span>
           </div>
           <div className="kb-liste-rumpf">
             {frage ? (
               treffer.fehler ? (
-                <Fehler text={`Suche fehlgeschlagen: ${treffer.fehler}`} />
+                <Fehler text={t(`Suche fehlgeschlagen: ${treffer.fehler}`, `Search failed: ${treffer.fehler}`)} />
               ) : !treffer.daten ? (
-                <Laedt text="Sucht" />
+                <Laedt text={t("Sucht", "Searching")} />
               ) : treffer.daten.length === 0 ? (
-                <Leer titel="Nichts gefunden.">
-                  <span>Keine Treffer für „{frage}“{typ ? ` in ${typName(typ)}` : ""}.</span>
+                <Leer titel={t("Nichts gefunden.", "Nothing found.")}>
+                  <span>
+                    {typ
+                      ? t(`Keine Treffer für „${frage}“ in ${typName(typ)}.`, `No results for “${frage}” in ${typName(typ)}.`)
+                      : t(`Keine Treffer für „${frage}“.`, `No results for “${frage}”.`)}
+                  </span>
                 </Leer>
               ) : (
-                treffer.daten.map((t) => (
-                  <button key={t.id} type="button" className="kb-zeile" aria-current={t.id === docId ? "true" : undefined} onClick={() => oeffnen(t.id)}>
+                treffer.daten.map((fund) => (
+                  <button key={fund.id} type="button" className="kb-zeile" aria-current={fund.id === docId ? "true" : undefined} onClick={() => oeffnen(fund.id)}>
                     <span className="kb-zeile-oben">
-                      <span className="kb-zeile-titel kuerzen">{t.title || "Ohne Titel"}</span>
-                      <span className="winzig schwach">{typName(t.type)}</span>
+                      <span className="kb-zeile-titel kuerzen">{fund.title || t("Ohne Titel", "Untitled")}</span>
+                      <span className="winzig schwach">{typName(fund.type)}</span>
                     </span>
-                    <Ausschnitt text={t.snippet} />
+                    <Ausschnitt text={fund.snippet} />
                   </button>
                 ))
               )
             ) : liste.fehler ? (
-              <Fehler text={`Dokumente nicht geladen: ${liste.fehler}`} />
+              <Fehler text={t(`Dokumente nicht geladen: ${liste.fehler}`, `Could not load documents: ${liste.fehler}`)} />
             ) : !liste.daten ? (
               <Laedt />
             ) : dokumente.length === 0 ? (
-              <Leer titel={typ ? `Keine Dokumente vom Typ ${typName(typ)}.` : "Keine Dokumente."}>
+              <Leer titel={typ ? t(`Keine Dokumente vom Typ ${typName(typ)}.`, `No documents of type ${typName(typ)}.`) : t("Keine Dokumente.", "No documents.")}>
                 {bestandLeer ? (
                   <DemoKnopfzeile laedt={demoLaedt} hinweis={demoHinweis} fehler={demoFehler} laden={(n) => void demoLaden(n)} meldungZeigen />
                 ) : null}
@@ -223,7 +234,7 @@ export default function Wissensbasis() {
                 return (
                   <button key={d.id} type="button" className="kb-zeile" aria-current={d.id === docId ? "true" : undefined} onClick={() => oeffnen(d.id)}>
                     <span className="kb-zeile-oben">
-                      <span className="kb-zeile-titel kuerzen">{d.title || d.source_name || "Ohne Titel"}</span>
+                      <span className="kb-zeile-titel kuerzen">{d.title || d.source_name || t("Ohne Titel", "Untitled")}</span>
                       {hinweise.length ? (
                         <span className={`kb-warnmarke ${kritisch ? "kb-warnmarke-kritisch" : ""}`}>{hinweisZahl(hinweise.length)}</span>
                       ) : null}
@@ -243,7 +254,7 @@ export default function Wissensbasis() {
           </div>
         </section>
 
-        <section className="kb-dokument" aria-label="Dokument">
+        <section className="kb-dokument" aria-label={t("Dokument", "Document")}>
           {docId ? (
             <Dokument
               key={docId}
@@ -258,7 +269,7 @@ export default function Wissensbasis() {
             />
           ) : bestandLeer ? (
             <div className="kb-platz raster">
-              <Leer titel="Noch keine Dokumente.">
+              <Leer titel={t("Noch keine Dokumente.", "No documents yet.")}>
                 <DemoKnopfzeile laedt={demoLaedt} hinweis={demoHinweis} fehler={demoFehler} laden={(n) => void demoLaden(n)} meldungZeigen />
                 <Link className="knopf" to="/">
                   {t("Beleg scannen", "Scan a document")}
@@ -267,8 +278,8 @@ export default function Wissensbasis() {
             </div>
           ) : (
             <div className="kb-platz raster">
-              <Leer titel="Dokument links auswählen.">
-                <span>Werte lassen sich direkt im Feld korrigieren.</span>
+              <Leer titel={t("Dokument links auswählen.", "Select a document on the left.")}>
+                <span>{t("Werte lassen sich direkt im Feld korrigieren.", "Values can be corrected directly in the field.")}</span>
               </Leer>
             </div>
           )}

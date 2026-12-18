@@ -688,3 +688,31 @@
     height: min(48vh, 24rem);
   }
 }
+
+.sc-feld-kopf {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--abstand-2);
+}
+.sc-feld-markiert {
+  padding: var(--abstand-2);
+  border-radius: var(--radius-2);
+  border: var(--linie-fein) solid var(--farbe-signal);
+  background: var(--farbe-signal-flaeche);
+}
+.sc-feld-markiert .eingabe {
+  border-color: var(--farbe-signal);
+}
+.sc-frage-bild-rahmen {
+  position: relative;
+  display: inline-block;
+  line-height: 0;
+}
+.sc-frage-box {
+  position: absolute;
+  box-shadow: 0 0 0 2px var(--farbe-signal);
+  background: rgb(217 72 31 / 0.14);
+  border-radius: 2px;
+  pointer-events: none;
+}
