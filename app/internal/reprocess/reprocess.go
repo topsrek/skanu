@@ -445,7 +445,12 @@ func (s *Service) scan(ctx context.Context, opt runOpt) (RunResult, error) {
 			res.SkippedNoImage++
 			continue
 		}
-		data, mime, err := src.GetRendition(ctx, d.ID, "original")
+		// Eine hochgeladene PDF liegt weiter im Speicher der App: Sie hat alle
+		// Seiten, die Bildfassung „original“ nur die erste.
+		data, mime, err := sourceFile(ctx, s.deps.Blobs, d)
+		if err != nil || data == nil {
+			data, mime, err = src.GetRendition(ctx, d.ID, "original")
+		}
 		if err != nil {
 			if imageMissing(err) {
 				res.SkippedNoImage++
@@ -834,6 +839,28 @@ func appVersionOf(doc core.KBDocument) string {
 	}
 	s, _ := m["_app_version"].(string)
 	return strings.TrimSpace(s)
+}
+
+// sourceFile returns the uploaded PDF named by details._dateihash, if the app
+// still holds it. Images come from the knowledge base instead.
+func sourceFile(ctx context.Context, blobs core.Blobs, doc core.KBDocument) ([]byte, string, error) {
+	if blobs == nil || doc.Fields == nil || len(doc.Fields.Details) == 0 {
+		return nil, "", nil
+	}
+	var m map[string]any
+	if json.Unmarshal(doc.Fields.Details, &m) != nil {
+		return nil, "", nil
+	}
+	hash, _ := m["_dateihash"].(string)
+	hash = strings.TrimPrefix(strings.TrimSpace(hash), "blob:")
+	if hash == "" {
+		return nil, "", nil
+	}
+	data, mime, err := blobs.Get(ctx, "blob:"+hash)
+	if err != nil || !strings.HasPrefix(mime, "application/pdf") {
+		return nil, "", nil
+	}
+	return data, "application/pdf", nil
 }
 
 func typeOf(doc core.KBDocument) string {

@@ -28,6 +28,7 @@ import (
 	"skanu/app/internal/core"
 	"skanu/app/internal/events"
 	"skanu/app/internal/export"
+	"skanu/app/internal/imaging"
 	"skanu/app/internal/kbclient"
 	"skanu/app/internal/settings"
 	"skanu/app/internal/store"
@@ -50,6 +51,8 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/log", a.logList)
 	mux.HandleFunc("GET /api/log/verify", a.logVerify)
 	mux.HandleFunc("GET /api/blobs/{sha}", a.blob)
+	mux.HandleFunc("GET /api/blobs/{sha}/seiten", a.pdfSeiten)
+	mux.HandleFunc("GET /api/blobs/{sha}/seiten/{n}", a.pdfSeite)
 	mux.HandleFunc("GET /api/settings", a.settingsGet)
 	mux.HandleFunc("PUT /api/settings", a.settingsPut)
 	mux.HandleFunc("GET /api/kb/documents/{id}/pdf", a.documentPDF)
@@ -328,6 +331,61 @@ func (a *API) blob(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
+}
+
+// pdfBlob loads an uploaded PDF from the blob store; anything else is 404.
+func (a *API) pdfBlob(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	sha := strings.TrimPrefix(r.PathValue("sha"), "blob:")
+	data, mimeType, err := a.Blobs.Get(r.Context(), sha)
+	if err != nil || !strings.HasPrefix(mimeType, "application/pdf") {
+		Error(w, 404, "not_found", "Zu dieser Datei gibt es keine PDF.")
+		return nil, false
+	}
+	return data, true
+}
+
+// pdfSeiten tells how many pages an uploaded PDF has. The knowledge base keeps
+// only the first page as image; the side panels show the rest from here.
+func (a *API) pdfSeiten(w http.ResponseWriter, r *http.Request) {
+	data, ok := a.pdfBlob(w, r)
+	if !ok {
+		return
+	}
+	n, err := imaging.PDFPages(data)
+	if err != nil {
+		Error(w, 422, "pdf_unreadable", "Die PDF ist nicht lesbar.")
+		return
+	}
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	JSON(w, 200, map[string]any{"seiten": n})
+}
+
+// pdfSeite renders page n (from 1) of an uploaded PDF as JPEG.
+func (a *API) pdfSeite(w http.ResponseWriter, r *http.Request) {
+	data, ok := a.pdfBlob(w, r)
+	if !ok {
+		return
+	}
+	n, err := strconv.Atoi(r.PathValue("n"))
+	if err != nil || n < 1 || n > 200 {
+		Error(w, 400, "bad_page", "Ungültige Seitenzahl.")
+		return
+	}
+	img, err := imaging.DecodePDFPage(data, n-1)
+	if err != nil {
+		Error(w, 404, "not_found", "Diese Seite gibt es nicht.")
+		return
+	}
+	jpg, err := imaging.EncodeJPEG(imaging.Resize(img, 1600), 85)
+	if err != nil {
+		Error(w, 500, "internal", "Die Seite ließ sich nicht umwandeln.")
+		return
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Content-Security-Policy", "sandbox")
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Write(jpg)
 }
 
 // ---- settings -------------------------------------------------------------
