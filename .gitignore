@@ -1,0 +1,21 @@
+# secrets
+.env
+.env.*
+!.env.example
+*.token
+
+# os / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# build / deps
+node_modules/
+dist/
+build/
+.venv/
+__pycache__/
+
+# local data (scans, knowledge base)
+data/
