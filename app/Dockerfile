@@ -21,7 +21,9 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/skanu ./cmd/skanu
 # Ein frisches Volume übernimmt genau diesen Besitzer.
 RUN install -d -o 65532 -g 65532 -m 0755 /rootfs/data
 
-FROM gcr.io/distroless/static:nonroot
+# base statt static: purego (über go-pdfium) linkt das Binary auch mit CGO_ENABLED=0
+# dynamisch gegen glibc (libc, libdl, libpthread).
+FROM gcr.io/distroless/base-debian12:nonroot
 COPY --from=go /out/skanu /skanu
 COPY --from=web /src/web/dist /web
 COPY --from=go --chown=65532:65532 /rootfs /
