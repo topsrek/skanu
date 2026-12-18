@@ -4,7 +4,10 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
+	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -22,6 +25,12 @@ func env(key, def string) string {
 }
 
 func main() {
+	check := flag.Bool("healthcheck", false, "GET /healthz auf 127.0.0.1, Exit 0 bei HTTP 200")
+	flag.Parse()
+	if *check {
+		os.Exit(probeLocal(env("KB_ADDR", "127.0.0.1:8081"), "/healthz"))
+	}
+
 	addr := env("KB_ADDR", "127.0.0.1:8081")
 	dataDir := env("KB_DATA", "./data/kb")
 
@@ -62,4 +71,28 @@ func main() {
 	if err := store.Close(); err != nil {
 		log.Printf("Datenbank schließen: %v", err)
 	}
+}
+
+// probeLocal ruft den eigenen Gesundheitsendpunkt auf. Port aus addr, Host immer 127.0.0.1.
+func probeLocal(addr, path string) int {
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil || port == "" {
+		return 1
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort("127.0.0.1", port)+path, nil)
+	if err != nil {
+		return 1
+	}
+	resp, err := (&http.Client{Timeout: 3 * time.Second}).Do(req)
+	if err != nil {
+		return 1
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return 1
+	}
+	return 0
 }

@@ -9,7 +9,7 @@
 
 1. Neues Projekt bzw. neue Ressource vom Typ **Docker Compose** aus dem Git-Repository anlegen.
 2. **Base Directory**: `/` (Repo-Wurzel) belassen, **Docker Compose Location**: `/deploy/compose.yml` eintragen.
-3. Im Dienst **`app`** die gewünschte Domain hinterlegen (z. B. `https://skanu.beispiel.de:8080`, sodass Coolify auf Port `8080` routet). Für **`kb`** keine Domain vergeben.
+3. Im Dienst **`app`** die gewünschte Domain hinterlegen (z. B. `https://skanu.beispiel.de:8080`, sodass Coolify auf Port `8080` routet). Für **`kb`** keine Domain vergeben und den Dienst nicht an das Proxy-Netz `coolify` hängen; er bleibt nur in `kb-intern`. Beide Container bringen ihren Healthcheck selbst mit (`/kb -healthcheck` bzw. `/skanu -healthcheck`).
 4. Unter **Environment Variables** die unten genannten Variablen setzen und deployen.
 
 ## Umgebungsvariablen

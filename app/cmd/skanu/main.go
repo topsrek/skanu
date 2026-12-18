@@ -8,6 +8,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"flag"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -87,6 +89,12 @@ func randomSecret() string {
 }
 
 func main() {
+	health := flag.Bool("healthcheck", false, "GET /api/health on 127.0.0.1 and exit 0 on HTTP 200")
+	flag.Parse()
+	if *health {
+		os.Exit(probeLocal(env("SKANU_ADDR", ":8080"), "/api/health"))
+	}
+
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
 	loadDotEnv()
 
@@ -169,4 +177,28 @@ func main() {
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatalf("Server: %v", err)
 	}
+}
+
+// probeLocal calls this process's health URL. The port comes from addr; the host is always 127.0.0.1.
+func probeLocal(addr, path string) int {
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil || port == "" {
+		return 1
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort("127.0.0.1", port)+path, nil)
+	if err != nil {
+		return 1
+	}
+	resp, err := (&http.Client{Timeout: 3 * time.Second}).Do(req)
+	if err != nil {
+		return 1
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return 1
+	}
+	return 0
 }

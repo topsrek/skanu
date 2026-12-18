@@ -11,6 +11,7 @@ services:
       context: ../kb
     restart: unless-stopped
     read_only: true
+    tmpfs: ["/tmp"]
     user: "65532:65532"
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -20,6 +21,12 @@ services:
       KB_TOKEN_READ: "${KB_TOKEN_READ:?KB_TOKEN_READ fehlt}"
       KB_TOKEN_WRITE: "${KB_TOKEN_WRITE:?KB_TOKEN_WRITE fehlt}"
     volumes: ["kb-data:/data"]
+    healthcheck:
+      test: ["CMD", "/kb", "-healthcheck"]
+      interval: 10s
+      timeout: 4s
+      retries: 5
+      start_period: 5s
     networks: [kb-intern]
 
   app:
@@ -51,7 +58,15 @@ services:
       SKANU_LLM_BASE_URL: "${SKANU_LLM_BASE_URL:-}"
       SKANU_LLM_MODEL: "${SKANU_LLM_MODEL:-}"
     volumes: ["app-data:/data"]
-    depends_on: [kb]
+    healthcheck:
+      test: ["CMD", "/skanu", "-healthcheck"]
+      interval: 10s
+      timeout: 4s
+      retries: 5
+      start_period: 5s
+    depends_on:
+      kb:
+        condition: service_healthy
     networks: [kb-intern, aussen]
 
 networks:

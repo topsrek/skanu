@@ -17,13 +17,14 @@ COPY app/go.mod app/go.sum ./
 RUN go mod download
 COPY app/ ./
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/skanu ./cmd/skanu
-# Ein frisches Volume übernimmt den Besitzer dieses Verzeichnisses.
-RUN mkdir /data
+# /data als Kind von /rootfs, damit der Besitzer 65532:65532 im Image steht.
+# Ein frisches Volume übernimmt genau diesen Besitzer.
+RUN install -d -o 65532 -g 65532 -m 0755 /rootfs/data
 
 FROM gcr.io/distroless/static:nonroot
 COPY --from=go /out/skanu /skanu
 COPY --from=web /src/web/dist /web
-COPY --from=go --chown=65532:65532 /data /data
+COPY --from=go --chown=65532:65532 /rootfs /
 ENV SKANU_ADDR=:8080 SKANU_DATA=/data SKANU_WEB_DIR=/web
 USER 65532:65532
 VOLUME /data

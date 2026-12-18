@@ -36,11 +36,16 @@ func (e *Env) liquid() *vision.Client {
 	if key == "" {
 		return nil
 	}
+	ocr := strings.TrimSpace(e.Deps.Settings.Get(core.SettingOCRModel))
+	// grok-* gehört zur xAI-API. Leer lassen, damit Liquid auf lfm3-vl-2b fällt.
+	if strings.HasPrefix(strings.ToLower(ocr), "grok-") {
+		ocr = ""
+	}
 	return &vision.Client{
 		BaseURL:     e.Deps.Settings.Get(core.SettingLiquidBaseURL),
 		Key:         key,
 		VisionModel: e.Deps.Settings.Get(core.SettingVisionModel),
-		OCRModel:    e.Deps.Settings.Get(core.SettingOCRModel),
+		OCRModel:    ocr,
 		DumpDir:     os.Getenv("SKANU_LIQUID_DUMP"),
 	}
 }
