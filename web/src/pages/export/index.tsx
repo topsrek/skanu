@@ -53,6 +53,32 @@ function zelleFormatieren(wert: unknown, format?: string): string {
   return s;
 }
 
+/** Wie `fieldValue` im Export: Dokumentfelder, die nicht in `data` stehen. */
+function vorschauZelle(doc: KbDokument, field: string, format?: string): { text: string; format?: string } {
+  const data = doc.fields?.data ?? doc.data ?? {};
+  let wert: unknown = data[field];
+  let fmt = format;
+  switch (field) {
+    case "_id":
+      wert = doc.id;
+      break;
+    case "_titel":
+      wert = doc.title;
+      break;
+    case "titel":
+      wert = data.titel ? data.titel : doc.title;
+      break;
+    case "_datei":
+      wert = doc.source_name;
+      break;
+    case "_angelegt":
+      wert = doc.created_at ? doc.created_at.slice(0, 10) : "";
+      if (!fmt || fmt === "text") fmt = "datum";
+      break;
+  }
+  return { text: zelleFormatieren(wert, fmt), format: fmt };
+}
+
 function dokDatumIso(doc: KbDokument): string {
   const d = doc.fields?.data?.datum ?? doc.data?.datum ?? "";
   if (/^\d{4}-\d{2}-\d{2}/.test(d)) return d.slice(0, 10);
@@ -858,13 +884,13 @@ export default function Export() {
                     </thead>
                     <tbody>
                       {vorschauDokumente.map((doc) => {
-                        const data = doc.fields?.data ?? doc.data ?? {};
                         return (
                           <tr key={doc.id}>
                             {spalten.map((s, idx) => {
-                              const anzeige = zelleFormatieren(data[s.field], s.format);
-                              const rechts = s.format === "betrag" || s.format === "zahl";
-                              const mono = rechts || s.format === "datum";
+                              const zelle = vorschauZelle(doc, s.field, s.format);
+                              const anzeige = zelle.text;
+                              const rechts = zelle.format === "betrag" || zelle.format === "zahl";
+                              const mono = rechts || zelle.format === "datum";
                               const klassen = [mono ? "daten" : "", rechts ? "rechts" : "", anzeige === "–" ? "schwach" : ""]
                                 .filter(Boolean)
                                 .join(" ");

@@ -260,16 +260,22 @@ export function istEingang(typ: string, category?: string): boolean {
   return category === "eingang" || typ === "eingang" || typ.startsWith("eingang_");
 }
 
+/** Vorgabe, wenn die Fassung den Auslöser nicht mitschickt (Baustein-Standard). */
+const TRIGGER_VORGABE: Record<string, string> = {
+  eingang_kamera: "rahmen_stabil",
+  eingang_ordner: "neue_datei",
+};
+
 /** Badge unter dem Namen: „Upload · aktiv“ oder „Trigger: Rahmen stabil · passiv“. */
 export function triggerZeile(n: WfNode): string {
   const modus = n.params?.aktiv === false ? "passiv" : "aktiv";
-  const trigger = n.params?.trigger;
-  if (typeof trigger === "string" && trigger) {
-    const name = TRIGGER_NAMEN[trigger] ?? trigger.replaceAll("_", " ");
-    const wort = name.charAt(0).toUpperCase() + name.slice(1);
-    return `Trigger: ${wort} · ${modus}`;
-  }
-  return `Upload · ${modus}`;
+  if (n.type === "eingang") return `Upload · ${modus}`;
+  const roh = n.params?.trigger;
+  const trigger = (typeof roh === "string" && roh) || TRIGGER_VORGABE[n.type] || "";
+  if (!trigger) return `Upload · ${modus}`;
+  const name = TRIGGER_NAMEN[trigger] ?? trigger.replaceAll("_", " ");
+  const wort = name.charAt(0).toUpperCase() + name.slice(1);
+  return `Trigger: ${wort} · ${modus}`;
 }
 
 /** Passiv, wenn der Eingang abgeschaltet ist oder der Lauf ihn überspringt. */

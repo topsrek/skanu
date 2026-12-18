@@ -95,7 +95,26 @@ test.describe("skanu E2E", () => {
       const nodes = page.locator(".wf-knoten");
       await expect(nodes.first()).toBeVisible();
       expect(await nodes.count()).toBeGreaterThan(0);
+      await expect(page.getByText("Trigger: Rahmen stabil")).toBeVisible();
     }
+
+    // Oberste Reihe, Segmentieren und der Supernode liegen im Ausschnitt, nicht darüber.
+    await expect.poll(async () => {
+      const flaeche = await page.locator(".wf-leinwand .react-flow").boundingBox();
+      if (!flaeche) return false;
+      const ziele = [
+        page.locator(".wf-knoten", { hasText: "Trigger: Rahmen stabil" }).first(),
+        page.locator(".wf-knoten", { hasText: "Segmentieren" }).first(),
+        page.locator(".wf-supernode", { hasText: "Nachbearbeitung" }).first(),
+      ];
+      for (const ziel of ziele) {
+        const box = await ziel.boundingBox();
+        if (!box) return false;
+        if (box.y < flaeche.y - 1) return false;
+        if (box.y + box.height > flaeche.y + flaeche.height + 1) return false;
+      }
+      return true;
+    }).toBe(true);
 
     // Supernode und periphere Trigger nur, wenn der Server sie schon liefert.
     // Ältere Fassungen ohne `groups` bleiben unverändert und dürfen hier nicht scheitern.

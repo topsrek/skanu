@@ -253,6 +253,17 @@ const Gruppenrahmen = memo(function Gruppenrahmen({ data }: NodeProps<RahmenKnot
 
 const KNOTENARTEN = { baustein: Baustein, supernode: Supernode, rahmen: Gruppenrahmen };
 
+/** Abstand der obersten Knoten zum Rand der Leinwand, in Bildpunkten. */
+const RAND_OBEN = 28;
+
+function istStartband(n: { id: string; type?: string; data: unknown }): boolean {
+  if (n.type === "rahmen") return false;
+  if (n.id === "eingang" || n.id === "eingang_kamera" || n.id === "eingang_ordner" || n.id === "segmentieren" || n.id === "gruppe:nachbearbeitung") return true;
+  const knoten = (n.data as { knoten?: { type?: string; group?: string } }).knoten;
+  const typ = knoten?.type;
+  return typ === "eingang" || typ === "eingang_kamera" || typ === "eingang_ordner" || typ === "segmentieren" || knoten?.group === "nachbearbeitung";
+}
+
 function Zoomknoepfe({ schluessel, brennpunkt }: { schluessel: string; brennpunkt: string[] }) {
   const rf = useReactFlow();
   const bereit = useNodesInitialized();
@@ -261,44 +272,53 @@ function Zoomknoepfe({ schluessel, brennpunkt }: { schluessel: string; brennpunk
   // In einer verdeckten Registerkarte laufen keine Animationen, dort ohne Übergang einpassen.
   const dauer = () => (document.hidden ? 0 : 320);
 
-  /** Zeigt den ganzen Graphen. Passt er auch bei der Untergrenze nicht, bleibt der Eingang oben. */
-  const obenEinpassen = (untergrenze = 0.35) => {
-    const knoten = rf.getNodes();
+  /**
+   * Setzt den Ausschnitt. `band` zoomt auf Eingänge, Segmentieren und den Supernode
+   * Nachbearbeitung und legt die Oberkante unter den Rand. `alles` zeigt den ganzen Graphen,
+   * schneidet die Oberkante aber nie ab.
+   */
+  const ausschnitt = (modus: "band" | "alles", animiert: boolean) => {
+    const knoten = rf.getNodes().filter((n) => n.type !== "rahmen");
     const flaeche = document.querySelector(".wf-leinwand .react-flow");
-    if (!knoten.length || !flaeche) {
-      void rf.fitView({ padding: 28, duration: dauer(), minZoom: untergrenze, maxZoom: 1.05 });
-      return;
-    }
+    if (!knoten.length || !flaeche) return;
     const { width: vw, height: vh } = flaeche.getBoundingClientRect();
     const bounds = rf.getNodesBounds(knoten);
-    if (!vw || !vh || !bounds.width || !bounds.height) {
-      void rf.fitView({ padding: 28, duration: dauer(), minZoom: untergrenze, maxZoom: 1.05 });
-      return;
-    }
+    if (!vw || !vh || !bounds.width || !bounds.height) return;
+    const bandKnoten = knoten.filter(istStartband);
+    const band = bandKnoten.length ? rf.getNodesBounds(bandKnoten) : bounds;
+    const zielBounds = modus === "band" ? band : bounds;
     const fitW = (vw - 48) / bounds.width;
-    const fitH = (vh - 48) / bounds.height;
+    const fitH = (vh - RAND_OBEN - 16) / zielBounds.height;
     let zoom = Math.min(1.05, fitW, fitH);
-    if (!Number.isFinite(zoom) || zoom <= 0) zoom = untergrenze;
-    const beschnitten = zoom < untergrenze;
-    if (beschnitten) zoom = untergrenze;
+    if (!Number.isFinite(zoom) || zoom <= 0) zoom = 0.5;
     const x = Math.round((vw - bounds.width * zoom) / 2 - bounds.x * zoom);
-    const y = beschnitten
-      ? Math.round(24 - bounds.y * zoom)
-      : Math.round((vh - bounds.height * zoom) / 2 - bounds.y * zoom);
-    void rf.setViewport({ x, y, zoom }, { duration: dauer() });
+    const oben = Math.min(bounds.y, band.y);
+    const yOben = RAND_OBEN - oben * zoom;
+    const hoeherAlsFenster = zielBounds.height * zoom > vh - RAND_OBEN - 16;
+    const yZentriert = (vh - zielBounds.height * zoom) / 2 - zielBounds.y * zoom;
+    const y = Math.round(modus === "band" || hoeherAlsFenster ? yOben : Math.max(yOben, yZentriert));
+    void rf.setViewport({ x, y, zoom }, { duration: animiert ? dauer() : 0 });
   };
 
-  const allesZeigen = () => obenEinpassen(0.28);
+  const allesZeigen = () => ausschnitt("alles", !document.hidden);
 
   // Neu einpassen, sobald die Knoten gemessen sind. Gibt es einen Unterschied, rückt er in die Mitte.
   useEffect(() => {
     if (!bereit) return;
-    const uhr = setTimeout(() => {
+    let weg = false;
+    const lauf = () => {
+      if (weg) return;
       const b = ziel.current;
-      if (b.length) void rf.fitView({ nodes: b.map((id) => ({ id })), padding: 0.25, duration: dauer(), maxZoom: 1.0, minZoom: 0.45 });
-      else obenEinpassen(0.35);
-    }, 40);
-    return () => clearTimeout(uhr);
+      if (b.length) void rf.fitView({ nodes: b.map((id) => ({ id })), padding: 0.2, duration: dauer(), maxZoom: 1.0, minZoom: 0.35 });
+      else ausschnitt("band", false);
+    };
+    const sofort = setTimeout(lauf, 0);
+    const nach = setTimeout(lauf, 60);
+    return () => {
+      weg = true;
+      clearTimeout(sofort);
+      clearTimeout(nach);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [schluessel, rf, bereit]);
   return (
@@ -544,10 +564,8 @@ function Leinwand(p: GraphProps) {
       edgesFocusable={false}
       zoomOnDoubleClick={false}
       panOnScroll
-      minZoom={0.28}
+      minZoom={0.2}
       maxZoom={1.75}
-      fitView
-      fitViewOptions={{ padding: 28, minZoom: 0.35, maxZoom: 1.05 }}
       proOptions={{ hideAttribution: true }}
       onNodeClick={(e, n) => {
         if ((e.target as HTMLElement | null)?.closest("button")) return;
