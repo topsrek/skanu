@@ -19,7 +19,7 @@ import (
 const (
 	defaultMaxSteps = 8
 	defaultTimeout  = 180 * time.Second
-	maxResultChars  = 6000
+	maxResultChars  = 24000
 )
 
 // Tool is one capability of an agent.

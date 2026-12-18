@@ -176,7 +176,7 @@ func TestLongResultIsCut(t *testing.T) {
 	a := &Agent{Name: "probe", Tools: []Tool{{
 		Def: llm.ToolDef{Name: "viel"},
 		Run: func(context.Context, *RunCtx, json.RawMessage) (any, string, error) {
-			return strings.Repeat("ä", 20000), "viel Text", nil
+			return strings.Repeat("ä", maxResultChars+5000), "viel Text", nil
 		},
 	}}}
 	p, _ := e.s.begin(a, "x", "test", "")
