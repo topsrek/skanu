@@ -111,7 +111,7 @@ func TestRejectedChangesAreAllLoggedAndLogFailureAbortsCommit(t *testing.T) {
 		}
 	}
 	expectLogged("short reason", func() {
-		st, _ := e.do("POST", "/api/workflows/rechnung/changes", M{"baseVersion": 1, "reason": "kurz", "ops": []M{{"op": "set_params", "id": "bereinigen", "params": M{"kontrast": 1.5}}}})
+		st, _ := e.do("POST", "/api/workflows/rechnung/changes", M{"baseVersion": 1, "reason": "kurz", "ops": []M{{"op": "set_params", "id": "kontrast", "params": M{"kontrast": 1.5}}}})
 		if st != 400 {
 			t.Errorf("400 erwartet, %d", st)
 		}
@@ -123,13 +123,13 @@ func TestRejectedChangesAreAllLoggedAndLogFailureAbortsCommit(t *testing.T) {
 		}
 	})
 	expectLogged("version_conflict", func() {
-		st, _ := e.do("POST", "/api/workflows/rechnung/changes", M{"baseVersion": 99, "reason": "Veraltete Fassung zum Testen.", "ops": []M{{"op": "set_params", "id": "bereinigen", "params": M{"kontrast": 1.5}}}})
+		st, _ := e.do("POST", "/api/workflows/rechnung/changes", M{"baseVersion": 99, "reason": "Veraltete Fassung zum Testen.", "ops": []M{{"op": "set_params", "id": "kontrast", "params": M{"kontrast": 1.5}}}})
 		if st != 409 {
 			t.Errorf("409 erwartet, %d", st)
 		}
 	})
 	expectLogged("no_change", func() {
-		st, _ := e.do("POST", "/api/workflows/rechnung/changes", M{"baseVersion": 1, "reason": "Keine echte Änderung zum Testen.", "ops": []M{{"op": "set_params", "id": "bereinigen", "params": M{"kontrast": 1.3}}}})
+		st, _ := e.do("POST", "/api/workflows/rechnung/changes", M{"baseVersion": 1, "reason": "Keine echte Änderung zum Testen.", "ops": []M{{"op": "set_params", "id": "kontrast", "params": M{"kontrast": 1.3}}}})
 		if st != 400 {
 			t.Errorf("400 erwartet, %d", st)
 		}
@@ -153,7 +153,7 @@ func TestRejectedChangesAreAllLoggedAndLogFailureAbortsCommit(t *testing.T) {
 	st, body := e.do("POST", "/api/workflows/rechnung/changes", M{
 		"baseVersion": 1,
 		"reason":      "Kontrast erhöhen bei kaputtem Protokoll.",
-		"ops":         []M{{"op": "set_params", "id": "bereinigen", "params": M{"kontrast": 1.6}}},
+		"ops":         []M{{"op": "set_params", "id": "kontrast", "params": M{"kontrast": 1.6}}},
 	})
 	if st != 500 || errCode(body) != "audit_log_failed" {
 		t.Fatalf("erwartet 500 audit_log_failed, erhalten %d %v", st, body)
@@ -301,4 +301,57 @@ func TestDocumentCorrectedCountedInStats(t *testing.T) {
 	}
 	_, stats := e.do("GET", "/api/runs/stats?docType=rechnung", nil)
 	t.Fatalf("document.corrected nicht in /api/runs/stats gezählt: %v", stats["correctedFields"])
+}
+
+func TestUploadSkipsPassiveInputs(t *testing.T) {
+	g := startGraph("rechnung", "Rechnung", 1.3, 0.8, false, "Bitte prüfen.")
+	preds := map[string][]string{}
+	for _, ed := range g.Edges {
+		fn, _, _ := splitPort(ed.From)
+		tn, _, _ := splitPort(ed.To)
+		preds[tn] = append(preds[tn], fn)
+	}
+	r := &Run{FileRef: "blob:x", Nodes: map[string]*NodeState{}}
+	for _, n := range g.Nodes {
+		r.Nodes[n.ID] = &NodeState{Status: NWartet, Type: n.Type}
+	}
+	r.Nodes["eingang"].Status = NFertig
+	r.Nodes["eingang"].Outputs = map[string]blocks.Value{"bild": {Type: blocks.TBild, Ref: "blob:bild"}}
+	if !nodeReady(r, g, "segmentieren", preds) {
+		t.Fatal("wartende Kamera- und Ordner-Eingänge blockieren segmentieren")
+	}
+	if got := inputsFor(r, g, "segmentieren")["bild"].Ref; got != "blob:bild" {
+		t.Fatalf("Fan-in übernimmt nicht das Upload-Bild, erhalten %q", got)
+	}
+	r.Nodes["eingang"].Status = NWartet
+	r.Nodes["eingang"].Outputs = nil
+	if nodeReady(r, g, "segmentieren", preds) {
+		t.Fatal("segmentieren startet ohne geliefertes Bild")
+	}
+
+	e := newTestEnv(t)
+	st, body := uploadScan(t, e, "beleg.jpg", testJPEGBytes(t), "rechnung")
+	if st != 201 {
+		t.Fatalf("upload: %d %v", st, body)
+	}
+	runID := body["runs"].([]any)[0].(map[string]any)["id"].(string)
+	e.svc.eng.wg.Wait()
+	run, err := e.svc.eng.load(context.Background(), runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"eingang_kamera", "eingang_ordner"} {
+		ns := run.Nodes[id]
+		if ns == nil || ns.Status != NUebersprungen || ns.Note != passiveTriggerNote {
+			t.Fatalf("%s: %+v", id, ns)
+		}
+	}
+	ein := run.Nodes["eingang"]
+	if ein == nil || ein.Status != NFertig || ein.Outputs["bild"].Ref == "" {
+		t.Fatalf("eingang: %+v", ein)
+	}
+	seg := run.Nodes["segmentieren"]
+	if seg == nil || seg.Status == NWartet || seg.Status == NUebersprungen {
+		t.Fatalf("segmentieren wurde blockiert oder übersprungen: %+v", seg)
+	}
 }

@@ -2,7 +2,8 @@ package blocks
 
 // Order is the display order of the blocks.
 var Order = []string{
-	"eingang", "segmentieren", "entzerren", "bereinigen", "umrandung_einzeichnen",
+	"eingang", "eingang_kamera", "eingang_ordner",
+	"segmentieren", "entzerren", "bereinigen", "kontrast", "schaerfen", "umrandung_einzeichnen",
 	"text_erkennen", "typ_bestimmen", "felder_auslesen", "rueckfrage",
 	"schema_pruefen", "ablegen", "export_erzeugen",
 }
@@ -13,7 +14,7 @@ func f(v float64) *float64 { return &v }
 // these by type.
 var Specs = map[string]BlockSpec{
 	"eingang": {
-		Type: "eingang", Label: "Eingang",
+		Type: "eingang", Label: "Eingang", Category: "eingang",
 		Description: "Nimmt die hochgeladene Datei an, liest JPEG, PNG, WebP, HEIC oder die erste PDF-Seite und richtet das Bild nach den EXIF-Angaben aus.",
 		Inputs:      []Port{},
 		Outputs:     []Port{{Name: "bild", Type: TBild, Label: "Original"}},
@@ -21,8 +22,30 @@ var Specs = map[string]BlockSpec{
 			{Name: "max_kante", Label: "Längste Kante in Pixeln", Kind: "number", Default: 3000.0, Min: f(800), Max: f(6000)},
 		},
 	},
+	"eingang_kamera": {
+		Type: "eingang_kamera", Label: "Kamera-Feed", Category: "eingang",
+		Description: "Peripherer Eingang für einen Kamera-Feed. Der Auslöser startet einen Lauf, sobald der Rahmen stabil ist, sich etwas bewegt oder das Intervall abläuft. Bei einem Datei-Upload bleibt der Knoten passiv.",
+		Inputs:      []Port{},
+		Outputs:     []Port{{Name: "bild", Type: TBild, Label: "Aufnahme"}},
+		Params: []ParamSpec{
+			{Name: "trigger", Label: "Auslöser", Kind: "enum", Default: "rahmen_stabil", Enum: []string{"rahmen_stabil", "bewegung", "intervall"}},
+			{Name: "intervall_s", Label: "Intervall in Sekunden", Kind: "number", Default: 3.0, Min: f(1), Max: f(60)},
+			{Name: "aktiv", Label: "Aktiv", Kind: "bool", Default: false},
+		},
+	},
+	"eingang_ordner": {
+		Type: "eingang_ordner", Label: "Ordner / Webhook", Category: "eingang",
+		Description: "Peripherer Eingang für einen Ordner oder einen Webhook. Eine neue Datei oder ein Aufruf startet den Lauf. Bei einem Datei-Upload bleibt der Knoten passiv.",
+		Inputs:      []Port{},
+		Outputs:     []Port{{Name: "bild", Type: TBild, Label: "Datei"}},
+		Params: []ParamSpec{
+			{Name: "trigger", Label: "Auslöser", Kind: "enum", Default: "neue_datei", Enum: []string{"neue_datei", "webhook"}},
+			{Name: "pfad", Label: "Pfad", Kind: "string", Default: "/inbox"},
+			{Name: "aktiv", Label: "Aktiv", Kind: "bool", Default: false},
+		},
+	},
 	"segmentieren": {
-		Type: "segmentieren", Label: "Segmentieren",
+		Type: "segmentieren", Label: "Segmentieren", Category: "analyse",
 		Description: "Findet das Blatt im Bild und liefert seine vier Ecken. Mit Liquid-Schlüssel fragt der Baustein d1.3-ultra nach Rahmen und Bildqualität und schärft die Ecken klassisch nach, ohne Schlüssel sucht er die Ecken rein klassisch.",
 		Inputs:      []Port{{Name: "bild", Type: TBild, Required: true}},
 		Outputs:     []Port{{Name: "umriss", Type: TUmriss}},
@@ -32,14 +55,14 @@ var Specs = map[string]BlockSpec{
 		},
 	},
 	"entzerren": {
-		Type: "entzerren", Label: "Entzerren",
+		Type: "entzerren", Label: "Entzerren", Category: "nachbearbeitung",
 		Description: "Zieht das gefundene Viereck per Homographie zu einem geraden, formatfüllenden Blatt.",
 		Inputs:      []Port{{Name: "bild", Type: TBild, Required: true}, {Name: "umriss", Type: TUmriss, Required: true}},
 		Outputs:     []Port{{Name: "bild", Type: TBild, Label: "Entzerrt"}},
 		Params:      []ParamSpec{},
 	},
 	"bereinigen": {
-		Type: "bereinigen", Label: "Bereinigen",
+		Type: "bereinigen", Label: "Bereinigen", Category: "nachbearbeitung",
 		Description: "Graustufen, Kontrast über Histogramm-Spreizung, wahlweise Schärfen, Schattenausgleich oder hartes Schwarzweiß.",
 		Inputs:      []Port{{Name: "bild", Type: TBild, Required: true}},
 		Outputs:     []Port{{Name: "bild", Type: TBild, Label: "Bereinigt"}},
@@ -51,8 +74,29 @@ var Specs = map[string]BlockSpec{
 			{Name: "schwarzweiss", Label: "Hartes Schwarzweiß", Kind: "bool", Default: false},
 		},
 	},
+	"kontrast": {
+		Type: "kontrast", Label: "Kontrast & Graustufen", Category: "nachbearbeitung",
+		Description: "Wandelt das Bild wahlweise in Graustufen, spreizt den Kontrast über das Histogramm und kann hartes Schwarzweiß erzeugen.",
+		Inputs:      []Port{{Name: "bild", Type: TBild, Required: true}},
+		Outputs:     []Port{{Name: "bild", Type: TBild, Label: "Angepasst"}},
+		Params: []ParamSpec{
+			{Name: "graustufen", Label: "Graustufen", Kind: "bool", Default: true},
+			{Name: "kontrast", Label: "Kontrast", Kind: "number", Default: 1.3, Min: f(0.5), Max: f(3)},
+			{Name: "schwarzweiss", Label: "Hartes Schwarzweiß", Kind: "bool", Default: false},
+		},
+	},
+	"schaerfen": {
+		Type: "schaerfen", Label: "Schärfen & Schatten", Category: "nachbearbeitung",
+		Description: "Schärft das Bild und gleicht auf Wunsch Schatten aus, ohne Kontrast oder Graustufen zu verändern.",
+		Inputs:      []Port{{Name: "bild", Type: TBild, Required: true}},
+		Outputs:     []Port{{Name: "bild", Type: TBild, Label: "Geschärft"}},
+		Params: []ParamSpec{
+			{Name: "schaerfen", Label: "Schärfen", Kind: "bool", Default: true},
+			{Name: "schatten", Label: "Schatten ausgleichen", Kind: "bool", Default: false},
+		},
+	},
 	"umrandung_einzeichnen": {
-		Type: "umrandung_einzeichnen", Label: "Umrandung einzeichnen",
+		Type: "umrandung_einzeichnen", Label: "Umrandung einzeichnen", Category: "nachbearbeitung",
 		Description: "Zeichnet das gefundene Dokumentviereck und, falls geliefert, die Rahmen der ausgelesenen Felder in eine Kopie des Bildes.",
 		Inputs: []Port{
 			{Name: "bild", Type: TBild, Required: true},
@@ -65,7 +109,7 @@ var Specs = map[string]BlockSpec{
 		},
 	},
 	"text_erkennen": {
-		Type: "text_erkennen", Label: "Text erkennen",
+		Type: "text_erkennen", Label: "Text erkennen", Category: "analyse",
 		Description: "Liest den Text des Dokuments wahlweise mit Liquid (lfm3-vl-2b), Grok (grok-4.20-non-reasoning) oder automatisch. Ohne passenden Schlüssel liefert der Baustein leeren Text, damit die Rückfrage übernimmt.",
 		Inputs:      []Port{{Name: "bild", Type: TBild, Required: true}},
 		Outputs:     []Port{{Name: "text", Type: TText}},
@@ -75,7 +119,7 @@ var Specs = map[string]BlockSpec{
 		},
 	},
 	"typ_bestimmen": {
-		Type: "typ_bestimmen", Label: "Typ bestimmen",
+		Type: "typ_bestimmen", Label: "Typ bestimmen", Category: "analyse",
 		Description: "Ordnet das Dokument einem Typ der Wissensbasis zu. Läuft als Vorstufe vor der Wahl des Workflows und kann zusätzlich als Knoten stehen.",
 		Inputs: []Port{
 			{Name: "text", Type: TText, Required: false},
@@ -87,7 +131,7 @@ var Specs = map[string]BlockSpec{
 		},
 	},
 	"felder_auslesen": {
-		Type: "felder_auslesen", Label: "Felder auslesen",
+		Type: "felder_auslesen", Label: "Felder auslesen", Category: "analyse",
 		Description: "Liest die Felder des Schemas mit d1.3-ultra aus und liefert je Feld eine Sicherheit. Liegt alles über der Schwelle, geht es über den Ausgang „sicher“ weiter, sonst über „unsicher“.",
 		Inputs: []Port{
 			{Name: "bild", Type: TBild, Required: true},
@@ -102,7 +146,7 @@ var Specs = map[string]BlockSpec{
 		},
 	},
 	"rueckfrage": {
-		Type: "rueckfrage", Label: "Rückfrage an Nutzer",
+		Type: "rueckfrage", Label: "Rückfrage an Nutzer", Category: "mensch",
 		Description: "Hält den Lauf an und fragt den Nutzer nach Typ und Feldern. Die Antwort wird gespeichert und setzt den Lauf fort.",
 		Inputs: []Port{
 			{Name: "felder", Type: TFelder, Required: true},
@@ -114,7 +158,7 @@ var Specs = map[string]BlockSpec{
 		},
 	},
 	"schema_pruefen": {
-		Type: "schema_pruefen", Label: "Schema prüfen",
+		Type: "schema_pruefen", Label: "Schema prüfen", Category: "analyse",
 		Description: "Gleicht die Felder mit dem Schema des Dokumententyps ab. Felder außerhalb des Schemas wandern nach details._unbekannt, fehlende Pflichtfelder werden vermerkt.",
 		Inputs:      []Port{{Name: "felder", Type: TFelder, Required: true}},
 		Outputs:     []Port{{Name: "felder", Type: TFelder}},
@@ -123,7 +167,7 @@ var Specs = map[string]BlockSpec{
 		},
 	},
 	"ablegen": {
-		Type: "ablegen", Label: "In Wissensbasis ablegen",
+		Type: "ablegen", Label: "In Wissensbasis ablegen", Category: "ablage",
 		Description: "Legt Original, bereinigtes und markiertes Bild samt Feldern in der Wissensbasis ab, mit dem Workflow als Urheber.",
 		Inputs: []Port{
 			{Name: "felder", Type: TFelder, Required: true},
@@ -136,7 +180,7 @@ var Specs = map[string]BlockSpec{
 		Params:  []ParamSpec{},
 	},
 	"export_erzeugen": {
-		Type: "export_erzeugen", Label: "Export erzeugen",
+		Type: "export_erzeugen", Label: "Export erzeugen", Category: "ablage",
 		Description: "Merkt das abgelegte Dokument für einen Export vor. Die Datei selbst erzeugt der Export der App (XLSX oder CSV).",
 		Inputs:      []Port{{Name: "ablage", Type: TAblage, Required: true}},
 		Outputs:     []Port{{Name: "export", Type: TExport}},

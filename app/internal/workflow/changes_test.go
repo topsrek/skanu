@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"skanu/app/internal/blocks"
 	"skanu/app/internal/core"
 )
 
@@ -35,11 +36,11 @@ func TestSeedAndRead(t *testing.T) {
 		t.Fatalf("workflows: %d %v", st, body)
 	}
 	st, body = e.do("GET", "/api/blocks", nil)
-	if st != 200 || len(body["blocks"].([]any)) != 12 {
+	if st != 200 || len(body["blocks"].([]any)) != 16 {
 		t.Fatalf("blocks: %d %v", st, len(body["blocks"].([]any)))
 	}
 	st, body = e.do("GET", "/api/workflows/rechnung", nil)
-	if st != 200 || body["version"].(float64) != 1 || body["author"] != "system" || len(body["nodes"].([]any)) != 10 {
+	if st != 200 || body["version"].(float64) != 1 || body["author"] != "system" || len(body["nodes"].([]any)) != 13 {
 		t.Fatalf("rechnung: %d %v", st, body)
 	}
 	st, body = e.do("GET", "/api/workflows/rechnung/versions", nil)
@@ -57,7 +58,7 @@ func TestChangeAcceptedWithDiff(t *testing.T) {
 	req := M{"baseVersion": 1, "author": "agent:workflow-analyst",
 		"reason": "4 von 10 Rechnungen brauchten Rückfragen wegen blasser Scans.",
 		"ops": []M{
-			{"op": "insert_between", "from": "bereinigen.bild", "to": "text.bild", "in": "bild", "out": "bild",
+			{"op": "insert_between", "from": "schaerfen.bild", "to": "text.bild", "in": "bild", "out": "bild",
 				"node": M{"id": "bereinigen2", "type": "bereinigen", "params": M{"kontrast": 1.6}}},
 			{"op": "set_params", "id": "felder", "params": M{"schwelle": 0.85}},
 		}}
@@ -80,7 +81,7 @@ func TestChangeAcceptedWithDiff(t *testing.T) {
 		t.Fatalf("change: %d %v", st, body)
 	}
 	b, _ := json.Marshal(body["diff"])
-	want := `{"addedEdges":["bereinigen.bild-\u003ebereinigen2.bild","bereinigen2.bild-\u003etext.bild"],"addedNodes":["bereinigen2"],"changedParams":[{"after":0.85,"before":0.8,"node":"felder","param":"schwelle"}],"removedEdges":["bereinigen.bild-\u003etext.bild"],"removedNodes":[]}`
+	want := `{"addedEdges":["schaerfen.bild-\u003ebereinigen2.bild","bereinigen2.bild-\u003etext.bild"],"addedNodes":["bereinigen2"],"changedParams":[{"after":0.85,"before":0.8,"node":"felder","param":"schwelle"}],"removedEdges":["schaerfen.bild-\u003etext.bild"],"removedNodes":[]}`
 	if string(b) != want {
 		t.Fatalf("diff:\n%s\n%s", b, want)
 	}
@@ -93,7 +94,7 @@ func TestChangeAcceptedWithDiff(t *testing.T) {
 	// alte Fassung bleibt lesbar
 	_, old := e.do("GET", "/api/workflows/rechnung?version=1", nil)
 	_, cur := e.do("GET", "/api/workflows/rechnung", nil)
-	if len(old["nodes"].([]any)) != 10 || len(cur["nodes"].([]any)) != 11 || old["latestVersion"].(float64) != 2 {
+	if len(old["nodes"].([]any)) != 13 || len(cur["nodes"].([]any)) != 14 || old["latestVersion"].(float64) != 2 {
 		t.Fatalf("fassungen: %v / %v", len(old["nodes"].([]any)), len(cur["nodes"].([]any)))
 	}
 
@@ -109,7 +110,7 @@ func TestChangeAcceptedWithDiff(t *testing.T) {
 		t.Fatalf("restore: %d %v", st, body)
 	}
 	_, cur = e.do("GET", "/api/workflows/rechnung", nil)
-	if len(cur["nodes"].([]any)) != 10 || cur["version"].(float64) != 3 {
+	if len(cur["nodes"].([]any)) != 13 || cur["version"].(float64) != 3 {
 		t.Fatalf("nach restore: %v", cur)
 	}
 }
@@ -124,10 +125,10 @@ func TestChangeRejected(t *testing.T) {
 	st, body = e.do("POST", "/api/workflows/rechnung/changes", M{"baseVersion": 1, "author": "agent:workflow-analyst",
 		"reason": "Versuch mit mehreren Fehlern auf einmal.",
 		"ops": []M{
-			{"op": "connect", "from": "bereinigen.bild", "to": "felder.text"},
+			{"op": "connect", "from": "schaerfen.bild", "to": "felder.text"},
 			{"op": "set_params", "id": "felder", "params": M{"schwelle": 85}},
 			{"op": "add_node", "node": M{"id": "Zauber", "type": "shell_ausfuehren", "params": M{}}},
-			{"op": "set_params", "id": "bereinigen", "params": M{"gamma": 2}},
+			{"op": "set_params", "id": "kontrast", "params": M{"gamma": 2}},
 			{"op": "disconnect", "from": "eingang.bild", "to": "ablegen.original"},
 			{"op": "connect", "from": "ablegen.ablage", "to": "eingang.bild"},
 		}})
@@ -157,7 +158,7 @@ func TestChangeRejected(t *testing.T) {
 
 	// Kreis
 	st, body = e.do("POST", "/api/workflows/rechnung/changes", M{"baseVersion": 1, "author": "user:peter", "reason": "Kreis zum Testen der Prüfung.",
-		"ops": []M{{"op": "connect", "from": "bereinigen.bild", "to": "entzerren.bild"}}})
+		"ops": []M{{"op": "connect", "from": "schaerfen.bild", "to": "entzerren.bild"}}})
 	if st != 422 || !strings.Contains(codes(body), "cycle") {
 		t.Fatalf("cycle: %d %v", st, body)
 	}
@@ -344,5 +345,146 @@ func TestCreateWorkflow(t *testing.T) {
 	st, body = e.do("POST", "/api/workflows", M{"graph": g, "author": "user:peter", "reason": "Neuer Dokumententyp Lieferschein."})
 	if st != 409 {
 		t.Fatalf("doppelt: %d %v", st, body)
+	}
+}
+
+func TestGroupsSurviveGetAndChange(t *testing.T) {
+	e := newTestEnv(t)
+	st, body := e.do("GET", "/api/workflows/rechnung", nil)
+	if st != 200 {
+		t.Fatalf("get: %d %v", st, body)
+	}
+	groups, _ := body["groups"].([]any)
+	if len(groups) != 1 {
+		t.Fatalf("groups: %v", body["groups"])
+	}
+	g0 := groups[0].(map[string]any)
+	if g0["id"] != "nachbearbeitung" || g0["label"] != "Nachbearbeitung" || g0["collapsed"] != true {
+		t.Fatalf("gruppe: %v", g0)
+	}
+	fanIn := 0
+	grouped := map[string]bool{}
+	for _, n := range body["nodes"].([]any) {
+		m := n.(map[string]any)
+		switch m["id"] {
+		case "entzerren", "kontrast", "schaerfen":
+			if m["group"] != "nachbearbeitung" {
+				t.Fatalf("%s.group = %v", m["id"], m["group"])
+			}
+			grouped[m["id"].(string)] = true
+		}
+	}
+	if len(grouped) != 3 {
+		t.Fatalf("Nachbearbeitung unvollständig: %v", grouped)
+	}
+	for _, ed := range body["edges"].([]any) {
+		if ed.(map[string]any)["to"] == "segmentieren.bild" {
+			fanIn++
+		}
+	}
+	if fanIn != 3 {
+		t.Fatalf("Fan-in auf segmentieren.bild: %d Kanten", fanIn)
+	}
+
+	st, body = e.do("POST", "/api/workflows/rechnung/changes", M{
+		"baseVersion": 1,
+		"reason":      "Kontrast der Nachbearbeitung anheben.",
+		"ops":         []M{{"op": "set_params", "id": "kontrast", "params": M{"kontrast": 1.6}}},
+	})
+	if st != 201 || body["risk"] != "niedrig" {
+		t.Fatalf("kontrast-Änderung: %d %v", st, body)
+	}
+	st, body = e.do("POST", "/api/workflows/rechnung/changes", M{
+		"baseVersion": 2,
+		"reason":      "Weiteren Kontrastknoten in die Gruppe hängen.",
+		"ops": []M{
+			{"op": "add_node", "node": M{"id": "kontrast2", "type": "kontrast", "group": "nachbearbeitung", "params": M{"kontrast": 1.4}}},
+			{"op": "connect", "from": "schaerfen.bild", "to": "kontrast2.bild"},
+		},
+	})
+	if st != 201 || body["risk"] != "niedrig" {
+		t.Fatalf("add kontrast2: %d %v", st, body)
+	}
+	st, body = e.do("GET", "/api/workflows/rechnung", nil)
+	if st != 200 {
+		t.Fatalf("get nach Änderung: %d %v", st, body)
+	}
+	groups, _ = body["groups"].([]any)
+	if len(groups) != 1 || groups[0].(map[string]any)["id"] != "nachbearbeitung" {
+		t.Fatalf("groups nach Änderung: %v", body["groups"])
+	}
+	found := false
+	for _, n := range body["nodes"].([]any) {
+		m := n.(map[string]any)
+		switch m["id"] {
+		case "entzerren", "kontrast", "schaerfen", "kontrast2":
+			if m["group"] != "nachbearbeitung" {
+				t.Fatalf("%s verliert group: %v", m["id"], m["group"])
+			}
+			if m["id"] == "kontrast2" {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Fatal("kontrast2 fehlt")
+	}
+
+	st, body = e.do("POST", "/api/workflows/kassenbon/changes", M{
+		"baseVersion": 1,
+		"reason":      "Pflicht-Eingang entfernen darf nicht gelten.",
+		"ops":         []M{{"op": "remove_node", "id": "eingang"}},
+	})
+	if st != 422 || !strings.Contains(codes(body), "no_entry") {
+		t.Fatalf("eingang entfernen: %d %v", st, body)
+	}
+}
+
+func TestAtLeastOneEingangAndGroupClone(t *testing.T) {
+	reg := blocks.New(core.Deps{})
+	g := startGraph("rechnung", "Rechnung", 1.3, 0.8, false, "Bitte prüfen.")
+	if vs := Validate(g, reg, nil); len(vs) != 0 {
+		t.Fatalf("Startgraph ungültig: %+v", vs)
+	}
+	c := g.clone()
+	if len(c.Groups) != 1 || c.Groups[0].Label != "Nachbearbeitung" || !c.Groups[0].Collapsed {
+		t.Fatalf("clone groups: %+v", c.Groups)
+	}
+	if c.node("schaerfen").Group != "nachbearbeitung" {
+		t.Fatal("clone verliert Node.Group")
+	}
+	next, _, opVS := applyOps(c, []Op{{Op: "set_params", ID: "kontrast", Params: map[string]any{"kontrast": 1.8}}})
+	if len(opVS) != 0 || next.node("kontrast").Group != "nachbearbeitung" || len(next.Groups) != 1 {
+		t.Fatalf("set_params verliert Gruppe: vs=%v group=%v groups=%v", opVS, next.node("kontrast").Group, next.Groups)
+	}
+	next, _, opVS = applyOps(next, []Op{{Op: "add_node", Node: &Node{ID: "kontrast2", Type: "kontrast", Group: "nachbearbeitung", Params: map[string]any{}}}})
+	if len(opVS) != 0 || next.node("kontrast2") == nil || next.node("kontrast2").Group != "nachbearbeitung" || len(next.Groups) != 1 {
+		t.Fatalf("add_node verliert Gruppe: %+v", next.node("kontrast2"))
+	}
+	var nodes []Node
+	for _, n := range g.Nodes {
+		if n.Type != "eingang" {
+			nodes = append(nodes, n)
+		}
+	}
+	g.Nodes = nodes
+	var edges []Edge
+	for _, e := range g.Edges {
+		fn, _, _ := splitPort(e.From)
+		tn, _, _ := splitPort(e.To)
+		if fn != "eingang" && tn != "eingang" {
+			edges = append(edges, e)
+		}
+	}
+	g.Edges = edges
+	vs := Validate(g, reg, nil)
+	found := false
+	for _, v := range vs {
+		if v.Code == "no_entry" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no_entry fehlt: %+v", vs)
 	}
 }

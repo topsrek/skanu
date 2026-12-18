@@ -30,6 +30,9 @@ const (
 	NFehler        NodeStatus = "fehler"
 )
 
+// passiveTriggerNote is the log line for camera and folder inputs during an upload run.
+const passiveTriggerNote = "Passiver Trigger-Eingang"
+
 const (
 	RLaeuft      = "laeuft"
 	RWartet      = "wartet_auf_antwort"
@@ -408,6 +411,7 @@ func (e *engine) advance(ctx context.Context, r *Run) {
 		return
 	}
 	g := rev.Graph
+	e.skipPassiveUploads(ctx, r, g)
 	order, _ := topoOrder(g)
 	preds := map[string][]string{}
 	for _, ed := range g.Edges {
@@ -419,18 +423,7 @@ func (e *engine) advance(ctx context.Context, r *Run) {
 	for {
 		var ready *Node
 		for _, id := range order {
-			st := r.Nodes[id]
-			if st == nil || st.Status != NWartet {
-				continue
-			}
-			ok := true
-			for _, p := range preds[id] {
-				if ps := r.Nodes[p]; ps == nil || (ps.Status != NFertig && ps.Status != NUebersprungen) {
-					ok = false
-					break
-				}
-			}
-			if ok {
+			if nodeReady(r, g, id, preds) {
 				ready = g.node(id)
 				break
 			}
@@ -452,8 +445,65 @@ func (e *engine) advance(ctx context.Context, r *Run) {
 	e.finish(ctx, r, RFertig, "")
 }
 
+// skipPassiveUploads marks camera and folder inputs as skipped on a file
+// upload. They must not run and must not block a downstream node once any
+// incoming edge has delivered a value.
+func (e *engine) skipPassiveUploads(ctx context.Context, r *Run, g Workflow) {
+	if r.FileRef == "" {
+		return
+	}
+	now := time.Now().UTC()
+	var skipped []Node
+	for i := range g.Nodes {
+		n := g.Nodes[i]
+		if !isPassiveTrigger(n.Type) {
+			continue
+		}
+		st := r.Nodes[n.ID]
+		if st == nil || st.Status != NWartet {
+			continue
+		}
+		ended := now
+		st.Status, st.Ended, st.Note = NUebersprungen, &ended, passiveTriggerNote
+		skipped = append(skipped, n)
+	}
+	if len(skipped) == 0 {
+		return
+	}
+	_ = e.save(ctx, r)
+	for _, n := range skipped {
+		e.s.publish(core.Event{Type: "node.skipped", RunID: r.ID, NodeID: n.ID, Status: string(NUebersprungen), Data: map[string]any{"note": passiveTriggerNote, "type": n.Type}})
+	}
+}
+
+// nodeReady reports whether a waiting node may run. Finished and skipped
+// predecessors never block. A still-waiting passive trigger also does not
+// block once at least one incoming edge has already delivered a value.
+func nodeReady(r *Run, g Workflow, id string, preds map[string][]string) bool {
+	st := r.Nodes[id]
+	if st == nil || st.Status != NWartet {
+		return false
+	}
+	delivered := len(inputsFor(r, g, id)) > 0
+	for _, p := range preds[id] {
+		ps := r.Nodes[p]
+		if ps == nil {
+			return false
+		}
+		if ps.Status == NFertig || ps.Status == NUebersprungen {
+			continue
+		}
+		if isPassiveTrigger(ps.Type) && delivered {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
 // inputsFor collects the values for a node's inputs: per input the first
-// delivered value in edge order.
+// delivered value in edge order. Skipped passive triggers contribute nothing,
+// so a later edge (the upload) can still fill the port.
 func inputsFor(r *Run, g Workflow, id string) map[string]blocks.Value {
 	in := map[string]blocks.Value{}
 	for _, ed := range g.Edges {
@@ -477,6 +527,13 @@ func inputsFor(r *Run, g Workflow, id string) map[string]blocks.Value {
 // step runs one node. It returns false if the run must stop (question or error).
 func (e *engine) step(ctx context.Context, r *Run, g Workflow, n *Node) bool {
 	st := r.Nodes[n.ID]
+	if r.FileRef != "" && isPassiveTrigger(n.Type) && st.Status == NWartet {
+		now := time.Now().UTC()
+		st.Status, st.Ended, st.Note = NUebersprungen, &now, passiveTriggerNote
+		_ = e.save(ctx, r)
+		e.s.publish(core.Event{Type: "node.skipped", RunID: r.ID, NodeID: n.ID, Status: string(NUebersprungen), Data: map[string]any{"note": st.Note, "type": n.Type}})
+		return true
+	}
 	b, ok := e.s.reg[n.Type]
 	if !ok {
 		return e.nodeFailed(ctx, r, n.ID, st, fmt.Errorf("Baustein %q gibt es nicht", n.Type))

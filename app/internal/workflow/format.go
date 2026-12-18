@@ -16,7 +16,16 @@ import (
 type Node struct {
 	ID     string         `json:"id"`
 	Type   string         `json:"type"`
+	Group  string         `json:"group,omitempty"`
 	Params map[string]any `json:"params"`
+}
+
+// NodeGroup is a declarative supernode: several nodes share an id so the
+// surface can collapse them (for example the post-processing chain).
+type NodeGroup struct {
+	ID        string `json:"id"`
+	Label     string `json:"label"`
+	Collapsed bool   `json:"collapsed,omitempty"`
 }
 
 type Edge struct {
@@ -27,12 +36,13 @@ type Edge struct {
 func (e Edge) Key() string { return e.From + "->" + e.To }
 
 type Workflow struct {
-	ID      string `json:"id"`
-	DocType string `json:"docType"`
-	Name    string `json:"name"`
-	Version int    `json:"version"`
-	Nodes   []Node `json:"nodes"`
-	Edges   []Edge `json:"edges"`
+	ID      string      `json:"id"`
+	DocType string      `json:"docType"`
+	Name    string      `json:"name"`
+	Version int         `json:"version"`
+	Nodes   []Node      `json:"nodes"`
+	Edges   []Edge      `json:"edges"`
+	Groups  []NodeGroup `json:"groups,omitempty"`
 }
 
 func (w *Workflow) node(id string) *Node {
@@ -125,6 +135,20 @@ func splitPort(s string) (node, port string, ok bool) {
 	return s[:i], s[i+1:], true
 }
 
+// isEntryBlock reports workflow entry blocks. eingang is the required upload;
+// the other two are passive triggers that may fan into the same downstream input.
+func isEntryBlock(t string) bool {
+	switch t {
+	case "eingang", "eingang_kamera", "eingang_ordner":
+		return true
+	}
+	return false
+}
+
+func isPassiveTrigger(t string) bool {
+	return t == "eingang_kamera" || t == "eingang_ordner"
+}
+
 // origin remembers which op last touched a node or edge, so that a violation
 // found on the finished graph can name the op that caused it.
 type origin struct {
@@ -180,7 +204,7 @@ func applyOps(base Workflow, ops []Op) (Workflow, *origin, []Violation) {
 			bad(i, "duplicate_id", n.ID, fmt.Sprintf("Einen Knoten %q gibt es schon.", n.ID))
 			return false
 		}
-		c := Node{ID: n.ID, Type: n.Type, Params: map[string]any{}}
+		c := Node{ID: n.ID, Type: n.Type, Group: n.Group, Params: map[string]any{}}
 		for k, v := range n.Params {
 			c.Params[k] = v
 		}
@@ -391,6 +415,9 @@ func Validate(w Workflow, reg blocks.Registry, org *origin) []Violation {
 			add(Violation{Code: "port_type_mismatch", Op: op, Node: tn, Port: tp, Message: fmt.Sprintf("%s (Typ %s) passt nicht auf %s (Typ %s).", e.From, out.Type, e.To, in.Type)})
 			continue
 		}
+		// Mehrere Kanten auf denselben Eingang sind erlaubt (Fan-in).
+		// Eingang, Kamera und Ordner dürfen gemeinsam auf segmentieren.bild zeigen.
+		// Der Lauf nimmt den ersten gelieferten Wert.
 		fed[e.To] = true
 		next[fn] = append(next[fn], tn)
 		indeg[tn]++
@@ -408,14 +435,16 @@ func Validate(w Workflow, reg blocks.Registry, org *origin) []Violation {
 		}
 	}
 
-	// Einstieg und Erreichbarkeit
-	if entries != 1 {
-		add(Violation{Code: "no_entry", Message: fmt.Sprintf("Ein Workflow braucht genau einen Knoten vom Typ eingang, gefunden: %d.", entries)})
+	// Einstieg und Erreichbarkeit. Mindestens ein Datei-Eingang (eingang),
+	// damit ein Upload immer einen Start hat. Kamera und Ordner sind weitere
+	// Wurzeln und gelten damit als erreichbar, auch ohne Kante vom Upload.
+	if entries < 1 {
+		add(Violation{Code: "no_entry", Message: fmt.Sprintf("Ein Workflow braucht mindestens einen Knoten vom Typ eingang, gefunden: %d.", entries)})
 	} else {
 		reach := map[string]bool{}
 		var stack []string
 		for _, n := range w.Nodes {
-			if n.Type == "eingang" {
+			if isEntryBlock(n.Type) {
 				stack = append(stack, n.ID)
 				reach[n.ID] = true
 			}

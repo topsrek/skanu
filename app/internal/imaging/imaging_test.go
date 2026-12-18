@@ -194,6 +194,30 @@ func load(t testing.TB, name string) image.Image {
 	return img
 }
 
+func TestContrastGrayAndSharpenShadows(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 32, 32))
+	for y := 0; y < 32; y++ {
+		for x := 0; x < 32; x++ {
+			img.Set(x, y, color.RGBA{uint8(20 + x*6), uint8(30 + y*4), 90, 255})
+		}
+	}
+	gray := ContrastGray(img, true, 1.3, false)
+	if gray.Bounds().Dx() != 32 || gray.Bounds().Dy() != 32 {
+		t.Fatalf("Kontrast ändert die Größe: %v", gray.Bounds())
+	}
+	r, g, b, _ := gray.At(10, 10).RGBA()
+	if r != g || g != b {
+		t.Fatalf("ContrastGray ist nicht grau: %d %d %d", r, g, b)
+	}
+	sharp := SharpenShadows(img, true, true)
+	if sharp.Bounds() != img.Bounds() {
+		t.Fatalf("SharpenShadows ändert die Größe: %v", sharp.Bounds())
+	}
+	if Clean(img, CleanOptions{Grayscale: true, Contrast: 1.3, Sharpen: true}) == nil {
+		t.Fatal("Clean liefert nil")
+	}
+}
+
 func TestKette(t *testing.T) {
 	for _, c := range []struct {
 		name string

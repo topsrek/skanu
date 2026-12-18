@@ -16,9 +16,13 @@ import (
 
 func init() {
 	impls["eingang"] = runEingang
+	impls["eingang_kamera"] = runPassiverEingang
+	impls["eingang_ordner"] = runPassiverEingang
 	impls["segmentieren"] = runSegmentieren
 	impls["entzerren"] = runEntzerren
 	impls["bereinigen"] = runBereinigen
+	impls["kontrast"] = runKontrast
+	impls["schaerfen"] = runSchaerfen
 	impls["umrandung_einzeichnen"] = runUmrandung
 }
 
@@ -156,6 +160,12 @@ func runEingang(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 	b := img.Bounds()
 	v.Data = JSON(map[string]any{"width": b.Dx(), "height": b.Dy(), "format": kind, "fileName": in.Meta.FileName})
 	return RunOutput{Outputs: map[string]Value{"bild": v}, Note: fmt.Sprintf("%s gelesen, %d×%d Pixel.", kind, b.Dx(), b.Dy())}, nil
+}
+
+// runPassiverEingang ist der Baustein für Kamera und Ordner. Ein Datei-Upload
+// ruft ihn nicht auf: die Engine markiert den Knoten vorher als übersprungen.
+func runPassiverEingang(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
+	return RunOutput{Note: "Passiver Trigger-Eingang"}, nil
 }
 
 func fullQuad(w, h int) [4][2]float64 {
@@ -323,6 +333,43 @@ func runBereinigen(ctx context.Context, e *Env, in RunInput) (RunOutput, error) 
 		return RunOutput{}, err
 	}
 	return RunOutput{Outputs: map[string]Value{"bild": v}, Note: fmt.Sprintf("Kontrast %.2f.", num(in.Params, "kontrast", 1.3))}, nil
+}
+
+func runKontrast(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
+	img, err := e.loadImage(ctx, in.Inputs["bild"].Ref)
+	if err != nil {
+		return RunOutput{}, err
+	}
+	contrast := num(in.Params, "kontrast", 1.3)
+	out := imaging.ContrastGray(img, flag(in.Params, "graustufen", true), contrast, flag(in.Params, "schwarzweiss", false))
+	v, err := e.storeJPEG(ctx, out, 90)
+	if err != nil {
+		return RunOutput{}, err
+	}
+	return RunOutput{Outputs: map[string]Value{"bild": v}, Note: fmt.Sprintf("Kontrast %.2f.", contrast)}, nil
+}
+
+func runSchaerfen(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
+	img, err := e.loadImage(ctx, in.Inputs["bild"].Ref)
+	if err != nil {
+		return RunOutput{}, err
+	}
+	sharpen := flag(in.Params, "schaerfen", true)
+	shadows := flag(in.Params, "schatten", false)
+	out := imaging.SharpenShadows(img, sharpen, shadows)
+	v, err := e.storeJPEG(ctx, out, 90)
+	if err != nil {
+		return RunOutput{}, err
+	}
+	note := "Geschärft."
+	if shadows && sharpen {
+		note = "Geschärft, Schatten ausgeglichen."
+	} else if shadows {
+		note = "Schatten ausgeglichen."
+	} else if !sharpen {
+		note = "Bild unverändert weitergegeben."
+	}
+	return RunOutput{Outputs: map[string]Value{"bild": v}, Note: note}, nil
 }
 
 // umrandung_einzeichnen: with an outline the document quad is drawn; with

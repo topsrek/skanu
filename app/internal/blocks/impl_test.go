@@ -184,6 +184,93 @@ func makeTestJPEG(t *testing.T) []byte {
 	return b
 }
 
+func TestKontrastUndSchaerfen(t *testing.T) {
+	for _, typ := range []string{"eingang", "eingang_kamera", "eingang_ordner"} {
+		if Specs[typ].Category != "eingang" {
+			t.Fatalf("%s.category = %q", typ, Specs[typ].Category)
+		}
+	}
+	if Specs["kontrast"].Category != "nachbearbeitung" || Specs["schaerfen"].Category != "nachbearbeitung" || Specs["bereinigen"].Category != "nachbearbeitung" {
+		t.Fatal("Nachbearbeitung ohne category")
+	}
+	cam := Specs["eingang_kamera"]
+	if cam.Label != "Kamera-Feed" || len(cam.Inputs) != 0 || cam.Outputs[0].Label != "Aufnahme" {
+		t.Fatalf("eingang_kamera: %+v", cam)
+	}
+	if cam.Param("trigger").Default != "rahmen_stabil" || cam.Param("intervall_s").Default != 3.0 || cam.Param("aktiv").Default != false {
+		t.Fatalf("kamera-params: %+v", cam.Params)
+	}
+	ord := Specs["eingang_ordner"]
+	if ord.Label != "Ordner / Webhook" || ord.Outputs[0].Label != "Datei" || ord.Param("trigger").Default != "neue_datei" || ord.Param("pfad").Default != "/inbox" {
+		t.Fatalf("eingang_ordner: %+v", ord)
+	}
+	if _, ok := Specs["entzerren"]; !ok {
+		t.Fatal("entzerren fehlt")
+	}
+	if _, ok := Specs["bereinigen"]; !ok {
+		t.Fatal("bereinigen fehlt")
+	}
+
+	img := image.NewRGBA(image.Rect(0, 0, 40, 40))
+	for y := 0; y < 40; y++ {
+		for x := 0; x < 40; x++ {
+			img.Set(x, y, color.RGBA{uint8(40 + x*4), uint8(20 + y*3), 180, 255})
+		}
+	}
+	raw, err := imaging.EncodeJPEG(img, 90)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blobs := &memBlobs{}
+	ref, _ := blobs.Put(context.Background(), raw, "image/jpeg")
+	env := &Env{Deps: core.Deps{Blobs: blobs}}
+	in := RunInput{Inputs: map[string]Value{"bild": {Type: TBild, Ref: ref}}, Params: map[string]any{"graustufen": true, "kontrast": 1.6, "schwarzweiss": false}}
+	out, err := runKontrast(context.Background(), env, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Outputs["bild"].Type != TBild || out.Outputs["bild"].Ref == "" || !strings.Contains(out.Note, "Kontrast") {
+		t.Fatalf("kontrast: %+v", out)
+	}
+	jpg, _, err := blobs.Get(context.Background(), out.Outputs["bild"].Ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := imaging.Decode(jpg, "image/jpeg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rr, gg, bb, _ := got.At(8, 8).RGBA()
+	delta := func(a, b uint32) uint32 {
+		if a > b {
+			return a - b
+		}
+		return b - a
+	}
+	if delta(rr, gg) > 800 || delta(gg, bb) > 800 {
+		t.Fatalf("kontrast liefert kein Graustufenbild: %d %d %d", rr, gg, bb)
+	}
+	in.Inputs["bild"] = out.Outputs["bild"]
+	in.Params = map[string]any{"schaerfen": true, "schatten": false}
+	sharp, err := runSchaerfen(context.Background(), env, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sharp.Outputs["bild"].Ref == "" || sharp.Note != "Geschärft." {
+		t.Fatalf("schaerfen: %+v", sharp)
+	}
+	passive, err := runPassiverEingang(context.Background(), env, RunInput{Params: map[string]any{"aktiv": false}})
+	if err != nil || passive.Note != "Passiver Trigger-Eingang" || len(passive.Outputs) != 0 {
+		t.Fatalf("passiver Eingang: %+v %v", passive, err)
+	}
+	reg := New(core.Deps{Blobs: blobs})
+	for _, typ := range []string{"eingang_kamera", "eingang_ordner", "kontrast", "schaerfen", "bereinigen"} {
+		if reg[typ] == nil {
+			t.Fatalf("Registry ohne %s", typ)
+		}
+	}
+}
+
 func TestRunFelderShortOCRSendsImage(t *testing.T) {
 	var sawImageOnExtract bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

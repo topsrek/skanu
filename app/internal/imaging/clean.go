@@ -15,6 +15,16 @@ type CleanOptions struct {
 	Shadows    bool // Schattenausgleich (Hintergrund weich schätzen, dividieren)
 }
 
+// ContrastGray wendet nur Graustufen, Kontrastspreizung und optionales Schwarzweiß an.
+func ContrastGray(img image.Image, grayscale bool, contrast float64, blackWhite bool) image.Image {
+	return Clean(img, CleanOptions{Grayscale: grayscale, Contrast: contrast, BlackWhite: blackWhite})
+}
+
+// SharpenShadows schärft und gleicht optional Schatten aus, ohne Kontrast oder Graustufen.
+func SharpenShadows(img image.Image, sharpen, shadows bool) image.Image {
+	return Clean(img, CleanOptions{Sharpen: sharpen, Shadows: shadows})
+}
+
 // Clean bereinigt eine Kopie: Schatten → Graustufen → Kontrast → Schärfen → Schwarzweiß.
 func Clean(img image.Image, o CleanOptions) image.Image {
 	n := dimg.Clone(img)

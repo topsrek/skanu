@@ -404,7 +404,12 @@ func isHighParam(name string) bool {
 
 // assessRisk classifies a change request as "niedrig" or "hoch" (contract section 8).
 func (s *Service) assessRisk(before, after Workflow, ops []Op) string {
-	lowType := func(t string) bool { return t == "rueckfrage" || t == "bereinigen" }
+	// Parameter an Kontrast und Schärfen sind wie Bereinigen niedriges Risiko.
+	// remove_node bleibt hoch; fehlt danach der Pflicht-Eingang, lehnt Validate
+	// den Auftrag vorher als ungültig ab (no_entry).
+	lowType := func(t string) bool {
+		return t == "rueckfrage" || t == "bereinigen" || t == "kontrast" || t == "schaerfen"
+	}
 	highType := func(t string) bool { return t == "ablegen" || t == "schema_pruefen" }
 	typeOf := func(id string) string {
 		if n := after.node(id); n != nil {

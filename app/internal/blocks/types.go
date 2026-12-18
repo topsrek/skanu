@@ -43,6 +43,7 @@ type BlockSpec struct {
 	Type        string      `json:"type"`
 	Label       string      `json:"label"`
 	Description string      `json:"description"`
+	Category    string      `json:"category,omitempty"` // eingang | nachbearbeitung | analyse | mensch | ablage
 	Inputs      []Port      `json:"inputs"`
 	Outputs     []Port      `json:"outputs"`
 	Params      []ParamSpec `json:"params"`

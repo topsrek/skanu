@@ -14,11 +14,15 @@ func startGraph(id, name string, kontrast, schwelle float64, mitTyp bool, frage 
 	if mitTyp || id == "sonstiges" {
 		schema = "auto" // der Typ kommt aus der Vorstufe oder aus der Antwort des Nutzers
 	}
+	w.Groups = []NodeGroup{{ID: "nachbearbeitung", Label: "Nachbearbeitung", Collapsed: true}}
 	w.Nodes = []Node{
 		{ID: "eingang", Type: "eingang", Params: map[string]any{}},
+		{ID: "eingang_kamera", Type: "eingang_kamera", Params: map[string]any{"aktiv": false}},
+		{ID: "eingang_ordner", Type: "eingang_ordner", Params: map[string]any{"aktiv": false}},
 		{ID: "segmentieren", Type: "segmentieren", Params: map[string]any{"modell": "auto"}},
-		{ID: "entzerren", Type: "entzerren", Params: map[string]any{}},
-		{ID: "bereinigen", Type: "bereinigen", Params: map[string]any{"kontrast": kontrast, "graustufen": true}},
+		{ID: "entzerren", Type: "entzerren", Group: "nachbearbeitung", Params: map[string]any{}},
+		{ID: "kontrast", Type: "kontrast", Group: "nachbearbeitung", Params: map[string]any{"kontrast": kontrast, "graustufen": true, "schwarzweiss": false}},
+		{ID: "schaerfen", Type: "schaerfen", Group: "nachbearbeitung", Params: map[string]any{"schaerfen": true, "schatten": false}},
 		{ID: "umrandung", Type: "umrandung_einzeichnen", Params: map[string]any{"farbe": "#E4572E"}},
 		{ID: "text", Type: "text_erkennen", Params: map[string]any{"sprache": "de", "provider": "liquid"}},
 	}
@@ -33,28 +37,31 @@ func startGraph(id, name string, kontrast, schwelle float64, mitTyp bool, frage 
 	)
 	e := func(from, to string) { w.Edges = append(w.Edges, Edge{From: from, To: to}) }
 	e("eingang.bild", "segmentieren.bild")
+	e("eingang_kamera.bild", "segmentieren.bild")
+	e("eingang_ordner.bild", "segmentieren.bild")
 	e("eingang.bild", "entzerren.bild")
 	e("segmentieren.umriss", "entzerren.umriss")
 	e("eingang.bild", "umrandung.bild")
 	e("segmentieren.umriss", "umrandung.umriss")
-	e("entzerren.bild", "bereinigen.bild")
-	e("bereinigen.bild", "text.bild")
+	e("entzerren.bild", "kontrast.bild")
+	e("kontrast.bild", "schaerfen.bild")
+	e("schaerfen.bild", "text.bild")
 	if mitTyp {
 		e("text.text", "typ.text")
-		e("bereinigen.bild", "typ.bild")
+		e("schaerfen.bild", "typ.bild")
 		e("typ.typ", "felder.typ")
 	}
 	e("text.text", "felder.text")
-	e("bereinigen.bild", "felder.bild")
+	e("schaerfen.bild", "felder.bild")
 	e("felder.sicher", "umrandung.felder")
 	e("felder.unsicher", "umrandung.felder")
 	e("felder.sicher", "pruefen.felder")
 	e("felder.unsicher", "rueckfrage.felder")
-	e("bereinigen.bild", "rueckfrage.bild")
+	e("schaerfen.bild", "rueckfrage.bild")
 	e("rueckfrage.felder", "pruefen.felder")
 	e("pruefen.felder", "ablegen.felder")
 	e("eingang.bild", "ablegen.original")
-	e("bereinigen.bild", "ablegen.bereinigt")
+	e("schaerfen.bild", "ablegen.bereinigt")
 	e("umrandung.bild", "ablegen.markiert")
 	e("text.text", "ablegen.text")
 	return w
