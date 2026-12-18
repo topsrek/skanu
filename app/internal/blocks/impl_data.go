@@ -229,9 +229,19 @@ func runTyp(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 func runTypWeiche(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 	if dt := strings.TrimSpace(in.Meta.DocType); dt != "" {
 		port := givenTypePort(dt)
-		td := TypeData{DocType: port, Confidence: 1, Provider: "vorgabe"}
-		return RunOutput{Outputs: map[string]Value{port: {Type: TTyp, Data: JSON(td)}}, DocType: port,
-			Note: fmt.Sprintf("Typ %s wurde vorgegeben.", port)}, nil
+		docType := port
+		if port == FallbackType {
+			if types, err := e.typeList(ctx); err == nil {
+				for _, t := range types {
+					if strings.EqualFold(t.ID, dt) {
+						docType = t.ID
+					}
+				}
+			}
+		}
+		td := TypeData{DocType: docType, Confidence: 1, Provider: "vorgabe"}
+		return RunOutput{Outputs: map[string]Value{port: {Type: TTyp, Data: JSON(td)}}, DocType: docType,
+			Note: fmt.Sprintf("Typ %s wurde vorgegeben.", docType)}, nil
 	}
 	td, note, err := classifyDocument(ctx, e, in)
 	if err != nil {
@@ -239,6 +249,12 @@ func runTypWeiche(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 	}
 	if td.DocType != "" && coreDocTypes[td.DocType] {
 		return RunOutput{Outputs: map[string]Value{td.DocType: {Type: TTyp, Data: JSON(td)}}, DocType: td.DocType, Note: note}, nil
+	}
+	if td.DocType != "" {
+		// Ein vom Schema-Kurator angelegter Typ läuft über den Sammelast
+		// „sonstiges“, behält aber seinen eigenen Typ und damit sein Schema.
+		return RunOutput{Outputs: map[string]Value{"sonstiges": {Type: TTyp, Data: JSON(td)}}, DocType: td.DocType,
+			Note: note + " Eigener Typ, Felder über den Sammelast."}, nil
 	}
 	if td.DocType != "" && td.Guess == "" {
 		td.Guess = td.DocType
@@ -261,6 +277,13 @@ func (e *Env) schema(ctx context.Context, docType string) (core.KBSchema, error)
 // fields above the threshold → output "sicher", else "unsicher".
 func runFelder(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 	docType := str(in.Params, "schema", "auto")
+	if docType == FallbackType {
+		// Am Sammelast gilt ein eigener, später angelegter Typ vor „sonstiges“.
+		var td TypeData
+		if v, ok := in.Inputs["typ"]; ok && json.Unmarshal(v.Data, &td) == nil && td.DocType != "" && !coreDocTypes[td.DocType] {
+			docType = td.DocType
+		}
+	}
 	if docType == "auto" {
 		docType = ""
 		var td TypeData
@@ -1006,6 +1029,13 @@ func runAblegen(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 			}
 		}
 	} else if existing, err := e.Deps.KB.GetDocument(ctx, docID); err == nil {
+		if existing.Type == nil || *existing.Type != docType {
+			// Neu-Erfassung mit anderem Typ: Typ und Titel des Dokuments nachziehen.
+			t := title(f, in.Meta.FileName)
+			if err := e.Deps.KB.PatchDocument(ctx, docID, &t, &docType); err != nil {
+				return RunOutput{}, fmt.Errorf("Typ des Dokuments ließ sich nicht ändern: %w", err)
+			}
+		}
 		for k, list := range existing.Renditions {
 			if len(list) > 0 {
 				existingRenditions[k] = true

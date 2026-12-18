@@ -30,7 +30,8 @@ const (
 
 // ScanFunc startet einen Lauf für eine Datei, die schon in der Zwischenablage liegt.
 // Rückgabe ist die Lauf-ID.
-type ScanFunc func(ctx context.Context, fileRef, mime, fileName, docType, abteilung, mitarbeiter string) (string, error)
+// docID names the existing document; the run then updates it instead of filing a new one.
+type ScanFunc func(ctx context.Context, docID, fileRef, mime, fileName, docType, abteilung, mitarbeiter string) (string, error)
 
 // OriginalSource lädt eine Bildfassung aus der Wissensbasis.
 type OriginalSource interface {
@@ -466,7 +467,13 @@ func (s *Service) scan(ctx context.Context, opt runOpt) (RunResult, error) {
 			break
 		}
 		runCtx := core.WithReason(core.WithActor(ctx, opt.Actor), reason)
-		id, err := s.start(runCtx, ref, mime, fileNameOf(d), typeOf(d), "", "")
+		// Belege im Sammeltyp „sonstiges“ bestimmt das Modell neu: Inzwischen
+		// kann es dafür einen eigenen Typ geben.
+		given := typeOf(d)
+		if given == "sonstiges" {
+			given = ""
+		}
+		id, err := s.start(runCtx, d.ID, ref, mime, fileNameOf(d), given, "", "")
 		if err != nil {
 			if res.Started == 0 {
 				return RunResult{}, errors.New("Der Lauf ließ sich nicht starten.")

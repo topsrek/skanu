@@ -37,7 +37,7 @@ func (s *Service) buildAgents() []*Agent {
 			Description: "Prüft unbekannte Felder und neue Typen gegen das Schema und schlägt Ergänzungen und Umbenennungen vor. Ändert selbst nichts und löscht nie.",
 			System:      promptKurator,
 			Trigger:     []string{"Knopf „Schema prüfen“", "Dokument mit unbekannten Feldern abgelegt", "Decision-Gate (d1.3-ultra) ab Sicherheit 0,65"},
-			Tools:       []Tool{s.toolKBSchema(), s.toolKBUnbekannteFelder(), s.toolKBDokumentLesen(), s.toolSchemaAenderung()},
+			Tools:       []Tool{s.toolKBSchema(), s.toolKBSuchen(), s.toolKBUnbekannteFelder(), s.toolKBDokumentLesen(), s.toolSchemaAenderung()},
 		},
 		{
 			Name:        agentExport,

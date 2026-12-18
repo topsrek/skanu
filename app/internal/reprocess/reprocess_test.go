@@ -371,7 +371,7 @@ type startCall struct {
 	fileRef, mime, fileName, docType string
 }
 
-func (r *recStart) call(ctx context.Context, fileRef, mime, fileName, docType, _, _ string) (string, error) {
+func (r *recStart) call(ctx context.Context, _, fileRef, mime, fileName, docType, _, _ string) (string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.calls = append(r.calls, startCall{fileRef, mime, fileName, docType})

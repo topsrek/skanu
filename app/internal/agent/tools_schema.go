@@ -11,10 +11,10 @@ import (
 	"skanu/app/internal/llm"
 )
 
-// Schema-Kurator: Vorschläge für das Datenschema. Der Agent selbst hat nur
-// lesende Werkzeuge auf die Wissensbasis; geschrieben wird allein beim
-// Annehmen eines Vorschlags (applySchema), mit Urheber und Begründung im
-// Kontext. Löschen und Zusammenlegen gibt es nicht.
+// Schema-Kurator: Änderungen am Datenschema. Einen neuen Dokumenttyp legt der
+// Agent selbst an (nur hinzufügend); Feldänderungen bleiben Vorschläge, die
+// erst beim Annehmen geschrieben werden (applySchema). Beides mit Urheber und
+// Begründung im Kontext. Löschen und Zusammenlegen gibt es nicht.
 
 type schemaField struct {
 	Feld     string `json:"feld"`
@@ -237,7 +237,7 @@ func (s *Service) toolSchemaAenderung() Tool {
 			Description: "Schlägt eine Änderung am Schema eines Dokumententyps vor. Operationen (art): " +
 				"feld_hinzufuegen {feld, label, datentyp, pflicht}, feld_umbenennen {von, nach}, " +
 				"typ_anlegen {typ, label, neue_felder[]} (allein in einem Vorschlag). Datentypen: text, zahl, datum, betrag. " +
-				"Jeder Vorschlag gilt erst, wenn der Nutzer ihn bestätigt. " +
+				"typ_anlegen wird sofort angewendet und protokolliert; Feldänderungen gelten erst, wenn der Nutzer sie bestätigt. " +
 				"Felder löschen ist nicht möglich.",
 			Parameters: schema(`{"type":"object","properties":{
 				"typ":{"type":"string","description":"Dokumententyp, z. B. rechnung"},
@@ -281,6 +281,26 @@ func (s *Service) toolSchemaAenderung() Tool {
 				return nil, "", fmt.Errorf("Für den Typ „%s“ wartet schon der Vorschlag %s auf eine Entscheidung.", target, open)
 			}
 
+			if plan.NewType != nil {
+				// Einen neuen Typ legt der Kurator selbst an: Das fügt nur hinzu,
+				// löscht und ändert nichts Bestehendes. Urheber, Begründung und
+				// Belege stehen im Protokoll, der Vorschlag wird als angenommen geführt.
+				if err := s.applySchema(ctx, order, "agent:"+rc.Agent, a.Grund); err != nil {
+					return nil, "", err
+				}
+				p, err := s.propose(ctx, rc, Proposal{
+					Kind: "schema", Target: target, Reason: a.Grund, Evidence: a.Belege,
+					Payload: mustJSON(order), Diff: mustJSON(plan.Diff),
+				}, true)
+				if err != nil {
+					return nil, "", err
+				}
+				return map[string]any{
+						"status": "angelegt", "vorschlag_id": p.ID, "typ": target, "aenderung": plan.Diff,
+						"hinweis": "Der Typ ist angelegt. Neue Dokumente dieser Art werden ab jetzt so erkannt.",
+					},
+					fmt.Sprintf("Typ %s angelegt", target), nil
+			}
 			p, err := s.propose(ctx, rc, Proposal{
 				Kind: "schema", Target: target, Reason: a.Grund, Evidence: a.Belege,
 				Payload: mustJSON(order), Diff: mustJSON(plan.Diff),

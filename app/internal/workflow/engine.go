@@ -202,9 +202,19 @@ func (s *Service) StartScan(ctx context.Context, fileRef, mime, fileName, docTyp
 	return s.eng.start(ctx, fileRef, mime, fileName, docType, abteilung, mitarbeiter, scanOrigin{})
 }
 
+// StartRescan works on the original of an existing document again. ablegen
+// then updates that document (fields, images, type) instead of filing a copy.
+func (s *Service) StartRescan(ctx context.Context, docID, fileRef, mime, fileName, docType, abteilung, mitarbeiter string) (*Run, error) {
+	if s == nil || s.eng == nil {
+		return nil, errors.New("Die Workflow-Engine fehlt.")
+	}
+	return s.eng.start(ctx, fileRef, mime, fileName, docType, abteilung, mitarbeiter, scanOrigin{DocID: docID})
+}
+
 // scanOrigin carries optional upload metadata from the browser or a folder drop.
 type scanOrigin struct {
 	Quelle, OriginalPfad, GeraetOS, DateiGeaendert string
+	DocID                                          string
 }
 
 // start creates the run record and works on it in the background.
@@ -213,7 +223,8 @@ func (e *engine) start(ctx context.Context, fileRef, mime, fileName, docType, ab
 		FileName: fileName, FileRef: fileRef, FileMime: mime, StartedAt: time.Now().UTC(),
 		Abteilung: strings.TrimSpace(abteilung), Mitarbeiter: strings.TrimSpace(mitarbeiter),
 		Quelle: strings.TrimSpace(origin.Quelle), OriginalPfad: strings.TrimSpace(origin.OriginalPfad),
-		GeraetOS: strings.TrimSpace(origin.GeraetOS), DateiGeaendert: strings.TrimSpace(origin.DateiGeaendert)}
+		GeraetOS: strings.TrimSpace(origin.GeraetOS), DateiGeaendert: strings.TrimSpace(origin.DateiGeaendert),
+		DocID: strings.TrimSpace(origin.DocID)}
 	if err := e.save(ctx, r); err != nil {
 		return nil, err
 	}

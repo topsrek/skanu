@@ -164,8 +164,8 @@ func main() {
 	defer stop()
 
 	if _, err := reprocess.Register(mux, deps, reprocess.Options{
-		Start: func(ctx context.Context, fileRef, mime, fileName, docType, abteilung, mitarbeiter string) (string, error) {
-			run, err := wf.StartScan(ctx, fileRef, mime, fileName, docType, abteilung, mitarbeiter)
+		Start: func(ctx context.Context, docID, fileRef, mime, fileName, docType, abteilung, mitarbeiter string) (string, error) {
+			run, err := wf.StartRescan(ctx, docID, fileRef, mime, fileName, docType, abteilung, mitarbeiter)
 			if err != nil {
 				return "", err
 			}
