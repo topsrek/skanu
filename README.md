@@ -126,13 +126,15 @@ Four agents. The tool list is fixed in Go. Any other name is rejected by the loo
 | Agent | Decides | Tools | Writes? |
 | --- | --- | --- | --- |
 | Workflow analyst | a version of workflow `standard`, otherwise of the type | `laeufe_statistik`, `rueckfragen_lesen`, `workflow_lesen`, `bausteine_auflisten`, `workflow_aenderung_beantragen` | Yes, through the change API. High risk only after confirmation |
-| Schema curator | a proposal for fields and types | `kb_schema`, `kb_unbekannte_felder`, `kb_dokument_lesen`, `schema_aenderung_vorschlagen` | No. Proposal only. On accept, the analyst is started |
+| Schema curator | new document types, and proposals for fields | `kb_schema`, `kb_suchen`, `kb_unbekannte_felder`, `kb_dokument_lesen`, `schema_aenderung_vorschlagen` | A new type (additive, nothing changed or deleted) is created at once and logged with author, reason and evidence. Field additions and renames stay proposals until a person accepts; on accept, the analyst is started |
 | Export advisor | a proposal for an export template | `kb_schema`, `kb_auswerten`, `export_vorlagen_lesen`, `export_vorlage_vorschlagen` | No. Creates a draft, no file |
 | Document chat | an answer with citations | `kb_schema`, `kb_suchen`, `kb_dokument_lesen`, `kb_auswerten` | No. Read only |
 
 The engine decides without an agent: whether `standard` runs, which `typ_weiche` output fires, `sicher` or `unsicher` on the fields, a pause in `rueckfrage` and in the check branches, fallback `sonstiges`. If `standard` is missing, the prelude `typ_bestimmen` picks the type before a version is fixed.
 
 Risk of a workflow change: [`assessRisk`](app/internal/workflow/changes.go). Lowering a threshold, changing `schema`, `provider` or `modell`, removing a node, a new edge between ordinary nodes, and almost every new node except question, contrast, sharpen and clean, count as high. `set_params` on `blockierend` on a check branch is low. An agent at high risk receives `needs_confirmation` and a proposal ([`app/internal/agent/proposals.go`](app/internal/agent/proposals.go)).
+
+Example from the live run: a flight booking confirmation (`flug.pdf`) first landed in `sonstiges`. The curator read it, created the type `buchungsbestaetigung` with 14 fields ([`app/internal/agent/tools_schema.go`](app/internal/agent/tools_schema.go)). The classifier offers every knowledge-base type, so the next upload of the same PDF was routed as `buchungsbestaetigung` (confidence 0.98) and all 14 fields were read, including the total price. Re-capture updates the existing document instead of filing a copy.
 
 The decision gate itself does not edit the workflow. It only chooses whether the analyst or the curator should run, and that choice is an audit entry.
 
@@ -223,6 +225,16 @@ Measured on 18 Dec 2026 against the live unified `standard` pipeline (89 structu
 | **Bulk import**, `TestBulkImportSpeed` | **3,000 documents in 51 ms**, FTS5 index & SHA-256 hash chain intact |
 | **IBAN Mod-97 & live AT receipt** | `DE89 3704 0044 0532 0130 00` passes; invalid check digits halt (`iban_ungueltig`) at 0 API cost. Real Austrian receipt `07_kassenbon_de.jpg` extracted 17 fields (incl. line items, UID, RKSV code) in one call and produced a 108 KB `%PDF-1.4` export |
 
+## How we built it
+
+skanu was built during the hackathon window on 18 Dec 2026 by one person steering a tree of coding agents in T3 Code. The agents talked to each other through T3 threads; the plan, contracts and reviews they worked from are in the repo.
+
+- **Grok Build (`grok-4.7`) did most of the building after 13:30.** The backend and workflow leads were moved to Grok Build, and Grok Build threads implemented the unified pipeline and its check branches, the extended fields and receipt line items, the MCP vision check, the bulk import, the decision gate, EXIF provenance, “not on document” fields, re-capture with schedules, the mobile camera PWA, the chat analytics, the English UI with five languages, and this README. Rules for it live in [`.cursor/rules/`](.cursor/rules/) and [`AGENTS.md`](AGENTS.md); [`.cursor/mcp.json`](.cursor/mcp.json) points it at the knowledge-base MCP server of a running instance.
+- **A coordinator thread (Claude)** wrote the plan ([`PLAN.md`](PLAN.md)), froze the interfaces ([`docs/contracts/api.md`](docs/contracts/api.md)) and the shared Go types ([`app/internal/core/core.go`](app/internal/core/core.go)), and launched and steered the other threads ([`docs/THREADS.md`](docs/THREADS.md)).
+- **Research threads** decided workflow format, storage, agent design and the vision model before code was written ([`docs/research/`](docs/research/)).
+- **Gemini Neon reviewed independently**: contract, backend, workflow engine, web and a final acceptance pass, each finding with file and line ([`docs/reviews/`](docs/reviews/)). Findings marked “fix before submission” went back to the building threads.
+- **Commits** were pushed in small steps per area (`kb/`, `app/`, `web/`, `docs/`) throughout the day.
+
 ## Limits
 
-One shared Basic-auth pair, plus initials in the audit log. The mobile scanner is an installable page at `/mobile` (German `/mobil` redirects), not a native app, and the camera block stays passive. Models are hosted. The addresses are replaceable. PDF page 1 becomes the image. The page count is checked by `seiten_pruefen`. Export is a file or an HTML report, not a booking line in the target system. `regel_weiche` is in the registry and waits for a version through the change API.
+One shared Basic-auth pair, plus initials in the audit log. The mobile scanner is an installable page at `/mobile` (German `/mobil` redirects), not a native app, and the camera block stays passive. Models are hosted. The addresses are replaceable. For a PDF, page 1 becomes the stored image; the side panels render the other pages from the uploaded file, and its text layer is read from the first three pages. The page count is checked by `seiten_pruefen`. Export is a file or an HTML report, not a booking line in the target system. `regel_weiche` is in the registry and waits for a version through the change API.
