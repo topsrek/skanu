@@ -40,4 +40,4 @@ Jeder Thread 채ndert nur sein Verzeichnis. Schnittstellen in `docs/contracts/` �
 
 ## Commits
 
-Der Koordinator committet und pusht gesammelt, klein und oft, je Verzeichnis mit einer Zeile, die sagt, was jetzt geht. Andere Threads committen nicht.
+Jede Leitung (B0 f체r `kb/` und `app/`, W0 f체r Workflow, Bausteine und Bildverarbeitung in `app/internal/`, F0 f체r `web/`) committet und pusht ihren Bereich selbst, klein und oft, mit einer Zeile, die sagt, was jetzt geht. Dabei nur die eigenen Dateien angeben (`git add <pfad>`), nie `git add -A`. Arbeiter-Threads committen nicht; ihre Leitung 체bernimmt das. Der Koordinator committet `docs/`, die Regeldateien und alles im Repo-Root. Gepusht wird nach `github` und `origin`.
