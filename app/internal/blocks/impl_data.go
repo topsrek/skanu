@@ -17,6 +17,7 @@ import (
 func init() {
 	impls["text_erkennen"] = runText
 	impls["typ_bestimmen"] = runTyp
+	impls["typ_weiche"] = runTypWeiche
 	impls["felder_auslesen"] = runFelder
 	impls["rueckfrage"] = runRueckfrage
 	impls["schema_pruefen"] = runPruefen
@@ -152,25 +153,32 @@ func (e *Env) typeList(ctx context.Context) ([]core.KBType, error) {
 }
 
 var typeHints = map[string]string{
-	"rechnung":  "Rechnung, Gutschrift oder Abrechnung eines Lieferanten mit Rechnungsnummer, Netto, Umsatzsteuer und Bruttobetrag",
-	"kassenbon": "Kassenbon oder Quittung aus einem Geschäft, schmal, mit Uhrzeit und Zahlungsart",
-	"brief":     "Brief oder Schreiben mit Absender, Betreff und Fließtext",
-	"sonstiges": "Formular, Tabelle, Angebot, Kostenvoranschlag, Vertrag, Dienstplan, Lieferschein, Ausweis oder sonstiges Dokument",
+	"rechnung":  "Rechnung, Invoice, Facture, Fattura, Gutschrift oder Abrechnung eines Lieferanten mit Rechnungsnummer, Netto, Umsatzsteuer/VAT und Bruttobetrag/Total",
+	"kassenbon": "Kassenbon, Quittung, Receipt, Ticket de caisse oder Kassenzettel aus einem Geschäft oder Restaurant, oft schmal, mit Artikeln, Uhrzeit und Zahlungsart",
+	"brief":     "Brief, Letter, Schreiben, Behördenbrief, Mahnung oder Mitteilung mit Absender, Empfänger, Betreff und Fließtext",
+	"sonstiges": "Formular, Tabelle, Angebot, Offer, Quote, Kostenvoranschlag, Vertrag, Contract, Lieferschein, Dienstplan, Ausweis oder sonstiges Dokument",
 }
 
-// typ_bestimmen: ask the model which type of the knowledge base the document
-// is. Below the threshold the type stays empty and DocType carries nothing.
-func runTyp(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
-	deliver := func(t TypeData, note string) (RunOutput, error) {
-		return RunOutput{Outputs: map[string]Value{"typ": {Type: TTyp, Data: JSON(t)}}, DocType: t.DocType, Note: note}, nil
+var coreDocTypes = map[string]bool{"rechnung": true, "kassenbon": true, "brief": true, "sonstiges": true}
+
+func givenTypePort(docType string) string {
+	dt := strings.ToLower(strings.TrimSpace(docType))
+	if coreDocTypes[dt] {
+		return dt
 	}
+	return "sonstiges"
+}
+
+// classifyDocument asks the model which knowledge-base type the document is.
+// Below the threshold DocType stays empty. A missing key does not return an error.
+func classifyDocument(ctx context.Context, e *Env, in RunInput) (TypeData, string, error) {
 	c := e.liquid()
 	if c == nil {
-		return deliver(TypeData{Provider: "keiner"}, "Kein Liquid-Schlüssel hinterlegt, Typ nicht bestimmt.")
+		return TypeData{Provider: "keiner"}, "Kein Liquid-Schlüssel hinterlegt, Typ nicht bestimmt.", nil
 	}
 	types, err := e.typeList(ctx)
 	if err != nil {
-		return deliver(TypeData{Provider: "liquid"}, "Typen der Wissensbasis nicht lesbar: "+err.Error())
+		return TypeData{Provider: "liquid"}, "Typen der Wissensbasis nicht lesbar: " + err.Error(), nil
 	}
 	criteria := map[string]string{}
 	for _, t := range types {
@@ -185,26 +193,61 @@ func runTyp(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 	if ref := in.Inputs["bild"].Ref; ref != "" {
 		img, err := e.loadImage(ctx, ref)
 		if err != nil {
-			return RunOutput{}, err
+			return TypeData{}, "", err
 		}
 		jpg, err = modelJPEG(img)
 		if err != nil {
-			return RunOutput{}, err
+			return TypeData{}, "", err
 		}
 	}
 	if text == "" && jpg == nil {
-		return deliver(TypeData{Provider: "liquid"}, "Weder Text noch Bild, Typ nicht bestimmt.")
+		return TypeData{Provider: "liquid"}, "Weder Text noch Bild, Typ nicht bestimmt.", nil
 	}
 	typ, conf, probs, err := c.Classify(ctx, text, jpg, criteria)
 	if err != nil {
-		return deliver(TypeData{Provider: "liquid"}, "Typ nicht bestimmt: "+err.Error())
+		return TypeData{Provider: "liquid"}, "Typ nicht bestimmt: " + err.Error(), nil
 	}
 	td := TypeData{Confidence: conf, Probabilities: probs, Provider: "liquid", Guess: typ}
 	if conf >= num(in.Params, "schwelle", 0.6) {
 		td.DocType = typ
-		return deliver(td, fmt.Sprintf("Typ %s mit Sicherheit %.2f.", typ, conf))
+		return td, fmt.Sprintf("Typ %s mit Sicherheit %.2f.", typ, conf), nil
 	}
-	return deliver(td, fmt.Sprintf("Typ unsicher (%s mit %.2f).", typ, conf))
+	return td, fmt.Sprintf("Typ unsicher (%s mit %.2f).", typ, conf), nil
+}
+
+// typ_bestimmen: ask the model which type of the knowledge base the document
+// is. Below the threshold the type stays empty and DocType carries nothing.
+func runTyp(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
+	td, note, err := classifyDocument(ctx, e, in)
+	if err != nil {
+		return RunOutput{}, err
+	}
+	return RunOutput{Outputs: map[string]Value{"typ": {Type: TTyp, Data: JSON(td)}}, DocType: td.DocType, Note: note}, nil
+}
+
+// typ_weiche fills exactly one type port. A type named at upload skips the model.
+func runTypWeiche(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
+	if dt := strings.TrimSpace(in.Meta.DocType); dt != "" {
+		port := givenTypePort(dt)
+		td := TypeData{DocType: port, Confidence: 1, Provider: "vorgabe"}
+		return RunOutput{Outputs: map[string]Value{port: {Type: TTyp, Data: JSON(td)}}, DocType: port,
+			Note: fmt.Sprintf("Typ %s wurde vorgegeben.", port)}, nil
+	}
+	td, note, err := classifyDocument(ctx, e, in)
+	if err != nil {
+		return RunOutput{}, err
+	}
+	if td.DocType != "" && coreDocTypes[td.DocType] {
+		return RunOutput{Outputs: map[string]Value{td.DocType: {Type: TTyp, Data: JSON(td)}}, DocType: td.DocType, Note: note}, nil
+	}
+	if td.DocType != "" && td.Guess == "" {
+		td.Guess = td.DocType
+	}
+	td.DocType = ""
+	if note == "" {
+		note = "Typ unsicher."
+	}
+	return RunOutput{Outputs: map[string]Value{"unsicher": {Type: TTyp, Data: JSON(td)}}, Note: note}, nil
 }
 
 func (e *Env) schema(ctx context.Context, docType string) (core.KBSchema, error) {
@@ -679,24 +722,217 @@ func runPruefen(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 	return RunOutput{Outputs: map[string]Value{"felder": {Type: TFelder, Data: JSON(out)}}, DocType: docType, Note: note + "."}, nil
 }
 
+func fieldVal(f Fields, keys ...string) string {
+	for _, k := range keys {
+		if v := strings.TrimSpace(f.Fields[k].Value); v != "" {
+			return oneLine(v)
+		}
+	}
+	return ""
+}
+
+func oneLine(s string) string {
+	s = strings.Join(strings.Fields(strings.ReplaceAll(s, "\r\n", " ")), " ")
+	if r := []rune(s); len(r) > 180 {
+		return string(r[:179]) + "…"
+	}
+	return s
+}
+
+func germanDate(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) >= 10 && s[4] == '-' && s[7] == '-' {
+		return s[8:10] + "." + s[5:7] + "." + s[0:4]
+	}
+	return oneLine(s)
+}
+
+func prettyInvoice(nr string) string {
+	nr = oneLine(nr)
+	if nr == "" {
+		return ""
+	}
+	for _, r := range nr {
+		if (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') {
+			return nr
+		}
+	}
+	return "RE-" + nr
+}
+
+func currencySymbol(c string) string {
+	switch strings.ToUpper(strings.TrimSpace(c)) {
+	case "EUR":
+		return "€"
+	case "CHF":
+		return "CHF"
+	case "USD":
+		return "$"
+	case "GBP":
+		return "£"
+	case "":
+		return ""
+	default:
+		return strings.ToUpper(strings.TrimSpace(c))
+	}
+}
+
+func formatAmountDE(raw, currency string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	neg := strings.HasPrefix(raw, "-")
+	raw = strings.TrimPrefix(raw, "-")
+	raw = strings.TrimPrefix(raw, "+")
+	intPart, frac, ok := strings.Cut(raw, ".")
+	if !ok {
+		frac = "00"
+	}
+	if intPart == "" {
+		intPart = "0"
+	}
+	for _, r := range intPart + frac {
+		if r < '0' || r > '9' {
+			return ""
+		}
+	}
+	if len(frac) == 1 {
+		frac += "0"
+	}
+	if len(frac) > 2 {
+		frac = frac[:2]
+	}
+	var b strings.Builder
+	if neg {
+		b.WriteByte('-')
+	}
+	for i := range intPart {
+		if i > 0 && (len(intPart)-i)%3 == 0 {
+			b.WriteByte('.')
+		}
+		b.WriteByte(intPart[i])
+	}
+	b.WriteByte(',')
+	b.WriteString(frac)
+	if sym := currencySymbol(currency); sym != "" {
+		b.WriteByte(' ')
+		b.WriteString(sym)
+	}
+	return b.String()
+}
+
+// title builds one readable line, for example
+// "Wienfluss Spedition OG · RE-2026-0412 (7.931,82 €)".
 func title(f Fields, fallback string) string {
+	who := fieldVal(f, "lieferant", "haendler", "absender", "aussteller")
+	if who == "" {
+		who = fieldVal(f, "titel")
+	}
+	var mid string
+	switch {
+	case fieldVal(f, "rechnungsnummer") != "":
+		mid = prettyInvoice(fieldVal(f, "rechnungsnummer"))
+	case fieldVal(f, "betreff") != "":
+		mid = fieldVal(f, "betreff")
+	case fieldVal(f, "datum") != "" && (f.DocType == "kassenbon" || fieldVal(f, "haendler") != ""):
+		mid = germanDate(fieldVal(f, "datum"))
+	case fieldVal(f, "dokumentart") != "":
+		mid = fieldVal(f, "dokumentart")
+	case fieldVal(f, "datum") != "":
+		mid = germanDate(fieldVal(f, "datum"))
+	}
+	head := who
+	if mid != "" {
+		if head != "" {
+			head += " · "
+		}
+		head += mid
+	}
+	if head == "" {
+		return oneLine(fallback)
+	}
+	if fieldVal(f, "betreff") == "" {
+		if amt := fieldVal(f, "brutto", "betrag"); amt != "" {
+			if disp := formatAmountDE(amt, fieldVal(f, "waehrung")); disp != "" {
+				head += " (" + disp + ")"
+			}
+		}
+	}
+	return oneLine(head)
+}
+
+// makeSlug builds a short file name: date, party, reference.
+// Umlauts fold to ae/oe/ue/ss. Only [a-z0-9_-], at most 64 characters.
+func makeSlug(date, name, ref string) string {
 	var parts []string
-	for _, k := range []string{"lieferant", "haendler", "absender", "titel", "betreff"} {
-		if v := f.Fields[k].Value; v != "" {
-			parts = append(parts, v)
-			break
+	if d := isoDay(date); d != "" {
+		parts = append(parts, d)
+	}
+	if s := slugPiece(name); s != "" {
+		parts = append(parts, s)
+	}
+	if s := slugPiece(ref); s != "" {
+		parts = append(parts, s)
+	}
+	out := strings.Join(parts, "_")
+	if len(out) > 64 {
+		out = strings.Trim(out[:64], "_-")
+	}
+	return out
+}
+
+func isoDay(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) >= 10 && s[4] == '-' && s[7] == '-' && digits(s[0:4]) && digits(s[5:7]) && digits(s[8:10]) {
+		return s[:10]
+	}
+	if len(s) >= 10 && s[2] == '.' && s[5] == '.' && digits(s[0:2]) && digits(s[3:5]) && digits(s[6:10]) {
+		return s[6:10] + "-" + s[3:5] + "-" + s[0:2]
+	}
+	return ""
+}
+
+func digits(s string) bool {
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
 		}
 	}
-	for _, k := range []string{"rechnungsnummer", "datum"} {
-		if v := f.Fields[k].Value; v != "" {
-			parts = append(parts, v)
-			break
+	return s != ""
+}
+
+func slugPiece(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	s = strings.NewReplacer("ä", "ae", "ö", "oe", "ü", "ue", "ß", "ss").Replace(s)
+	words := strings.Fields(s)
+	if len(words) > 0 {
+		switch words[len(words)-1] {
+		case "og", "gmbh", "kg", "ag", "llc", "corp", "inc", "co", "se", "sas", "sa", "bv", "nv", "e.u.", "eu":
+			words = words[:len(words)-1]
+		}
+		s = strings.Join(words, " ")
+	}
+	var b strings.Builder
+	prevDash := false
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+			prevDash = false
+		case r == '_' || r == '-':
+			if !prevDash && b.Len() > 0 {
+				b.WriteRune(r)
+				prevDash = true
+			}
+		default:
+			if !prevDash && b.Len() > 0 {
+				b.WriteByte('-')
+				prevDash = true
+			}
 		}
 	}
-	if len(parts) == 0 {
-		return fallback
-	}
-	return strings.Join(parts, " · ")
+	return strings.Trim(b.String(), "-_")
 }
 
 // ablegen: the only block that writes to the knowledge base. Everything it
@@ -766,12 +1002,31 @@ func runAblegen(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 		}
 	}
 	details := map[string]any{"_sicherheit": conf, "_lauf": in.Meta.RunID, "_dokument_sicherheit": f.Confidence}
+	ref := fieldVal(f, "rechnungsnummer")
+	if ref != "" {
+		ref = prettyInvoice(ref)
+	} else {
+		ref = fieldVal(f, "bon_nummer", "referenznummer", "aktenzeichen", "dokumentart")
+	}
+	who := fieldVal(f, "lieferant", "haendler", "absender", "aussteller", "titel")
+	if slug := makeSlug(fieldVal(f, "datum"), who, ref); slug != "" {
+		details["_slug"] = slug
+	}
+	if strings.TrimSpace(in.Meta.Abteilung) != "" {
+		details["_abteilung"] = strings.TrimSpace(in.Meta.Abteilung)
+	}
+	if strings.TrimSpace(in.Meta.Mitarbeiter) != "" {
+		details["_mitarbeiter"] = strings.TrimSpace(in.Meta.Mitarbeiter)
+	}
 	if len(f.Unknown) > 0 {
 		details["_unbekannt"] = f.Unknown
 	}
-	hints := collectHinweise(f, in.Inputs["hinweise"])
-	if len(hints) > 0 {
-		details["_hinweise"] = hints
+	if hash := fileHash(in.Meta.FileRef); hash != "" {
+		details["_dateihash"] = hash
+	}
+	warns := dedupeRunWarnings(append(append([]Warning{}, in.Meta.Warnings...), f.Warnings...))
+	if len(warns) > 0 {
+		details["_warnungen"] = warns
 	}
 	if len(boxes) > 0 {
 		details["_rahmen"] = boxes
@@ -786,12 +1041,8 @@ func runAblegen(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 	}
 	stored.FieldsVersion = ver
 	note := fmt.Sprintf("Dokument %s unter %s abgelegt, %d Bildfassungen, %d Felder.", docID, docType, len(stored.Renditions), len(data))
-	if len(hints) > 0 {
-		texts := make([]string, len(hints))
-		for i, h := range hints {
-			texts[i] = h.Text
-		}
-		note += " Hinweise: " + strings.Join(texts, " ")
+	if len(warns) > 0 {
+		note += fmt.Sprintf(" %d Hinweise.", len(warns))
 	}
 	return RunOutput{Outputs: map[string]Value{"ablage": {Type: TAblage, Data: JSON(stored)}}, DocID: docID, DocType: docType, Note: note}, nil
 }

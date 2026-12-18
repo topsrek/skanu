@@ -27,6 +27,7 @@ import (
 	"skanu/app/internal/audit"
 	"skanu/app/internal/core"
 	"skanu/app/internal/events"
+	"skanu/app/internal/export"
 	"skanu/app/internal/kbclient"
 	"skanu/app/internal/settings"
 	"skanu/app/internal/store"
@@ -51,6 +52,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/blobs/{sha}", a.blob)
 	mux.HandleFunc("GET /api/settings", a.settingsGet)
 	mux.HandleFunc("PUT /api/settings", a.settingsPut)
+	mux.HandleFunc("GET /api/kb/documents/{id}/pdf", a.documentPDF)
 	mux.Handle("/api/kb/", a.kbProxy())
 	mux.Handle("/kb/mcp", a.mcpProxy())
 	mux.Handle("/kb/mcp/", a.mcpProxy())
@@ -399,6 +401,12 @@ func (a *API) settingsPut(w http.ResponseWriter, r *http.Request) {
 			Error(w, 400, "bad_request", "Die Adresse für "+d.Key+" muss mit http:// oder https:// beginnen und einen Host enthalten.")
 			return
 		}
+		if canon, ok := settings.Canonical(d.Key, v); !ok {
+			Error(w, 400, "bad_request", "Der Wert für "+d.Key+" muss einer von "+strings.Join(d.Allowed, ", ")+" sein.")
+			return
+		} else {
+			v = canon
+		}
 		if v == a.Settings.Get(d.Key) {
 			continue
 		}
@@ -484,6 +492,96 @@ func hasBadPath(u *url.URL) bool {
 	return false
 }
 
+// documentPDF returns one document image as a single-page PDF.
+func (a *API) documentPDF(w http.ResponseWriter, r *http.Request) {
+	if a == nil || a.KB == nil {
+		Error(w, http.StatusBadGateway, "kb_unreachable", "Die Wissensbasis ist nicht erreichbar.")
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		Error(w, http.StatusBadRequest, "bad_request", "Die Dokumentkennung fehlt.")
+		return
+	}
+	kind := strings.TrimSpace(r.URL.Query().Get("kind"))
+	if kind == "" {
+		kind = "cleaned"
+	}
+	switch kind {
+	case "cleaned", "original", "annotated":
+	default:
+		Error(w, http.StatusBadRequest, "ungueltig", "Die Bildfassung muss cleaned, original oder annotated sein.")
+		return
+	}
+	doc, err := a.KB.GetDocument(r.Context(), id)
+	if err != nil {
+		var ke *kbclient.Error
+		if errors.As(err, &ke) && ke.Status == http.StatusNotFound {
+			Error(w, http.StatusNotFound, "nicht_gefunden", "Dieses Dokument gibt es nicht.")
+			return
+		}
+		Error(w, http.StatusBadGateway, "kb_unreachable", "Die Wissensbasis ist nicht erreichbar.")
+		return
+	}
+	data, _, err := a.KB.GetRendition(r.Context(), id, kind)
+	used := kind
+	if (err != nil || len(data) == 0) && kind == "cleaned" {
+		used = "original"
+		data, _, err = a.KB.GetRendition(r.Context(), id, used)
+	}
+	if err != nil || len(data) == 0 {
+		Error(w, http.StatusNotFound, "nicht_gefunden", "Für dieses Dokument liegt keine Bildfassung vor.")
+		return
+	}
+	width, height := 0, 0
+	if list := doc.Renditions[used]; len(list) > 0 {
+		last := list[len(list)-1]
+		width, height = last.Width, last.Height
+	}
+	pdf, err := export.ImagesToPDF([]export.PDFPage{{JPEG: data, Width: width, Height: height}}, doc.Title)
+	if err != nil {
+		Error(w, http.StatusUnprocessableEntity, "ungueltig", "Aus der Bildfassung ließ sich kein PDF erzeugen.")
+		return
+	}
+	name := pdfSlug(doc, id) + ".pdf"
+	w.Header().Set("Content-Type", "application/pdf")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	w.Header().Set("Content-Length", strconv.Itoa(len(pdf)))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(pdf)
+}
+
+func pdfSlug(doc core.KBDocument, fallback string) string {
+	if doc.Fields != nil && len(doc.Fields.Details) > 0 {
+		var det map[string]any
+		if json.Unmarshal(doc.Fields.Details, &det) == nil {
+			if s, ok := det["_slug"].(string); ok {
+				if name := safePDFName(s); name != "" {
+					return name
+				}
+			}
+		}
+	}
+	if name := safePDFName(fallback); name != "" {
+		return name
+	}
+	return "dokument"
+}
+
+func safePDFName(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(s) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+			b.WriteRune(r)
+		}
+	}
+	out := b.String()
+	if len(out) > 64 {
+		out = strings.Trim(out[:64], "_-")
+	}
+	return out
+}
+
 // kbProxy forwards /api/kb/... to /v1/... of the knowledge base. Reading uses
 // the read token. Writing is limited to the two corrections a user may make
 // and always carries the actor user:peter.
@@ -518,7 +616,7 @@ func (a *API) kbProxy() http.Handler {
 				reason = "Korrektur durch den Nutzer"
 			}
 			pr.Out.Header.Set("Authorization", "Bearer "+a.KB.WriteToken)
-			kbclient.SetActorHeaders(pr.Out.Header, core.UserActor, reason)
+			kbclient.SetActorHeaders(pr.Out.Header, actingUser(pr.In), reason)
 		},
 		ErrorHandler: proxyError,
 	}
@@ -635,8 +733,16 @@ func (a *API) correct(rp http.Handler, w http.ResponseWriter, r *http.Request) {
 	}
 	sort.Slice(changed, func(i, j int) bool { return changed[i].Field < changed[j].Field })
 	if len(changed) > 0 {
-		a.Bus.Publish(core.Event{Type: "document.corrected", Data: map[string]any{"docId": docID, "docType": docType, "actor": core.UserActor, "changed": changed}})
+		a.Bus.Publish(core.Event{Type: "document.corrected", Data: map[string]any{"docId": docID, "docType": docType, "actor": actingUser(r), "changed": changed}})
 	}
+}
+
+// actingUser is a two-initial human from X-Skanu-Actor, otherwise the default user.
+func actingUser(r *http.Request) string {
+	if u, ok := core.HeaderUser(r.Header.Get(core.HeaderActor)); ok {
+		return u
+	}
+	return core.UserActor
 }
 
 // BasicAuth asks for a login on everything except /api/health when user and

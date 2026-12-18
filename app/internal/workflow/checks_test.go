@@ -10,85 +10,76 @@ import (
 	"skanu/app/internal/core"
 )
 
-func TestPruefAesteImStartgraph(t *testing.T) {
+func TestStandardWorkflow(t *testing.T) {
 	reg := blocks.New(core.Deps{})
-	for _, id := range []string{"rechnung", "kassenbon", "brief", "sonstiges"} {
-		g := startGraph(id, id, 1.3, 0.8, false, "Bitte prüfen.")
-		if vs := Validate(g, reg, nil); len(vs) != 0 {
-			t.Fatalf("%s ungültig: %+v", id, vs)
+	g := standardWorkflow()
+	if vs := Validate(g, reg, nil); len(vs) != 0 {
+		t.Fatalf("standard ungültig: %+v", vs)
+	}
+	if g.ID != "standard" || g.DocType != "*" || g.Name != "Dokumenten-Pipeline" {
+		t.Fatalf("kopf: %+v", g)
+	}
+	for _, id := range []string{"typ_weiche", "felder_rechnung", "felder_kassenbon", "felder_brief", "felder_sonstiges", "duplikat", "betrag", "seiten", "aenderung", "ablegen"} {
+		if g.node(id) == nil {
+			t.Fatalf("Knoten %s fehlt", id)
 		}
 	}
-	r := startGraph("rechnung", "Rechnung", 1.3, 0.8, false, "Bitte prüfen.")
-	if r.node("betrag_pruefen") == nil || r.node("duplikat_pruefen") == nil || r.node("preis_pruefen") == nil {
-		t.Fatal("Rechnung ohne die drei Prüf-Äste")
-	}
-	k := startGraph("kassenbon", "Kassenbon", 1.5, 0.8, false, "Bitte prüfen.")
-	if k.node("betrag_pruefen") != nil || k.node("duplikat_pruefen") == nil || k.node("preis_pruefen") == nil {
-		t.Fatal("Kassenbon soll Duplikat und Preis prüfen, aber keinen Betrags-Ast haben")
-	}
-	brief := startGraph("brief", "Brief", 1.2, 0.7, false, "Bitte prüfen.")
-	if brief.node("duplikat_pruefen") != nil {
-		t.Fatal("Brief hat keinen Prüf-Ast")
-	}
-	has := func(g Workflow, from, to string) bool {
-		for _, e := range g.Edges {
-			if e.From == from && e.To == to {
-				return true
+	for _, e := range g.Edges {
+		fn, _, _ := splitPort(e.From)
+		tn, _, _ := splitPort(e.To)
+		switch fn {
+		case "duplikat", "betrag", "seiten", "aenderung":
+			if tn == "ablegen" {
+				t.Fatalf("Prüf-Ast hat eine Kante nach ablegen: %s", e.Key())
 			}
 		}
-		return false
 	}
-	if !has(r, "felder.sicher", "pruefen.felder") || !has(r, "pruefen.felder", "ablegen.felder") {
-		t.Fatal("Hauptlinie felder → prüfen → ablegen fehlt")
-	}
-	for _, from := range []string{"betrag_pruefen.ok", "duplikat_pruefen.ok", "preis_pruefen.ok"} {
-		if !has(r, from, "ablegen.hinweise") {
-			t.Fatalf("ok-Ausgang %s mündet nicht in ablegen.hinweise", from)
-		}
-	}
-	if has(r, "betrag_pruefen.warnung", "rueckfrage.felder") || has(r, "preis_pruefen.ok", "pruefen.felder") {
-		t.Fatal("Prüf-Ast darf keinen Kreis zurück zur Hauptlinie bilden")
-	}
-	if !has(r, "eingang.bild", "duplikat_pruefen.bild") || !has(k, "eingang.bild", "duplikat_pruefen.bild") {
-		t.Fatal("Duplikatprüfung ohne Bild vom Eingang")
+	if vs := Validate(startGraph("rechnung", "Rechnung", 1.3, 0.8, false, "Bitte prüfen."), reg, nil); len(vs) != 0 {
+		t.Fatalf("Altgraph ungültig: %+v", vs)
 	}
 }
 
-func TestHinweiseFanIn(t *testing.T) {
-	g := Workflow{
-		Nodes: []Node{{ID: "a"}, {ID: "b"}, {ID: "ablegen"}},
-		Edges: []Edge{
-			{From: "a.ok", To: "ablegen.hinweise"},
-			{From: "b.ok", To: "ablegen.hinweise"},
-			{From: "eingang.bild", To: "segmentieren.bild"},
-		},
+func TestAblegenWartetUndTypAst(t *testing.T) {
+	g := standardWorkflow()
+	preds := map[string][]string{}
+	for _, ed := range g.Edges {
+		fn, _, _ := splitPort(ed.From)
+		tn, _, _ := splitPort(ed.To)
+		preds[tn] = append(preds[tn], fn)
 	}
-	one := blocks.Fields{Warnings: []blocks.FieldWarning{{Kind: "rundung", Severity: "hinweis", Text: "eins"}}}
-	two := blocks.Fields{Warnings: []blocks.FieldWarning{{Kind: "preis", Severity: "hinweis", Text: "zwei"}}}
-	r := &Run{Nodes: map[string]*NodeState{
-		"a": {Status: NFertig, Outputs: map[string]blocks.Value{"ok": {Type: blocks.TFelder, Data: blocks.JSON(one)}}},
-		"b": {Status: NFertig, Outputs: map[string]blocks.Value{"ok": {Type: blocks.TFelder, Data: blocks.JSON(two)}}},
-	}}
-	var got blocks.Fields
-	if err := json.Unmarshal(inputsFor(r, g, "ablegen")["hinweise"].Data, &got); err != nil {
-		t.Fatal(err)
+	r := &Run{Nodes: map[string]*NodeState{}}
+	for _, n := range g.Nodes {
+		r.Nodes[n.ID] = &NodeState{Status: NFertig, Type: n.Type}
 	}
-	if len(got.Warnings) != 2 || got.Warnings[0].Text != "eins" || got.Warnings[1].Text != "zwei" {
-		t.Fatalf("Fan-in: %+v", got.Warnings)
+	r.Nodes["ablegen"].Status = NWartet
+	r.Nodes["duplikat"].Status = NWartet
+	if nodeReady(r, g, "ablegen", preds) {
+		t.Fatal("ablegen startet, obwohl die Duplikatprüfung noch wartet")
+	}
+	r.Nodes["duplikat"].Status = NFertig
+	r.Nodes["betrag"].Status = NRueckfrage
+	if nodeReady(r, g, "ablegen", preds) {
+		t.Fatal("ablegen startet während einer Rückfrage im Betrags-Ast")
+	}
+	for _, id := range []string{"duplikat", "betrag", "seiten", "aenderung"} {
+		r.Nodes[id].Status = NFertig
+	}
+	if !nodeReady(r, g, "ablegen", preds) {
+		t.Fatal("ablegen sollte laufen, sobald die Prüf-Äste fertig sind")
+	}
+	if !skipForeignType(g, "felder_rechnung", nil) {
+		t.Fatal("leerer Typ-Eingang muss den Rechnungsast überspringen")
+	}
+	in := map[string]blocks.Value{"typ": {Type: blocks.TTyp}}
+	if skipForeignType(g, "felder_rechnung", in) {
+		t.Fatal("gefüllter Typ-Eingang darf nicht übersprungen werden")
+	}
+	if skipForeignType(g, "ablegen", nil) {
+		t.Fatal("ablegen hat keinen Typ-Eingang")
 	}
 }
 
-type scriptedBlock struct {
-	spec blocks.BlockSpec
-	out  blocks.RunOutput
-}
-
-func (s scriptedBlock) Spec() blocks.BlockSpec { return s.spec }
-func (s scriptedBlock) Run(context.Context, blocks.RunInput) (blocks.RunOutput, error) {
-	return s.out, nil
-}
-
-func TestPruefAesteLegenHinweiseAb(t *testing.T) {
+func TestPipelineLegtWarnungUndDateihashAb(t *testing.T) {
 	e := newTestEnv(t)
 	e.svc.reg["segmentieren"] = scriptedBlock{
 		spec: e.svc.reg["segmentieren"].Spec(),
@@ -124,21 +115,27 @@ func TestPruefAesteLegenHinweiseAb(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if run.Status != RFertig {
+	if run.Status != RFertig || run.WorkflowID != "standard" {
 		var notes []string
 		for id, n := range run.Nodes {
 			notes = append(notes, id+"="+string(n.Status)+" "+n.Note+" "+n.Error)
 		}
-		t.Fatalf("Lauf %s, Knoten: %s", run.Status, strings.Join(notes, " | "))
+		t.Fatalf("Lauf %s workflow %s, Knoten: %s", run.Status, run.WorkflowID, strings.Join(notes, " | "))
 	}
-	for _, id := range []string{"betrag_pruefen", "duplikat_pruefen", "preis_pruefen", "ablegen"} {
+	for _, id := range []string{"duplikat", "betrag", "seiten", "aenderung", "ablegen"} {
 		ns := run.Nodes[id]
 		if ns == nil || ns.Status != NFertig {
 			t.Fatalf("%s: %+v", id, ns)
 		}
 	}
-	if run.Nodes["ablegen"].Status == NRueckfrage || run.Nodes["betrag_pruefen"].Status == NRueckfrage {
-		t.Fatal("kleiner Hinweis darf den Lauf nicht anhalten")
+	for _, id := range []string{"felder_kassenbon", "felder_brief"} {
+		ns := run.Nodes[id]
+		if ns == nil || ns.Status != NUebersprungen || ns.Note != "Anderer Dokumententyp gewählt." {
+			t.Fatalf("%s: %+v", id, ns)
+		}
+	}
+	if len(run.Warnings) == 0 || run.Warnings[0].Code != "rundung_abweichung" {
+		t.Fatalf("Warnungen am Lauf: %+v", run.Warnings)
 	}
 
 	e.kb.mu.Lock()
@@ -146,7 +143,6 @@ func TestPruefAesteLegenHinweiseAb(t *testing.T) {
 	if len(e.kb.docs) != 1 {
 		t.Fatalf("Dokumente: %d", len(e.kb.docs))
 	}
-	var found bool
 	for _, d := range e.kb.docs {
 		if d.Fields == nil {
 			t.Fatal("abgelegtes Dokument ohne Felder")
@@ -155,20 +151,32 @@ func TestPruefAesteLegenHinweiseAb(t *testing.T) {
 		if err := json.Unmarshal(d.Fields.Details, &details); err != nil {
 			t.Fatal(err)
 		}
-		var hints []blocks.FieldWarning
-		if err := json.Unmarshal(details["_hinweise"], &hints); err != nil {
+		var warns []blocks.Warning
+		if err := json.Unmarshal(details["_warnungen"], &warns); err != nil {
 			t.Fatalf("details: %s", d.Fields.Details)
 		}
-		for _, h := range hints {
-			if h.Severity == "hinweis" && strings.Contains(h.Text, "0,01") {
+		found := false
+		for _, w := range warns {
+			if w.Code == "rundung_abweichung" && w.Severity == "warnung" {
 				found = true
 			}
 		}
-		if !strings.Contains(run.Nodes["ablegen"].Note, "Hinweise:") {
-			t.Fatalf("Protokoll ohne Hinweise: %s", run.Nodes["ablegen"].Note)
+		if !found {
+			t.Fatalf("details._warnungen: %+v", warns)
+		}
+		var hash string
+		if err := json.Unmarshal(details["_dateihash"], &hash); err != nil || hash == "" || strings.HasPrefix(hash, "blob:") {
+			t.Fatalf("dateihash: %s", details["_dateihash"])
 		}
 	}
-	if !found {
-		t.Fatal("details._hinweise enthält die Rundungsabweichung nicht")
-	}
+}
+
+type scriptedBlock struct {
+	spec blocks.BlockSpec
+	out  blocks.RunOutput
+}
+
+func (s scriptedBlock) Spec() blocks.BlockSpec { return s.spec }
+func (s scriptedBlock) Run(context.Context, blocks.RunInput) (blocks.RunOutput, error) {
+	return s.out, nil
 }

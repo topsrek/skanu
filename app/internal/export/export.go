@@ -117,6 +117,9 @@ func actor(r *http.Request) string {
 			return a
 		}
 	}
+	if u, ok := core.HeaderUser(r.Header.Get(core.HeaderActor)); ok {
+		return u
+	}
 	return core.UserActor
 }
 
@@ -349,10 +352,11 @@ func (s *service) run(w http.ResponseWriter, r *http.Request) {
 	if in.Format == "" {
 		in.Format = "xlsx"
 	}
-	if in.Format != "xlsx" && in.Format != "csv" {
-		writeErr(w, 400, "ungueltig", "Das Format muss xlsx oder csv sein.")
+	if in.Format != "xlsx" && in.Format != "csv" && in.Format != "pdf" && in.Format != "bericht" {
+		writeErr(w, 400, "ungueltig", "Das Format muss xlsx, csv, pdf oder bericht sein.")
 		return
 	}
+	special := in.Format == "pdf" || in.Format == "bericht"
 	if (in.From != "" && !validDay(in.From)) || (in.To != "" && !validDay(in.To)) {
 		writeErr(w, 400, "ungueltig", "Von und Bis müssen ein Datum in der Form JJJJ-MM-TT sein.")
 		return
@@ -427,7 +431,7 @@ func (s *service) run(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "ungueltig", msg)
 		return
 	}
-	if len(cols) == 0 {
+	if len(cols) == 0 && !special {
 		writeErr(w, 400, "ungueltig", fmt.Sprintf("Der Dokumenttyp „%s“ hat noch keine Felder, die exportiert werden können.", label))
 		return
 	}
@@ -508,6 +512,15 @@ func (s *service) run(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
+	if in.Format == "pdf" {
+		s.writePDF(w, r, docs, in)
+		return
+	}
+	if in.Format == "bericht" {
+		s.writeBericht(w, r, docs, in, label)
+		return
+	}
+
 	rows := make([][]string, len(docs))
 	for i, d := range docs {
 		row := make([]string, len(cols))
@@ -546,6 +559,82 @@ func (s *service) run(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Skanu-Rows", strconv.Itoa(len(rows)))
 	w.WriteHeader(200)
 	_, _ = w.Write(data)
+}
+
+const maxPDFPages = 100
+
+type renditionGetter interface {
+	GetRendition(ctx context.Context, docID, kind string) ([]byte, string, error)
+}
+
+func (s *service) writePDF(w http.ResponseWriter, r *http.Request, docs []core.KBDocument, in runRequest) {
+	ctx := r.Context()
+	getter, _ := s.deps.KB.(renditionGetter)
+	pages := make([]PDFPage, 0, min(len(docs), maxPDFPages))
+	for _, d := range docs {
+		if len(pages) >= maxPDFPages {
+			break
+		}
+		if getter == nil || d.ID == "" {
+			continue
+		}
+		kind := "cleaned"
+		data, _, err := getter.GetRendition(ctx, d.ID, kind)
+		if err != nil || len(data) == 0 {
+			kind = "original"
+			data, _, err = getter.GetRendition(ctx, d.ID, kind)
+		}
+		if err != nil || len(data) == 0 {
+			continue
+		}
+		width, height := renditionPixels(d, kind)
+		pages = append(pages, PDFPage{JPEG: data, Width: width, Height: height})
+	}
+	var pdf []byte
+	var err error
+	if len(pages) == 0 {
+		pdf = notePDF("Belegmappe", "Keine Bildfassung vorhanden. Die Belegmappe braucht die bereinigte oder die ursprüngliche Fassung der Dokumente.")
+	} else {
+		pdf, err = ImagesToPDF(pages, "Belegmappe")
+		if err != nil {
+			writeErr(w, 500, "intern", "Die Belegmappe konnte nicht erzeugt werden.")
+			return
+		}
+	}
+	s.log(ctx, core.LogEntry{
+		Actor: actor(r), Action: "export.run", EntityID: in.DocType,
+		Data: raw(map[string]any{"format": "pdf", "rows": len(docs), "pages": len(pages), "templateId": in.TemplateID, "docType": in.DocType, "from": in.From, "to": in.To}),
+	})
+	name := "belegmappe_" + s.now().Format("2006-01-02") + ".pdf"
+	w.Header().Set("Content-Type", "application/pdf")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	w.Header().Set("Content-Length", strconv.Itoa(len(pdf)))
+	w.WriteHeader(200)
+	_, _ = w.Write(pdf)
+}
+
+func renditionPixels(d core.KBDocument, kind string) (int, int) {
+	list := d.Renditions[kind]
+	if len(list) == 0 {
+		return 0, 0
+	}
+	last := list[len(list)-1]
+	return last.Width, last.Height
+}
+
+func (s *service) writeBericht(w http.ResponseWriter, r *http.Request, docs []core.KBDocument, in runRequest, label string) {
+	ctx := r.Context()
+	htmlDoc := buildReport(docs, label, in.From, in.To, s.now())
+	s.log(ctx, core.LogEntry{
+		Actor: actor(r), Action: "export.run", EntityID: in.DocType,
+		Data: raw(map[string]any{"format": "bericht", "rows": len(docs), "templateId": in.TemplateID, "docType": in.DocType, "from": in.From, "to": in.To}),
+	})
+	name := "ausgabenbericht_" + s.now().Format("2006-01-02") + ".html"
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	w.Header().Set("Content-Length", strconv.Itoa(len(htmlDoc)))
+	w.WriteHeader(200)
+	_, _ = w.Write([]byte(htmlDoc))
 }
 
 var specialHeaders = map[string]string{

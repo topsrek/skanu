@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"math/big"
 	"sort"
 	"strings"
 
@@ -101,8 +100,10 @@ func (s *Service) toolKBSchema() Tool {
 				}
 				out = append(out, item)
 			}
-			return map[string]any{"typen": out, "hinweis": "Zusätzlich gibt es in jedem Typ die Felder titel und typ."},
-				fmt.Sprintf("%d Typen, %d Dokumente", len(out), total), nil
+			return map[string]any{
+				"typen": out, "heute": heuteISO(),
+				"hinweis": "Zusätzlich gibt es in jedem Typ die Felder titel und typ. heute ist das aktuelle Datum (JJJJ-MM-TT); daraus werden Monat und Quartal als von/bis berechnet.",
+			}, fmt.Sprintf("%d Typen, %d Dokumente", len(out), total), nil
 		},
 	}
 }
@@ -196,7 +197,7 @@ func (s *Service) toolKBSuchen() Tool {
 					rc.See(h.DocID, h.Titel, fields)
 				}
 			}
-			return map[string]any{"anzahl": len(hits), "treffer": hits}, fmt.Sprintf("%d Treffer", len(hits)), nil
+			return map[string]any{"anzahl": len(hits), "heute": heuteISO(), "treffer": hits}, fmt.Sprintf("%d Treffer", len(hits)), nil
 		},
 	}
 }
@@ -234,6 +235,7 @@ func (s *Service) toolKBDokumentLesen() Tool {
 					out["text"] = clip(d.Fields.OCRText, 2000)
 				}
 			}
+			out["heute"] = heuteISO()
 			rc.See(d.ID, d.Title, fields)
 			return out, fmt.Sprintf("„%s“ mit %d Feldern", clip(d.Title, 60), len(fields)), nil
 		},
@@ -309,220 +311,6 @@ func (f filterArg) matches(d core.KBDocument) (bool, error) {
 
 func looksLikeDate(s string) bool {
 	return len(s) >= 7 && s[4] == '-' && strings.Count(s, "-") >= 1 && s[0] >= '0' && s[0] <= '9'
-}
-
-func (s *Service) toolKBAuswerten() Tool {
-	return Tool{
-		Def: llm.ToolDef{
-			Name: "kb_auswerten",
-			Description: "Zählt oder rechnet exakt über die Dokumente eines Typs. filter: Liste aus {feld, op, wert} mit op aus " +
-				"=, !=, >, >=, <, <=, enthaelt, beginnt_mit, gefuellt, leer (alle Filter müssen zutreffen; Datum als JJJJ-MM-TT, " +
-				"ein Monat also datum >= 2026-11-01 und datum <= 2026-11-30). aggregat: anzahl, summe, min, max oder mittel; " +
-				"für alles außer anzahl ist feld nötig. gruppieren_nach: ein Feld, bei Datumsfeldern auch \"datum:monat\" oder \"datum:jahr\". " +
-				"Das Ergebnis nennt die eingegangenen Dokumente (höchstens 50) für die Belege.",
-			Parameters: schema(`{"type":"object","properties":{
-				"typ":{"type":"string","description":"Dokumententyp, z. B. rechnung"},
-				"filter":{"type":"array","items":{"type":"object","properties":{
-					"feld":{"type":"string"},"op":{"type":"string"},"wert":{"type":["string","number"]}},"required":["feld","op"]}},
-				"aggregat":{"type":"string","enum":["anzahl","summe","min","max","mittel"]},
-				"feld":{"type":"string","description":"Feld, über das gerechnet wird"},
-				"gruppieren_nach":{"type":"string"}},
-				"required":["typ","aggregat"]}`),
-		},
-		Run: func(ctx context.Context, rc *RunCtx, args json.RawMessage) (any, string, error) {
-			var a struct {
-				Typ      string      `json:"typ"`
-				Filter   []filterArg `json:"filter"`
-				Aggregat string      `json:"aggregat"`
-				Feld     string      `json:"feld"`
-				Gruppe   string      `json:"gruppieren_nach"`
-			}
-			if err := json.Unmarshal(args, &a); err != nil {
-				return nil, "", fmt.Errorf("Die Argumente passen nicht zum Schema: %v", err)
-			}
-			a.Aggregat = strings.ToLower(strings.TrimSpace(a.Aggregat))
-			switch a.Aggregat {
-			case "anzahl", "summe", "min", "max", "mittel":
-			default:
-				return nil, "", fmt.Errorf("Unbekanntes Aggregat „%s“. Erlaubt: anzahl, summe, min, max, mittel.", a.Aggregat)
-			}
-			if a.Aggregat != "anzahl" && a.Feld == "" {
-				return nil, "", fmt.Errorf("Für %s muss feld angegeben sein.", a.Aggregat)
-			}
-			groupField, groupMode, _ := strings.Cut(a.Gruppe, ":")
-
-			// Feldnamen gegen das Schema prüfen, damit ein Tippfehler nicht still 0 ergibt.
-			if sc, err := s.deps.KB.GetSchema(ctx, a.Typ, 0); err == nil && len(sc.Fields) > 0 {
-				known := map[string]bool{"titel": true, "typ": true}
-				var names []string
-				for _, f := range sc.Fields {
-					known[f.Key] = true
-					names = append(names, f.Key)
-				}
-				used := []string{a.Feld, groupField}
-				for _, f := range a.Filter {
-					used = append(used, f.Feld)
-				}
-				for _, u := range used {
-					if u != "" && !known[u] {
-						return nil, "", fmt.Errorf("Das Feld „%s“ gibt es im Typ „%s“ nicht. Vorhandene Felder: %s, titel.", u, a.Typ, strings.Join(names, ", "))
-					}
-				}
-			}
-
-			docs, err := s.allDocuments(ctx, a.Typ)
-			if err != nil {
-				return nil, "", err
-			}
-			type beleg struct {
-				DocID string `json:"doc_id"`
-				Titel string `json:"titel"`
-				Wert  string `json:"wert,omitempty"`
-			}
-			type group struct {
-				key      string
-				n        int
-				nValue   int
-				sum      *big.Rat
-				min, max *big.Rat
-			}
-			groups := map[string]*group{}
-			var order []string
-			var belege []beleg
-			matched, ohneWert := 0, 0
-			for _, d := range docs {
-				ok := true
-				for _, f := range a.Filter {
-					m, err := f.matches(d)
-					if err != nil {
-						return nil, "", err
-					}
-					if !m {
-						ok = false
-						break
-					}
-				}
-				if !ok {
-					continue
-				}
-				matched++
-				key := ""
-				if groupField != "" {
-					key, _ = fieldOf(d, groupField)
-					switch groupMode {
-					case "monat":
-						if len(key) >= 7 {
-							key = key[:7]
-						}
-					case "jahr":
-						if len(key) >= 4 {
-							key = key[:4]
-						}
-					}
-					if key == "" {
-						key = "(leer)"
-					}
-				}
-				g := groups[key]
-				if g == nil {
-					g = &group{key: key, sum: new(big.Rat)}
-					groups[key] = g
-					order = append(order, key)
-				}
-				g.n++
-				seenFields := map[string]string{}
-				for _, f := range a.Filter {
-					if v, ok := fieldOf(d, f.Feld); ok && f.Feld != "titel" && f.Feld != "typ" {
-						seenFields[f.Feld] = v
-					}
-				}
-				if groupField != "" && groupField != "titel" && groupField != "typ" {
-					if v, ok := fieldOf(d, groupField); ok {
-						seenFields[groupField] = v
-					}
-				}
-				raw := ""
-				if a.Feld != "" {
-					raw, _ = fieldOf(d, a.Feld)
-					seenFields[a.Feld] = raw
-				}
-				if a.Aggregat != "anzahl" {
-					v, ok := parseDecimal(raw)
-					if !ok {
-						ohneWert++
-					} else {
-						g.nValue++
-						g.sum.Add(g.sum, v)
-						if g.min == nil || v.Cmp(g.min) < 0 {
-							g.min = v
-						}
-						if g.max == nil || v.Cmp(g.max) > 0 {
-							g.max = v
-						}
-					}
-				}
-				if len(belege) < 50 {
-					belege = append(belege, beleg{DocID: d.ID, Titel: clip(d.Title, 60), Wert: raw})
-					rc.See(d.ID, d.Title, seenFields)
-				}
-			}
-			value := func(g *group) (machine, human string) {
-				switch a.Aggregat {
-				case "anzahl":
-					return fmt.Sprint(g.n), fmt.Sprint(g.n)
-				case "summe":
-					return decimalString(g.sum), decimalDE(g.sum)
-				case "min":
-					if g.min == nil {
-						return "", "–"
-					}
-					return decimalString(g.min), decimalDE(g.min)
-				case "max":
-					if g.max == nil {
-						return "", "–"
-					}
-					return decimalString(g.max), decimalDE(g.max)
-				default: // mittel
-					if g.nValue == 0 {
-						return "", "–"
-					}
-					m := new(big.Rat).Quo(g.sum, new(big.Rat).SetInt64(int64(g.nValue)))
-					return decimalString(m), decimalDE(m)
-				}
-			}
-			out := map[string]any{
-				"typ": a.Typ, "aggregat": a.Aggregat, "anzahl_dokumente": matched, "dokumente": belege,
-			}
-			if a.Feld != "" {
-				out["feld"] = a.Feld
-			}
-			if matched > len(belege) {
-				out["hinweis"] = fmt.Sprintf("Es sind nur die ersten %d von %d Dokumenten aufgeführt.", len(belege), matched)
-			}
-			if a.Aggregat != "anzahl" && ohneWert > 0 {
-				out["ohne_lesbaren_wert"] = ohneWert
-			}
-			label := map[string]string{"anzahl": "Anzahl", "summe": "Summe", "min": "Kleinster Wert", "max": "Größter Wert", "mittel": "Mittelwert"}[a.Aggregat]
-			if groupField == "" {
-				g := groups[""]
-				if g == nil {
-					g = &group{sum: new(big.Rat)}
-				}
-				machine, human := value(g)
-				out["wert"] = machine
-				return out, fmt.Sprintf("%s %s aus %d Dokumenten", label, human, matched), nil
-			}
-			sort.Strings(order)
-			list := make([]map[string]any, 0, len(order))
-			for _, k := range order {
-				machine, _ := value(groups[k])
-				list = append(list, map[string]any{"gruppe": k, "wert": machine, "anzahl_dokumente": groups[k].n})
-			}
-			out["gruppiert_nach"] = a.Gruppe
-			out["gruppen"] = list
-			return out, fmt.Sprintf("%s in %d Gruppen aus %d Dokumenten", label, len(list), matched), nil
-		},
-	}
 }
 
 // unknownFields reads details._unbekannt of a document.

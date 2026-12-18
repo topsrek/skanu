@@ -220,6 +220,7 @@ func runSegmentieren(ctx context.Context, e *Env, in RunInput) (RunOutput, error
 	minConf := num(in.Params, "min_sicherheit", 0.5)
 	note := ""
 	var reason, question string
+	var randWarn []Warning
 
 	var c *vision.Client
 	if modell != "klassisch" {
@@ -236,7 +237,8 @@ func runSegmentieren(ctx context.Context, e *Env, in RunInput) (RunOutput, error
 			note = "Liquid nicht erreichbar (" + err.Error() + "), klassische Eckensuche."
 		} else {
 			// Handyfotos und Scans nicht zu früh anhalten: unscharf erst über 0,85,
-			// kein Dokument erst unter 0,30, abgeschnitten erst unter 0,25.
+			// kein Dokument erst unter 0,30. Ein knapper Rand (unter 0,25) ist bei
+			// randlosen Scans normal und wird nur als Hinweis vermerkt.
 			// Liegt der Typ aus der Vorstufe schon fest, entfällt „kein Dokument“.
 			if loc.IsDocument >= 0 {
 				v := loc.IsDocument
@@ -255,8 +257,14 @@ func runSegmentieren(ctx context.Context, e *Env, in RunInput) (RunOutput, error
 			if loc.Complete >= 0 {
 				v := loc.Complete
 				o.Complete = &v
-				if v < 0.25 && reason == "" {
-					reason, question = "abgeschnitten", "Ein Rand des Dokuments scheint abgeschnitten. Trotzdem weiterverarbeiten?"
+				// Randlose oder eng beschnittene Scans sind normal und halten den Lauf nicht an.
+				if v < 0.25 {
+					randWarn = append(randWarn, Warning{
+						NodeID: in.NodeID, Block: "segmentieren", Severity: sevWarnung,
+						Code:   "rand_abgeschnitten",
+						Title:  "Rand möglicherweise angeschnitten",
+						Detail: fmt.Sprintf("Vollständigkeit laut Bildprüfung %.0f %%. Bei randlosen Scans ist das normal.", v*100),
+					})
 				}
 			}
 			if loc.Box != nil && loc.Found >= minConf {
@@ -288,9 +296,9 @@ func runSegmentieren(ctx context.Context, e *Env, in RunInput) (RunOutput, error
 	}
 	if reason != "" && len(in.Answer) == 0 {
 		return RunOutput{Wait: &Question{Text: question, Image: in.Inputs["bild"].Ref, Reason: reason,
-			Fields: JSON(map[string]any{"umriss": o})}, Note: note}, nil
+			Fields: JSON(map[string]any{"umriss": o})}, Warnings: randWarn, Note: note}, nil
 	}
-	return RunOutput{Outputs: map[string]Value{"umriss": {Type: TUmriss, Data: JSON(o)}}, Note: note}, nil
+	return RunOutput{Outputs: map[string]Value{"umriss": {Type: TUmriss, Data: JSON(o)}}, Warnings: randWarn, Note: note}, nil
 }
 
 func readOutline(v Value) (Outline, bool) {

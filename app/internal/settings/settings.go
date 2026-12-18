@@ -13,12 +13,13 @@ import (
 	"skanu/app/internal/core"
 )
 
-// Def describes one setting.
+// Def describes one setting. Allowed, when set, lists the only stored values.
 type Def struct {
 	Key     string
 	Env     string
 	Default string
 	Secret  bool
+	Allowed []string
 }
 
 // Defs is the fixed list of settings, in display order.
@@ -30,6 +31,7 @@ var Defs = []Def{
 	{Key: core.SettingLLMBaseURL, Env: "SKANU_LLM_BASE_URL", Default: "https://api.x.ai/v1"},
 	{Key: core.SettingLLMAPIKey, Env: "SKANU_LLM_API_KEY", Secret: true},
 	{Key: core.SettingLLMModel, Env: "SKANU_LLM_MODEL"},
+	{Key: core.SettingInvoiceRegion, Env: "SKANU_RECHNUNGS_REGION", Default: "AT", Allowed: []string{"AT", "DE", "CH", "EU", "US"}},
 }
 
 // baseOf names the address a key belongs to.
@@ -138,7 +140,11 @@ func (s *Store) SetBatch(updates map[string]string) error {
 		if _, ok := def(k); !ok {
 			return fmt.Errorf("unbekannte Einstellung: %s", k)
 		}
-		clean[k] = strings.TrimSpace(v)
+		canon, ok := Canonical(k, strings.TrimSpace(v))
+		if !ok {
+			return fmt.Errorf("unerlaubter Wert für %s", k)
+		}
+		clean[k] = canon
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -173,6 +179,25 @@ func (s *Store) SetBatch(updates map[string]string) error {
 		}
 	}
 	return nil
+}
+
+// Canonical returns the stored form of value. An empty value clears the setting.
+// Unknown keys and values outside Allowed are refused.
+func Canonical(key, value string) (string, bool) {
+	d, ok := def(key)
+	if !ok {
+		return "", false
+	}
+	value = strings.TrimSpace(value)
+	if value == "" || len(d.Allowed) == 0 {
+		return value, true
+	}
+	for _, a := range d.Allowed {
+		if strings.EqualFold(value, a) {
+			return a, true
+		}
+	}
+	return "", false
 }
 
 // Mask hides a secret except for its last four characters.

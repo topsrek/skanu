@@ -86,15 +86,18 @@ type Value struct {
 
 // RunMeta tells a block which run it works for.
 type RunMeta struct {
-	RunID      string
-	WorkflowID string
-	Version    int
-	DocType    string // may be empty until the type is known
-	FileName   string
-	FileRef    string // the upload as "blob:<sha256>"
-	FileMime   string
-	DocID      string                                        // already created KB document id (for idempotent resume)
-	SaveDocID  func(ctx context.Context, docID string) error // persists docID immediately after CreateDocument
+	RunID       string
+	WorkflowID  string
+	Version     int
+	DocType     string // may be empty until the type is known
+	FileName    string
+	FileRef     string // the upload as "blob:<sha256>"
+	FileMime    string
+	DocID       string                                        // already created KB document id (for idempotent resume)
+	SaveDocID   func(ctx context.Context, docID string) error // persists docID immediately after CreateDocument
+	Warnings    []Warning                                     // hints collected earlier in this run
+	Abteilung   string
+	Mitarbeiter string
 }
 
 // Actor is the author string for everything the run writes.
@@ -112,12 +115,13 @@ type RunInput struct {
 }
 
 type RunOutput struct {
-	Outputs map[string]Value // only delivered outputs; missing ones are dead
-	Wait    *Question        // set = pause the run
-	DocType string           // set = the block decided the document type
-	DocID   string           // set = the document was stored under this id
-	Abort   bool             // set = the user discarded the document, the run ends as "abgebrochen"
-	Note    string           // short German sentence for log and events
+	Outputs  map[string]Value // only delivered outputs; missing ones are dead
+	Wait     *Question        // set = pause the run
+	DocType  string           // set = the block decided the document type
+	DocID    string           // set = the document was stored under this id
+	Abort    bool             // set = the user discarded the document, the run ends as "abgebrochen"
+	Note     string           // short German sentence for log and events
+	Warnings []Warning        // hints collected by a check block
 }
 
 // Question is what a paused run asks the user.
@@ -181,17 +185,25 @@ type Fields struct {
 	SchemaVersion int               `json:"schemaVersion,omitempty"`
 	Corrected     []string          `json:"corrected,omitempty"` // keys the user changed in an answer
 	Note          string            `json:"note,omitempty"`
-	Warnings      []FieldWarning    `json:"warnings,omitempty"`
+	Warnings      []Warning         `json:"warnings,omitempty"`
 }
 
-// FieldWarning is one structured hint a check branch attaches to fields.
-// Stored under details._hinweise and kept on the felder value.
-type FieldWarning struct {
-	Kind     string `json:"typ"`
-	Severity string `json:"schwere"` // hinweis | warnung | kritisch
-	Field    string `json:"feld,omitempty"`
-	Text     string `json:"text"`
-	RefDocID string `json:"bezugDocId,omitempty"`
+// Warning is one structured hint from a check branch. The run collects them
+// and ablegen stores them under details._warnungen.
+type Warning struct {
+	NodeID   string `json:"nodeId,omitempty"`
+	Block    string `json:"block,omitempty"`
+	Severity string `json:"severity"` // "warnung" | "kritisch"
+	Code     string `json:"code"`
+	Title    string `json:"title"`
+	Detail   string `json:"detail"`
+	RefDocID string `json:"refDocId,omitempty"`
+}
+
+// IsPruefung reports blocks of category "pruefung". ablegen waits for them.
+func IsPruefung(blockType string) bool {
+	s, ok := Specs[blockType]
+	return ok && s.Category == "pruefung"
 }
 
 // Outline is the data of a value of type "umriss". Quad is in pixels of the

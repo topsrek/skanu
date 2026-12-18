@@ -248,6 +248,7 @@ func (s *Service) execute(parent context.Context, p *runParams) runResult {
 		text = fmt.Sprintf("Ich habe nach %d Schritten abgebrochen, ohne zu einem Ergebnis zu kommen. Bitte die Frage enger stellen oder den Lauf wiederholen.", maxSteps)
 	}
 
+	text = unescapeLiteralUnicode(text)
 	var cites []Citation
 	if a.Citations {
 		var rejected []string
@@ -280,7 +281,7 @@ func (s *Service) execute(parent context.Context, p *runParams) runResult {
 // written here, no tool call can get past the log.
 func (s *Service) callTool(ctx, bg context.Context, a *Agent, rc *RunCtx, call llm.ToolCall) string {
 	name := call.Function.Name
-	rawArgs := strings.TrimSpace(call.Function.Arguments)
+	rawArgs := unescapeLiteralUnicode(strings.TrimSpace(call.Function.Arguments))
 	if rawArgs == "" {
 		rawArgs = "{}"
 	}
@@ -318,6 +319,7 @@ func (s *Service) callTool(ctx, bg context.Context, a *Agent, rc *RunCtx, call l
 		out = string(mustJSON(map[string]string{"fehler": err.Error()}))
 		summary = clip(err.Error(), 300)
 	}
+	summary = unescapeLiteralUnicode(summary)
 	if len([]rune(out)) > maxResultChars {
 		out = string([]rune(out)[:maxResultChars]) + " …[gekürzt]"
 	}

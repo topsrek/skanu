@@ -24,3 +24,23 @@ func (s *Service) requestActor(r *http.Request) (actor, confirmedBy string) {
 	}
 	return core.UserActor, ""
 }
+
+// preferHuman uses X-Skanu-Actor when it names a person with two initials.
+// An agent actor that arrived with the internal secret stays unchanged.
+// onlyPlaceholder limits that to an empty author or the word "nutzer".
+func preferHuman(r *http.Request, bodyAuthor, actor string, onlyPlaceholder bool) string {
+	if strings.HasPrefix(actor, "agent:") {
+		return actor
+	}
+	user, ok := core.HeaderUser(r.Header.Get(core.HeaderActor))
+	if !ok {
+		return actor
+	}
+	if onlyPlaceholder {
+		b := strings.TrimSpace(bodyAuthor)
+		if b != "" && !strings.EqualFold(b, "nutzer") {
+			return actor
+		}
+	}
+	return user
+}

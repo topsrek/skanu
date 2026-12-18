@@ -58,6 +58,7 @@ type NodeState struct {
 	Answer     json.RawMessage         `json:"answer,omitempty"`
 	Error      string                  `json:"error,omitempty"`
 	Note       string                  `json:"note,omitempty"`
+	Warnings   []blocks.Warning        `json:"warnings,omitempty"`
 	Started    *time.Time              `json:"started,omitempty"`
 	Ended      *time.Time              `json:"ended,omitempty"`
 	DurationMs int64                   `json:"durationMs,omitempty"`
@@ -66,27 +67,31 @@ type NodeState struct {
 // Run is the stored state of one document going through one pinned workflow
 // version. Nothing waits in memory: a paused run is just this record.
 type Run struct {
-	ID         string                `json:"id"`
-	WorkflowID string                `json:"workflowId"`
-	Version    int                   `json:"version"`
-	Status     string                `json:"status"`
-	Nodes      map[string]*NodeState `json:"nodes"`
-	DocType    string                `json:"docType"`
-	FileName   string                `json:"fileName"`
-	FileRef    string                `json:"fileRef"`
-	FileMime   string                `json:"fileMime,omitempty"`
-	PreviewRef string                `json:"previewRef,omitempty"`
-	DocID      string                `json:"docId"`
-	Confidence *float64              `json:"confidence"`
-	StartedAt  time.Time             `json:"startedAt"`
-	EndedAt    *time.Time            `json:"endedAt"`
-	Error      string                `json:"error,omitempty"`
-	TypeGiven  bool                  `json:"typeGiven"` // the uploader named the type
+	ID          string                `json:"id"`
+	WorkflowID  string                `json:"workflowId"`
+	Version     int                   `json:"version"`
+	Status      string                `json:"status"`
+	Nodes       map[string]*NodeState `json:"nodes"`
+	DocType     string                `json:"docType"`
+	FileName    string                `json:"fileName"`
+	FileRef     string                `json:"fileRef"`
+	FileMime    string                `json:"fileMime,omitempty"`
+	PreviewRef  string                `json:"previewRef,omitempty"`
+	DocID       string                `json:"docId"`
+	Confidence  *float64              `json:"confidence"`
+	StartedAt   time.Time             `json:"startedAt"`
+	EndedAt     *time.Time            `json:"endedAt"`
+	Error       string                `json:"error,omitempty"`
+	TypeGiven   bool                  `json:"typeGiven"` // the uploader named the type
+	Warnings    []blocks.Warning      `json:"warnings,omitempty"`
+	Abteilung   string                `json:"abteilung,omitempty"`
+	Mitarbeiter string                `json:"mitarbeiter,omitempty"`
 }
 
 func (r *Run) meta() blocks.RunMeta {
 	return blocks.RunMeta{RunID: r.ID, WorkflowID: r.WorkflowID, Version: r.Version, DocType: r.DocType,
-		FileName: r.FileName, FileRef: r.FileRef, FileMime: r.FileMime, DocID: r.DocID}
+		FileName: r.FileName, FileRef: r.FileRef, FileMime: r.FileMime, DocID: r.DocID, Warnings: r.Warnings,
+		Abteilung: r.Abteilung, Mitarbeiter: r.Mitarbeiter}
 }
 
 func (e *engine) metaFor(r *Run) blocks.RunMeta {
@@ -182,10 +187,20 @@ func (e *engine) load(ctx context.Context, id string) (*Run, error) {
 // Start
 // ---------------------------------------------------------------------------
 
+// StartScan stores a run for a file already in the blob store and works on it
+// in the background, the same way POST /api/scans does after the upload.
+func (s *Service) StartScan(ctx context.Context, fileRef, mime, fileName, docType, abteilung, mitarbeiter string) (*Run, error) {
+	if s == nil || s.eng == nil {
+		return nil, errors.New("Die Workflow-Engine fehlt.")
+	}
+	return s.eng.start(ctx, fileRef, mime, fileName, docType, abteilung, mitarbeiter)
+}
+
 // start creates the run record and works on it in the background.
-func (e *engine) start(ctx context.Context, fileRef, mime, fileName, docType string) (*Run, error) {
+func (e *engine) start(ctx context.Context, fileRef, mime, fileName, docType, abteilung, mitarbeiter string) (*Run, error) {
 	r := &Run{ID: newID("run_"), Status: RLaeuft, Nodes: map[string]*NodeState{}, DocType: docType, TypeGiven: docType != "",
-		FileName: fileName, FileRef: fileRef, FileMime: mime, StartedAt: time.Now().UTC()}
+		FileName: fileName, FileRef: fileRef, FileMime: mime, StartedAt: time.Now().UTC(),
+		Abteilung: strings.TrimSpace(abteilung), Mitarbeiter: strings.TrimSpace(mitarbeiter)}
 	if err := e.save(ctx, r); err != nil {
 		return nil, err
 	}
@@ -340,38 +355,51 @@ func (e *engine) begin(ctx context.Context, runID string) {
 			e.finish(ctx, r, RFehler, msg)
 			return
 		}
-		note := "Dokumententyp beim Hochladen angegeben."
 		var typ *blocks.TypeData
-		if r.DocType == "" {
-			// Vorstufe: Typ bestimmen, bevor der Workflow gewählt wird.
-			typ, note = e.preStage(ctx, r)
-			if ctx.Err() != nil {
-				e.finish(ctx, r, RFehler, runTimeoutMsg)
+		var note string
+		var rev Revision
+		if std, ok := e.standardRevision(ctx); ok {
+			// typ_weiche sits inside the central workflow, so there is no pre-stage.
+			note = "Zentraler Workflow „Dokumenten-Pipeline“."
+			if strings.TrimSpace(r.DocType) != "" {
+				note = "Dokumententyp beim Hochladen angegeben."
+				resolved, extra := e.resolveDocType(ctx, r.DocType)
+				r.DocType = resolved
+				note += extra
+			}
+			rev = std
+		} else {
+			note = "Dokumententyp beim Hochladen angegeben."
+			if r.DocType == "" {
+				typ, note = e.preStage(ctx, r)
+				if ctx.Err() != nil {
+					e.finish(ctx, r, RFehler, runTimeoutMsg)
+					return
+				}
+				if typ == nil {
+					e.askType(ctx, r, note)
+					return
+				}
+				r.DocType = typ.DocType
+				now := time.Now().UTC()
+				r.Nodes[preNode] = &NodeState{Status: NFertig, Type: "typ_bestimmen", Note: note, Ended: &now,
+					Outputs: map[string]blocks.Value{"typ": {Type: blocks.TTyp, Data: blocks.JSON(typ)}}}
+			}
+			resolved, fallbackNote := e.resolveDocType(ctx, r.DocType)
+			r.DocType = resolved
+			note += fallbackNote
+			wfID, err := e.s.st.workflowForDocType(ctx, r.DocType)
+			if err != nil {
+				if r.DocType != "" {
+					note += fmt.Sprintf(" Für den Typ %q gibt es keinen Workflow, es läuft „sonstiges“.", r.DocType)
+				}
+				wfID = blocks.FallbackType
+			}
+			rev, err = e.s.st.revision(ctx, wfID, 0)
+			if err != nil {
+				e.finish(ctx, r, RFehler, "Kein Workflow gefunden: "+err.Error())
 				return
 			}
-			if typ == nil {
-				e.askType(ctx, r, note)
-				return
-			}
-			r.DocType = typ.DocType
-			now := time.Now().UTC()
-			r.Nodes[preNode] = &NodeState{Status: NFertig, Type: "typ_bestimmen", Note: note, Ended: &now,
-				Outputs: map[string]blocks.Value{"typ": {Type: blocks.TTyp, Data: blocks.JSON(typ)}}}
-		}
-		resolved, fallbackNote := e.resolveDocType(ctx, r.DocType)
-		r.DocType = resolved
-		note += fallbackNote
-		wfID, err := e.s.st.workflowForDocType(ctx, r.DocType)
-		if err != nil {
-			if r.DocType != "" {
-				note += fmt.Sprintf(" Für den Typ %q gibt es keinen Workflow, es läuft „sonstiges“.", r.DocType)
-			}
-			wfID = blocks.FallbackType
-		}
-		rev, err := e.s.st.revision(ctx, wfID, 0)
-		if err != nil {
-			e.finish(ctx, r, RFehler, "Kein Workflow gefunden: "+err.Error())
-			return
 		}
 		r.WorkflowID, r.Version = rev.WorkflowID, rev.Version
 		for _, n := range rev.Graph.Nodes {
@@ -389,6 +417,22 @@ func (e *engine) begin(ctx context.Context, runID string) {
 		e.s.publish(core.Event{Type: "run.started", RunID: r.ID, Status: RLaeuft, Data: data})
 	}
 	e.advance(ctx, r)
+}
+
+// standardRevision returns the central workflow when it exists.
+func (e *engine) standardRevision(ctx context.Context) (Revision, bool) {
+	if rev, err := e.s.st.revision(ctx, "standard", 0); err == nil {
+		return rev, true
+	}
+	id, err := e.s.st.workflowForDocType(ctx, "*")
+	if err != nil || id == "" {
+		return Revision{}, false
+	}
+	rev, err := e.s.st.revision(ctx, id, 0)
+	if err != nil {
+		return Revision{}, false
+	}
+	return rev, true
 }
 
 // askType pauses the run before any workflow is pinned: the user names the type.
@@ -553,6 +597,13 @@ func nodeReady(r *Run, g Workflow, id string, preds map[string][]string) bool {
 	if st == nil || st.Status != NWartet {
 		return false
 	}
+	nt := st.Type
+	if n := g.node(id); n != nil && n.Type != "" {
+		nt = n.Type
+	}
+	if nt == "ablegen" && pruefungenOffen(r) {
+		return false
+	}
 	delivered := len(inputsFor(r, g, id)) > 0
 	for _, p := range preds[id] {
 		ps := r.Nodes[p]
@@ -570,40 +621,59 @@ func nodeReady(r *Run, g Workflow, id string, preds map[string][]string) bool {
 	return true
 }
 
-// inputsFor collects the values for a node's inputs. For an ordinary port the
-// first delivered value in edge order wins, so a skipped passive trigger does
-// not block a later edge (the upload). ablegen.hinweise is the fan-in of the
-// check branches: every delivered value is merged and its warnings are kept.
+// pruefungenOffen reports a check branch that has not finished yet. ablegen waits for those.
+func pruefungenOffen(r *Run) bool {
+	for _, st := range r.Nodes {
+		if st == nil || !blocks.IsPruefung(st.Type) {
+			continue
+		}
+		switch st.Status {
+		case NWartet, NLaeuft, NRueckfrage:
+			return true
+		}
+	}
+	return false
+}
+
+func hasIncomingPort(g Workflow, id, port string) bool {
+	for _, ed := range g.Edges {
+		tn, tp, ok := splitPort(ed.To)
+		if ok && tn == id && tp == port {
+			return true
+		}
+	}
+	return false
+}
+
+// skipForeignType is true when every predecessor is done but the typ port
+// stayed empty, so this branch was not chosen.
+func skipForeignType(g Workflow, id string, in map[string]blocks.Value) bool {
+	if !hasIncomingPort(g, id, "typ") {
+		return false
+	}
+	_, ok := in["typ"]
+	return !ok
+}
+
+// inputsFor collects the values for a node's inputs: per input the first
+// delivered value in edge order. Skipped passive triggers contribute nothing,
+// so a later edge (the upload) can still fill the port.
 func inputsFor(r *Run, g Workflow, id string) map[string]blocks.Value {
-	grouped := map[string][]blocks.Value{}
-	var order []string
+	in := map[string]blocks.Value{}
 	for _, ed := range g.Edges {
 		tn, tp, _ := splitPort(ed.To)
 		if tn != id {
 			continue
 		}
+		if _, ok := in[tp]; ok {
+			continue
+		}
 		fn, fp, _ := splitPort(ed.From)
-		src := r.Nodes[fn]
-		if src == nil || src.Status != NFertig {
-			continue
+		if src := r.Nodes[fn]; src != nil && src.Status == NFertig {
+			if v, ok := src.Outputs[fp]; ok {
+				in[tp] = v
+			}
 		}
-		v, ok := src.Outputs[fp]
-		if !ok {
-			continue
-		}
-		if _, seen := grouped[tp]; !seen {
-			order = append(order, tp)
-		}
-		grouped[tp] = append(grouped[tp], v)
-	}
-	in := map[string]blocks.Value{}
-	for _, tp := range order {
-		vals := grouped[tp]
-		if tp == "hinweise" {
-			in[tp] = blocks.MergeHinweise(vals)
-			continue
-		}
-		in[tp] = vals[0]
 	}
 	return in
 }
@@ -624,6 +694,14 @@ func (e *engine) step(ctx context.Context, r *Run, g Workflow, n *Node) bool {
 	}
 	spec := b.Spec()
 	in := inputsFor(r, g, n.ID)
+	if skipForeignType(g, n.ID, in) {
+		now := time.Now().UTC()
+		st.Status, st.Ended = NUebersprungen, &now
+		st.Note = "Anderer Dokumententyp gewählt."
+		_ = e.save(ctx, r)
+		e.s.publish(core.Event{Type: "node.skipped", RunID: r.ID, NodeID: n.ID, Status: string(NUebersprungen), Data: map[string]any{"note": st.Note, "type": n.Type}})
+		return true
+	}
 	for _, p := range spec.Inputs {
 		if _, ok := in[p.Name]; p.Required && !ok {
 			now := time.Now().UTC()
@@ -707,6 +785,7 @@ func (e *engine) applyOutput(ctx context.Context, r *Run, id string, st *NodeSta
 		return false
 	}
 	st.Status, st.Outputs, st.Ended = NFertig, out.Outputs, &now
+	attached := attachWarnings(r, id, st, out.Warnings)
 	if st.Started != nil {
 		st.DurationMs = now.Sub(*st.Started).Milliseconds()
 	}
@@ -720,11 +799,96 @@ func (e *engine) applyOutput(ctx context.Context, r *Run, id string, st *NodeSta
 		}
 	}
 	_ = e.save(ctx, r)
+	logged := map[string]any{"nodeId": id, "type": st.Type, "durationMs": st.DurationMs, "outputs": brief(out.Outputs), "note": out.Note}
+	if model := nodeModel(st.Type, out); model != "" {
+		logged["model"] = model
+	}
 	e.s.log(ctx, core.LogEntry{Actor: actorOf(r), Action: "run.node", EntityType: "run", EntityID: r.ID, RunID: r.ID,
-		Data: blocks.JSON(map[string]any{"nodeId": id, "type": st.Type, "durationMs": st.DurationMs, "outputs": brief(out.Outputs), "note": out.Note})})
-	e.s.publish(core.Event{Type: "node.finished", RunID: r.ID, NodeID: id, Status: string(NFertig),
-		Data: map[string]any{"outputs": brief(out.Outputs), "type": st.Type, "durationMs": st.DurationMs, "note": out.Note}})
+		Data: blocks.JSON(logged)})
+	data := map[string]any{"outputs": brief(out.Outputs), "type": st.Type, "durationMs": st.DurationMs, "note": out.Note}
+	if model, ok := logged["model"].(string); ok {
+		data["model"] = model
+	}
+	if len(attached) > 0 {
+		data["warnings"] = attached
+	}
+	e.s.publish(core.Event{Type: "node.finished", RunID: r.ID, NodeID: id, Status: string(NFertig), Data: data})
 	return true
+}
+
+func attachWarnings(r *Run, id string, st *NodeState, ws []blocks.Warning) []blocks.Warning {
+	if len(ws) == 0 {
+		return nil
+	}
+	out := make([]blocks.Warning, len(ws))
+	copy(out, ws)
+	for i := range out {
+		if out[i].NodeID == "" {
+			out[i].NodeID = id
+		}
+		if out[i].Block == "" {
+			out[i].Block = st.Type
+		}
+	}
+	st.Warnings = append(st.Warnings, out...)
+	r.Warnings = append(r.Warnings, out...)
+	return out
+}
+
+// nodeModel names the model a finished block used, for the audit log.
+func nodeModel(blockType string, out blocks.RunOutput) string {
+	switch blockType {
+	case "segmentieren":
+		method := ""
+		if raw := firstData(out, blocks.TUmriss); len(raw) > 0 {
+			var o blocks.Outline
+			if json.Unmarshal(raw, &o) == nil {
+				method = o.Method
+			}
+		}
+		if method == "klassisch" || method == "ganzes_bild" {
+			return "klassisch"
+		}
+		return "d1.3-ultra"
+	case "text_erkennen":
+		if raw := firstData(out, blocks.TText); len(raw) > 0 {
+			var t blocks.TextData
+			if json.Unmarshal(raw, &t) == nil {
+				switch t.Provider {
+				case "liquid":
+					return "lfm3-vl-2b"
+				case "grok":
+					return "grok-4.20-non-reasoning"
+				case "pdf":
+					return "pdf"
+				}
+			}
+		}
+		return ""
+	case "typ_weiche", "typ_bestimmen":
+		if raw := firstData(out, blocks.TTyp); len(raw) > 0 {
+			var t blocks.TypeData
+			if json.Unmarshal(raw, &t) == nil && t.Provider == "liquid" {
+				return "d1.3-ultra"
+			}
+		}
+		return ""
+	case "felder_auslesen":
+		return "d1.3-ultra"
+	case "betrag_pruefen", "duplikat_pruefen", "seiten_pruefen", "aenderung_pruefen", "regel_weiche":
+		return "deterministisch"
+	default:
+		return ""
+	}
+}
+
+func firstData(out blocks.RunOutput, typ blocks.PortType) json.RawMessage {
+	for _, v := range out.Outputs {
+		if v.Type == typ && len(v.Data) > 0 {
+			return v.Data
+		}
+	}
+	return nil
 }
 
 // brief keeps references and short values and drops long data.

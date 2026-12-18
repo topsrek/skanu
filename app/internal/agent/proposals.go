@@ -23,6 +23,10 @@ const (
 // applied true means the change is already in effect (low risk); the
 // proposal is then kept as "angenommen" for the record.
 func (s *Service) propose(ctx context.Context, rc *RunCtx, p Proposal, applied bool) (Proposal, error) {
+	p.Reason = unescapeLiteralUnicode(p.Reason)
+	p.Payload = unescapeRaw(p.Payload)
+	p.Evidence = unescapeRaw(p.Evidence)
+	p.Diff = unescapeRaw(p.Diff)
 	p.ID = newID("prop")
 	p.Author = "agent:" + rc.Agent
 	p.AgentRunID = rc.RunID
@@ -49,6 +53,17 @@ func (s *Service) propose(ctx context.Context, rc *RunCtx, p Proposal, applied b
 	rc.proposals = append(rc.proposals, proposalRef{ProposalID: p.ID, Kind: p.Kind, Status: event})
 	rc.emit("agent.proposal", map[string]any{"proposalId": p.ID, "kind": p.Kind, "status": event, "target": p.Target})
 	return p, nil
+}
+
+func unescapeRaw(r json.RawMessage) json.RawMessage {
+	if len(r) == 0 {
+		return r
+	}
+	out := unescapeLiteralUnicode(string(r))
+	if out == string(r) || !json.Valid([]byte(out)) {
+		return r
+	}
+	return json.RawMessage(out)
 }
 
 func (s *Service) handleProposals(w http.ResponseWriter, r *http.Request) {

@@ -23,6 +23,7 @@ import (
 	"skanu/app/internal/agent"
 	"skanu/app/internal/audit"
 	"skanu/app/internal/core"
+	"skanu/app/internal/demo"
 	"skanu/app/internal/events"
 	"skanu/app/internal/export"
 	"skanu/app/internal/httpapi"
@@ -132,9 +133,21 @@ func main() {
 	deps := core.Deps{DB: db, Log: logger, Bus: bus, Blobs: blobs, KB: kb, Settings: set, BaseURL: env("SKANU_BASE_URL", baseURL(addr)), InternalSecret: randomSecret()}
 
 	mux := http.NewServeMux()
-	if err := workflow.Register(mux, deps); err != nil {
+	wf, err := workflow.New(mux, deps)
+	if err != nil {
 		log.Fatalf("Workflows: %v", err)
 	}
+	demo.Register(mux, demo.Deps{
+		Blobs: blobs,
+		KB:    kb,
+		Start: func(ctx context.Context, fileRef, mime, fileName, docType string) (demo.Started, error) {
+			run, err := wf.StartScan(ctx, fileRef, mime, fileName, docType, "", "")
+			if err != nil {
+				return demo.Started{}, err
+			}
+			return demo.Started{ID: run.ID, FileName: run.FileName, Status: run.Status}, nil
+		},
+	})
 	if err := agent.Register(mux, deps); err != nil {
 		log.Fatalf("Agenten: %v", err)
 	}

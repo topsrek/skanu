@@ -71,6 +71,34 @@ func newTestAPI(t *testing.T, kbHandler http.Handler) (*API, *http.ServeMux, *ht
 	return api, mux, appSrv
 }
 
+func TestInvoiceRegionSetting(t *testing.T) {
+	api, mux, _ := newTestAPI(t, nil)
+	if got := api.Settings.Get(core.SettingInvoiceRegion); got != "AT" {
+		t.Fatalf("Vorgabe %q", got)
+	}
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/settings", nil))
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"rechnungs_region":"AT"`) {
+		t.Fatalf("GET %d %s", rec.Code, rec.Body)
+	}
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/settings", strings.NewReader(`{"rechnungs_region":"de"}`)))
+	if rec.Code != 200 {
+		t.Fatalf("PUT %d %s", rec.Code, rec.Body)
+	}
+	if got := api.Settings.Get(core.SettingInvoiceRegion); got != "DE" {
+		t.Fatalf("gespeichert %q", got)
+	}
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/settings", strings.NewReader(`{"rechnungs_region":"XX"}`)))
+	if rec.Code != 400 {
+		t.Fatalf("XX: %d %s", rec.Code, rec.Body)
+	}
+	if got := api.Settings.Get(core.SettingInvoiceRegion); got != "DE" {
+		t.Fatalf("XX hat überschrieben: %q", got)
+	}
+}
+
 func TestSettingsPutAtomicValidationAndKeyDrop(t *testing.T) {
 	api, mux, _ := newTestAPI(t, nil)
 	if err := api.Settings.Set(core.SettingLLMAPIKey, "sk-geheim1234"); err != nil {

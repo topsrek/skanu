@@ -114,10 +114,13 @@ type stubKB struct {
 	renditions int
 	failFields bool
 	docs       map[string]core.KBDocument
+	lastTitle  string
+	lastFields core.KBFieldsWrite
 }
 
 func (k *stubKB) CreateDocument(_ context.Context, typeID *string, title, sourceName string) (core.KBDocument, error) {
 	k.creates++
+	k.lastTitle = title
 	id := "doc_1"
 	d := core.KBDocument{ID: id, Type: typeID, Title: title, SourceName: sourceName, Renditions: map[string][]core.KBRendition{}}
 	if k.docs == nil {
@@ -135,7 +138,8 @@ func (k *stubKB) PutRendition(_ context.Context, docID, kind string, data []byte
 	k.docs[docID] = d
 	return r, nil
 }
-func (k *stubKB) PutFields(context.Context, string, core.KBFieldsWrite) (int, error) {
+func (k *stubKB) PutFields(_ context.Context, _ string, in core.KBFieldsWrite) (int, error) {
+	k.lastFields = in
 	if k.failFields {
 		return 0, errors.New("kb busy")
 	}
@@ -179,6 +183,9 @@ func (k *stubKB) GetSchema(_ context.Context, typeID string, _ int) (core.KBSche
 	return core.KBSchema{}, errors.New("unknown")
 }
 func (k *stubKB) PutSchema(context.Context, string, core.KBSchemaChange) (int, error) { return 0, nil }
+func (k *stubKB) BulkImportDocuments(context.Context, []core.KBBulkDocument) (core.KBBulkResult, error) {
+	return core.KBBulkResult{}, nil
+}
 func (k *stubKB) Search(context.Context, string, string, int) ([]core.KBSearchHit, error) {
 	return nil, nil
 }
@@ -369,6 +376,44 @@ func TestRunAblegenIdempotent(t *testing.T) {
 	}
 	if out.DocID != "doc_1" || kb.creates != 1 || kb.renditions != 1 {
 		t.Fatalf("Doppelanlage beim Wiederanlauf: docID=%q creates=%d renditions=%d", out.DocID, kb.creates, kb.renditions)
+	}
+}
+
+func TestAblegenTitelSlugAbteilung(t *testing.T) {
+	blobs := &memBlobs{}
+	ref, _ := blobs.Put(context.Background(), makeTestJPEG(t), "image/jpeg")
+	kb := &stubKB{}
+	env := &Env{Deps: core.Deps{Blobs: blobs, KB: kb}}
+	f := Fields{DocType: "rechnung", SchemaVersion: 1, Fields: map[string]Field{
+		"lieferant":       {Value: "Wienfluss Spedition OG", Confidence: 1},
+		"rechnungsnummer": {Value: "2026-0412", Confidence: 1},
+		"datum":           {Value: "2026-11-12", Confidence: 1},
+		"brutto":          {Value: "7931.82", Confidence: 1},
+		"waehrung":        {Value: "EUR", Confidence: 1},
+	}}
+	_, err := runAblegen(context.Background(), env, RunInput{
+		Meta:   RunMeta{RunID: "run_slug", WorkflowID: "standard", Version: 1, FileName: "scan.jpg", FileRef: ref, Abteilung: "Buchhaltung", Mitarbeiter: "Anna Klein (AK)"},
+		NodeID: "ablegen",
+		Inputs: map[string]Value{
+			"felder":   {Type: TFelder, Data: JSON(f)},
+			"original": {Type: TBild, Ref: ref},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kb.lastTitle != "Wienfluss Spedition OG · RE-2026-0412 (7.931,82 €)" {
+		t.Fatalf("titel %q", kb.lastTitle)
+	}
+	var det map[string]any
+	if err := json.Unmarshal(kb.lastFields.Details, &det); err != nil {
+		t.Fatal(err)
+	}
+	if det["_slug"] != "2026-11-12_wienfluss-spedition_re-2026-0412" {
+		t.Fatalf("slug %v", det["_slug"])
+	}
+	if det["_abteilung"] != "Buchhaltung" || det["_mitarbeiter"] != "Anna Klein (AK)" {
+		t.Fatalf("meta %v", det)
 	}
 }
 
@@ -834,7 +879,27 @@ func TestSegmentierenSchwellen(t *testing.T) {
 	if got := reason(run(t, 0.9, 0.1, 0.25, "")); got != "" {
 		t.Fatalf("vollständig genau 0,25 muss durch: %q", got)
 	}
-	if got := reason(run(t, 0.9, 0.1, 0.24, "")); got != "abgeschnitten" {
-		t.Fatalf("abgeschnitten 0,24: %q", got)
+	cut := run(t, 0.9, 0.1, 0.24, "")
+	if got := reason(cut); got != "" {
+		t.Fatalf("abgeschnitten 0,24 darf nicht anhalten: %q", got)
+	}
+	if _, ok := cut.Outputs["umriss"]; !ok || len(cut.Warnings) != 1 || cut.Warnings[0].Code != "rand_abgeschnitten" {
+		t.Fatalf("knapper Rand nur als Hinweis: %+v", cut)
+	}
+	if cut.Warnings[0].Title != "Rand möglicherweise angeschnitten" {
+		t.Fatalf("Titel: %+v", cut.Warnings[0])
+	}
+}
+
+func TestTypeHintsMehrsprachig(t *testing.T) {
+	for key, needle := range map[string]string{
+		"rechnung":  "Invoice",
+		"kassenbon": "Receipt",
+		"brief":     "Letter",
+		"sonstiges": "Contract",
+	} {
+		if !strings.Contains(typeHints[key], needle) {
+			t.Fatalf("%s: %s", key, typeHints[key])
+		}
 	}
 }

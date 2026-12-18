@@ -233,6 +233,9 @@ func (k *fakeKB) PutSchema(ctx context.Context, typeID string, change core.KBSch
 func (k *fakeKB) Search(ctx context.Context, q, typeID string, limit int) ([]core.KBSearchHit, error) {
 	return nil, nil
 }
+func (k *fakeKB) BulkImportDocuments(context.Context, []core.KBBulkDocument) (core.KBBulkResult, error) {
+	return core.KBBulkResult{}, nil
+}
 
 type testEnv struct {
 	t    *testing.T
@@ -245,6 +248,10 @@ type testEnv struct {
 }
 
 func newTestEnv(t *testing.T) *testEnv {
+	return newTestEnvOpt(t, true)
+}
+
+func newTestEnvOpt(t *testing.T, legacy bool) *testEnv {
 	t.Helper()
 	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(filepath.Join(t.TempDir(), "app.db"))+"?_pragma=busy_timeout(5000)")
 	if err != nil {
@@ -258,9 +265,30 @@ func newTestEnv(t *testing.T) *testEnv {
 		t.Fatal(err)
 	}
 	env.svc = svc
+	if legacy {
+		seedLegacyWorkflows(t, svc)
+	}
 	env.srv = httptest.NewServer(mux)
 	t.Cleanup(env.srv.Close)
 	return env
+}
+
+// seedLegacyWorkflows keeps the per-type graphs available for change-API tests.
+// The service itself only seeds the central workflow.
+func seedLegacyWorkflows(t *testing.T, s *Service) {
+	t.Helper()
+	ctx := context.Background()
+	graphs := []Workflow{
+		startGraph("rechnung", "Rechnung", 1.3, 0.8, false, "Bitte die Felder der Rechnung prüfen."),
+		startGraph("kassenbon", "Kassenbon", 1.5, 0.8, false, "Bitte die Felder des Kassenbons prüfen."),
+		startGraph("brief", "Brief", 1.2, 0.7, false, "Bitte die Felder des Briefs prüfen."),
+		startGraph("sonstiges", "Sonstiges", 1.3, 0.8, false, "Um welche Art Dokument handelt es sich, und was steht darin?"),
+	}
+	for _, g := range graphs {
+		if _, e := s.Create(ctx, createRequest{Graph: g, Author: "system", Reason: "Altworkflow für bestehende Tests angelegt."}); e != nil {
+			t.Fatalf("Altworkflow %s: %v", g.ID, e.Body)
+		}
+	}
 }
 
 func (e *testEnv) do(method, path string, body any) (int, map[string]any) {

@@ -129,7 +129,9 @@ func (s *Service) handleWorkflowChange(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, e)
 		return
 	}
+	bodyAuthor := req.Author
 	req.Author, req.ConfirmedBy = s.requestActor(r)
+	req.Author = preferHuman(r, bodyAuthor, req.Author, true)
 	res, e := s.Change(r.Context(), r.PathValue("id"), req)
 	if e != nil {
 		writeErr(w, e)
@@ -149,6 +151,7 @@ func (s *Service) handleWorkflowRestore(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	req.Author, req.ConfirmedBy = s.requestActor(r)
+	req.Author = preferHuman(r, req.Author, req.Author, false)
 	res, e := s.Restore(r.Context(), r.PathValue("id"), req)
 	if e != nil {
 		writeErr(w, e)

@@ -203,18 +203,32 @@ func (s *Service) workflowFor(ctx context.Context, docType string) (id string, g
 	if lerr != nil {
 		return "", nil, first
 	}
+	var wildcard string
 	for _, item := range listItems(list, "workflows") {
 		var w struct {
 			ID      string `json:"id"`
 			DocType string `json:"docType"`
 		}
-		if json.Unmarshal(item, &w) == nil && w.ID != "" && w.ID != docType && w.DocType == docType {
+		if json.Unmarshal(item, &w) != nil || w.ID == "" {
+			continue
+		}
+		if w.ID != docType && w.DocType == docType {
 			raw, err := s.apiGet(ctx, "/api/workflows/"+url.PathEscape(w.ID))
 			if err != nil {
 				return "", nil, err
 			}
 			return w.ID, raw, nil
 		}
+		if wildcard == "" && (w.ID == "standard" || w.DocType == "*") {
+			wildcard = w.ID
+		}
+	}
+	if wildcard != "" && wildcard != docType {
+		raw, err := s.apiGet(ctx, "/api/workflows/"+url.PathEscape(wildcard))
+		if err != nil {
+			return "", nil, err
+		}
+		return wildcard, raw, nil
 	}
 	return "", nil, first
 }

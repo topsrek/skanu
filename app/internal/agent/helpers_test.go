@@ -187,6 +187,9 @@ func (k *memKB) PutSchema(ctx context.Context, typeID string, ch core.KBSchemaCh
 	k.note(ctx, "put_schema "+typeID)
 	return sc.Version, nil
 }
+func (k *memKB) BulkImportDocuments(context.Context, []core.KBBulkDocument) (core.KBBulkResult, error) {
+	return core.KBBulkResult{}, nil
+}
 func (k *memKB) Search(_ context.Context, q, typeID string, limit int) ([]core.KBSearchHit, error) {
 	var out []core.KBSearchHit
 	for _, d := range k.docs {

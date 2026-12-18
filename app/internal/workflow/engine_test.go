@@ -193,8 +193,8 @@ func TestPreStageCorruptFileAndUnknownDocType(t *testing.T) {
 	runID2 := body["runs"].([]any)[0].(map[string]any)["id"].(string)
 	e.svc.eng.wg.Wait()
 	st, run2 := e.do("GET", "/api/runs/"+runID2, nil)
-	if st != 200 || run2["docType"] != blocks.FallbackType || run2["workflowId"] != blocks.FallbackType {
-		t.Fatalf("unbekannter docType muss auf sonstiges fallen: docType=%v workflowId=%v", run2["docType"], run2["workflowId"])
+	if st != 200 || run2["docType"] != blocks.FallbackType || run2["workflowId"] != "standard" {
+		t.Fatalf("unbekannter docType läuft über standard als sonstiges: docType=%v workflowId=%v", run2["docType"], run2["workflowId"])
 	}
 }
 
@@ -390,5 +390,46 @@ func TestRunHitsTimeLimit(t *testing.T) {
 	ein, _ := nodes["eingang"].(map[string]any)
 	if ein["status"] != string(NFehler) {
 		t.Fatalf("Knoten eingang: %v", ein)
+	}
+}
+
+func TestNodeModel(t *testing.T) {
+	umriss := func(method string) blocks.RunOutput {
+		return blocks.RunOutput{Outputs: map[string]blocks.Value{
+			"umriss": {Type: blocks.TUmriss, Data: blocks.JSON(blocks.Outline{Method: method})},
+		}}
+	}
+	if got := nodeModel("segmentieren", umriss("liquid+klassisch")); got != "d1.3-ultra" {
+		t.Fatalf("liquid+klassisch: %s", got)
+	}
+	if got := nodeModel("segmentieren", umriss("klassisch")); got != "klassisch" {
+		t.Fatalf("klassisch: %s", got)
+	}
+	if got := nodeModel("segmentieren", umriss("ganzes_bild")); got != "klassisch" {
+		t.Fatalf("ganzes_bild: %s", got)
+	}
+	text := func(provider string) blocks.RunOutput {
+		return blocks.RunOutput{Outputs: map[string]blocks.Value{
+			"text": {Type: blocks.TText, Data: blocks.JSON(blocks.TextData{Provider: provider})},
+		}}
+	}
+	if nodeModel("text_erkennen", text("liquid")) != "lfm3-vl-2b" ||
+		nodeModel("text_erkennen", text("grok")) != "grok-4.20-non-reasoning" ||
+		nodeModel("text_erkennen", text("pdf")) != "pdf" {
+		t.Fatal("text_erkennen")
+	}
+	typ := blocks.RunOutput{Outputs: map[string]blocks.Value{
+		"rechnung": {Type: blocks.TTyp, Data: blocks.JSON(blocks.TypeData{Provider: "liquid", DocType: "rechnung"})},
+	}}
+	if nodeModel("typ_weiche", typ) != "d1.3-ultra" || nodeModel("typ_bestimmen", typ) != "d1.3-ultra" {
+		t.Fatal("typ")
+	}
+	if nodeModel("felder_auslesen", blocks.RunOutput{}) != "d1.3-ultra" {
+		t.Fatal("felder")
+	}
+	for _, block := range []string{"betrag_pruefen", "duplikat_pruefen", "seiten_pruefen", "aenderung_pruefen", "regel_weiche"} {
+		if nodeModel(block, blocks.RunOutput{}) != "deterministisch" {
+			t.Fatalf("%s", block)
+		}
 	}
 }

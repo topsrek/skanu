@@ -22,6 +22,14 @@ type fakeKB struct {
 	core.KB
 	docs  []core.KBDocument
 	calls int
+	jpeg  []byte
+}
+
+func (k *fakeKB) GetRendition(context.Context, string, string) ([]byte, string, error) {
+	if len(k.jpeg) == 0 {
+		return nil, "", errors.New("keine Bildfassung")
+	}
+	return k.jpeg, "image/jpeg", nil
 }
 
 func (k *fakeKB) ListTypes(context.Context) ([]core.KBType, error) {
@@ -293,6 +301,54 @@ func TestTemplateAuthorAlwaysServerSide(t *testing.T) {
 	}
 	if len(lg.entries) != 1 || lg.entries[0].Actor != core.UserActor || !strings.Contains(string(lg.entries[0].After), `"author":"user:peter"`) {
 		t.Fatalf("Protokoll: %+v", lg.entries)
+	}
+}
+
+func TestPDFUndBericht(t *testing.T) {
+	typ := "rechnung"
+	details, _ := json.Marshal(map[string]any{
+		"_abteilung":   "Buchhaltung",
+		"_mitarbeiter": "Anna Klein (AK)",
+		"_slug":        "2026-12-11_wienfluss",
+		"_warnungen": []map[string]string{{
+			"severity": "warnung", "title": "Kleine Rundung", "detail": "Differenz 0,01",
+		}},
+	})
+	doc := core.KBDocument{
+		ID: "d1", Type: &typ, Title: "Wienfluss Spedition OG", SourceName: "r.pdf", CreatedAt: "2026-12-11T09:00:00Z",
+		Fields: &core.KBFields{Data: map[string]string{
+			"lieferant": "Wienfluss Spedition OG", "datum": "2026-12-11",
+			"brutto": "148.80", "netto": "124.00", "ust": "24.80", "waehrung": "EUR", "kategorie": "Transport",
+		}, Details: details},
+	}
+	mux, kb, _ := setup(t, doc)
+	rec := call(mux, "POST", "/api/export/run", `{"docType":"rechnung","format":"pdf"}`)
+	if rec.Code != 200 || rec.Header().Get("Content-Type") != "application/pdf" {
+		t.Fatalf("pdf %d %s %s", rec.Code, rec.Header().Get("Content-Type"), rec.Body)
+	}
+	if !bytes.HasPrefix(rec.Body.Bytes(), []byte("%PDF-1.4")) || !bytes.Contains(rec.Body.Bytes(), []byte("Bildfassung")) {
+		t.Fatal("Hinweis-PDF fehlt")
+	}
+	if !strings.Contains(rec.Header().Get("Content-Disposition"), `belegmappe_`) || !strings.HasSuffix(rec.Header().Get("Content-Disposition"), `.pdf"`) {
+		t.Fatalf("dateiname %s", rec.Header().Get("Content-Disposition"))
+	}
+	kb.jpeg = tinyJPEG(t)
+	rec = call(mux, "POST", "/api/export/run", `{"docType":"rechnung","format":"pdf"}`)
+	if rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte("/Count 1")) || !bytes.Contains(rec.Body.Bytes(), []byte("/DCTDecode")) {
+		t.Fatalf("sammelpdf %d", rec.Code)
+	}
+	rec = call(mux, "POST", "/api/export/run", `{"docType":"rechnung","format":"bericht"}`)
+	if rec.Code != 200 || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") {
+		t.Fatalf("bericht %d %s", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	if !strings.Contains(rec.Header().Get("Content-Disposition"), "ausgabenbericht_") {
+		t.Fatalf("dateiname %s", rec.Header().Get("Content-Disposition"))
+	}
+	body := rec.Body.String()
+	for _, part := range []string{"Buchhaltung", "Anna Klein (AK)", "148,80", "24,80", "Drucken", "@media print", "Kleine Rundung", "Wienfluss Spedition OG"} {
+		if !strings.Contains(body, part) {
+			t.Fatalf("Bericht ohne %q", part)
+		}
 	}
 }
 

@@ -172,6 +172,52 @@ func (c *Client) PutFields(ctx context.Context, docID string, in core.KBFieldsWr
 	return out.Version, err
 }
 
+// GetRendition loads the newest image of a kind (cleaned, original, annotated).
+func (c *Client) GetRendition(ctx context.Context, docID, kind string) ([]byte, string, error) {
+	if c == nil || c.BaseURL == "" {
+		return nil, "", fmt.Errorf("Wissensbasis nicht angebunden")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/v1/documents/"+url.PathEscape(docID)+"/renditions/"+url.PathEscape(kind), nil)
+	if err != nil {
+		return nil, "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.ReadToken)
+	ht := c.HTTP
+	if ht == nil {
+		ht = http.DefaultClient
+	}
+	resp, err := ht.Do(req)
+	if err != nil {
+		return nil, "", fmt.Errorf("Wissensbasis nicht erreichbar: %w", err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 40<<20))
+	if err != nil {
+		return nil, "", err
+	}
+	if resp.StatusCode >= 300 {
+		var e struct {
+			Error struct {
+				Code    string `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		_ = json.Unmarshal(data, &e)
+		if e.Error.Message == "" {
+			e.Error.Message = strings.TrimSpace(string(data))
+		}
+		if e.Error.Message == "" {
+			e.Error.Message = "Die Bildfassung liegt nicht vor."
+		}
+		return nil, "", &Error{Status: resp.StatusCode, Code: e.Error.Code, Message: e.Error.Message}
+	}
+	mime := resp.Header.Get("Content-Type")
+	if i := strings.Index(mime, ";"); i >= 0 {
+		mime = mime[:i]
+	}
+	return data, strings.TrimSpace(mime), nil
+}
+
 func (c *Client) GetDocument(ctx context.Context, id string) (core.KBDocument, error) {
 	var d core.KBDocument
 	err := c.json(ctx, "GET", "/v1/documents/"+url.PathEscape(id), false, nil, &d)
@@ -236,6 +282,18 @@ func (c *Client) PutSchema(ctx context.Context, typeID string, change core.KBSch
 	}
 	err := c.json(ctx, "POST", "/v1/types/"+url.PathEscape(typeID)+"/schema", true, change, &out)
 	return out.Version, err
+}
+
+func (c *Client) BulkImportDocuments(ctx context.Context, items []core.KBBulkDocument) (core.KBBulkResult, error) {
+	if items == nil {
+		items = []core.KBBulkDocument{}
+	}
+	var out core.KBBulkResult
+	err := c.json(ctx, "POST", "/v1/documents/bulk", true, map[string]any{"documents": items}, &out)
+	if err == nil && out.DocIDs == nil {
+		out.DocIDs = []string{}
+	}
+	return out, err
 }
 
 func (c *Client) Search(ctx context.Context, q, typeID string, limit int) ([]core.KBSearchHit, error) {

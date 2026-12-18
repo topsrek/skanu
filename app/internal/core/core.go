@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"strings"
 	"time"
 )
 
@@ -14,8 +15,22 @@ import (
 // Urheber und Begründung im Kontext
 // ---------------------------------------------------------------------------
 
-// UserActor is the only human user for now.
+// UserActor is the default human user.
 const UserActor = "user:peter"
+
+// HeaderUser accepts a human with two initials from X-Skanu-Actor, for example
+// "user:PM" or "user:ak". Anything else, including agent names, is refused.
+func HeaderUser(raw string) (string, bool) {
+	raw = strings.TrimSpace(raw)
+	if len(raw) != len("user:PM") || !strings.EqualFold(raw[:5], "user:") {
+		return "", false
+	}
+	initials := strings.ToUpper(raw[5:])
+	if initials[0] < 'A' || initials[0] > 'Z' || initials[1] < 'A' || initials[1] > 'Z' {
+		return "", false
+	}
+	return "user:" + initials, true
+}
 
 type ctxKey int
 
@@ -116,13 +131,14 @@ type Blobs interface {
 
 // Setting keys. Values set in the app win over the environment.
 const (
-	SettingLiquidAPIKey  = "liquidApiKey"  // env LIQUID_API_KEY
-	SettingLiquidBaseURL = "liquidBaseUrl" // default https://api.liquid.ai
-	SettingVisionModel   = "visionModel"   // default d1.2-ultra
-	SettingOCRModel      = "ocrModel"      // default lfm3-vl-2b
-	SettingLLMBaseURL    = "llmBaseUrl"    // env SKANU_LLM_BASE_URL, default https://api.x.ai/v1
-	SettingLLMAPIKey     = "llmApiKey"     // env SKANU_LLM_API_KEY
-	SettingLLMModel      = "llmModel"      // env SKANU_LLM_MODEL, a Grok model id taken from GET /v1/models
+	SettingLiquidAPIKey  = "liquidApiKey"     // env LIQUID_API_KEY
+	SettingLiquidBaseURL = "liquidBaseUrl"    // default https://api.liquid.ai
+	SettingVisionModel   = "visionModel"      // default d1.2-ultra
+	SettingOCRModel      = "ocrModel"         // default lfm3-vl-2b
+	SettingLLMBaseURL    = "llmBaseUrl"       // env SKANU_LLM_BASE_URL, default https://api.x.ai/v1
+	SettingLLMAPIKey     = "llmApiKey"        // env SKANU_LLM_API_KEY
+	SettingLLMModel      = "llmModel"         // env SKANU_LLM_MODEL, a Grok model id taken from GET /v1/models
+	SettingInvoiceRegion = "rechnungs_region" // default AT; allowed AT, DE, CH, EU, US
 )
 
 // Settings reads one setting, empty if unset.
@@ -232,6 +248,24 @@ type KB interface {
 	GetSchema(ctx context.Context, typeID string, version int) (KBSchema, error) // version 0 = aktuelle
 	PutSchema(ctx context.Context, typeID string, change KBSchemaChange) (version int, err error)
 	Search(ctx context.Context, q, typeID string, limit int) ([]KBSearchHit, error)
+	BulkImportDocuments(ctx context.Context, items []KBBulkDocument) (KBBulkResult, error)
+}
+
+// KBBulkDocument is one already-read document for POST /v1/documents/bulk.
+type KBBulkDocument struct {
+	Type       string            `json:"type"`
+	Title      string            `json:"title"`
+	SourceName string            `json:"source_name"`
+	CreatedAt  string            `json:"created_at,omitempty"`
+	Data       map[string]string `json:"data"`
+	Details    json.RawMessage   `json:"details,omitempty"`
+	OCRText    string            `json:"ocr_text,omitempty"`
+}
+
+// KBBulkResult is the answer of a bulk import.
+type KBBulkResult struct {
+	Created int      `json:"created"`
+	DocIDs  []string `json:"doc_ids"`
 }
 
 // ---------------------------------------------------------------------------

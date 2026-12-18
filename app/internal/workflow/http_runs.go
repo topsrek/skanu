@@ -43,6 +43,8 @@ func (e *engine) handleScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	docType := strings.TrimSpace(r.FormValue("docType"))
+	abteilung := strings.TrimSpace(r.FormValue("abteilung"))
+	mitarbeiter := strings.TrimSpace(r.FormValue("mitarbeiter"))
 	type item struct {
 		ID       string `json:"id"`
 		FileName string `json:"fileName"`
@@ -68,7 +70,7 @@ func (e *engine) handleScan(w http.ResponseWriter, r *http.Request) {
 			out = append(out, item{FileName: fh.Filename, Status: RFehler, Error: "Datei ließ sich nicht ablegen: " + err.Error()})
 			continue
 		}
-		run, err := e.start(r.Context(), ref, mime, fh.Filename, docType)
+		run, err := e.start(r.Context(), ref, mime, fh.Filename, docType, abteilung, mitarbeiter)
 		if err != nil {
 			out = append(out, item{FileName: fh.Filename, Status: RFehler, Error: err.Error()})
 			continue
@@ -208,6 +210,7 @@ func (e *engine) handleAnswer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Author, _ = e.s.requestActor(r) // Urheber bestimmt der Server, nie der Rumpf
+	req.Author = preferHuman(r, "", req.Author, false)
 	id := r.PathValue("id")
 	if req.NodeID == "" {
 		// Ohne nodeId: der eine Knoten, der gerade fragt.

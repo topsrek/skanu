@@ -250,8 +250,8 @@ func (s *Service) toolWorkflowLesen() Tool {
 	return Tool{
 		Def: llm.ToolDef{
 			Name:        "workflow_lesen",
-			Description: "Die aktuelle Fassung des Workflows eines Dokumententyps als Graph (nodes, edges, version).",
-			Parameters:  schema(`{"type":"object","properties":{"typ":{"type":"string","description":"Dokumententyp, z. B. rechnung"}},"required":["typ"]}`),
+			Description: "Die aktuelle Fassung des Workflows eines Dokumententyps als Graph (nodes, edges, version). Gibt es für den Typ keinen eigenen Workflow, kommt der zentrale Workflow „standard“.",
+			Parameters:  schema(`{"type":"object","properties":{"typ":{"type":"string","description":"Dokumententyp, z. B. rechnung, oder standard"}},"required":["typ"]}`),
 		},
 		Run: func(ctx context.Context, rc *RunCtx, args json.RawMessage) (any, string, error) {
 			var a struct {

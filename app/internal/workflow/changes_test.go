@@ -30,20 +30,23 @@ func errCode(body map[string]any) string {
 }
 
 func TestSeedAndRead(t *testing.T) {
-	e := newTestEnv(t)
+	e := newTestEnvOpt(t, false)
 	st, body := e.do("GET", "/api/workflows", nil)
-	if st != 200 || len(body["workflows"].([]any)) != 4 {
+	if st != 200 || len(body["workflows"].([]any)) != 1 {
 		t.Fatalf("workflows: %d %v", st, body)
 	}
 	st, body = e.do("GET", "/api/blocks", nil)
-	if st != 200 || len(body["blocks"].([]any)) != 20 {
+	if st != 200 || len(body["blocks"].([]any)) != 22 {
 		t.Fatalf("blocks: %d %v", st, len(body["blocks"].([]any)))
 	}
-	st, body = e.do("GET", "/api/workflows/rechnung", nil)
-	if st != 200 || body["version"].(float64) != 1 || body["author"] != "system" || len(body["nodes"].([]any)) != 16 {
-		t.Fatalf("rechnung: %d %v", st, body)
+	st, body = e.do("GET", "/api/workflows/standard", nil)
+	if st != 200 || body["version"].(float64) != 1 || body["author"] != "system" || body["docType"] != "*" || body["name"] != "Dokumenten-Pipeline" {
+		t.Fatalf("standard: %d %v", st, body)
 	}
-	st, body = e.do("GET", "/api/workflows/rechnung/versions", nil)
+	if len(body["nodes"].([]any)) != len(standardWorkflow().Nodes) {
+		t.Fatalf("standard knoten: %d", len(body["nodes"].([]any)))
+	}
+	st, body = e.do("GET", "/api/workflows/standard/versions", nil)
 	v := body["versions"].([]any)[0].(map[string]any)
 	if st != 200 || v["logEntryId"] == "" || v["author"] != "system" {
 		t.Fatalf("versions: %d %v", st, body)
@@ -94,7 +97,7 @@ func TestChangeAcceptedWithDiff(t *testing.T) {
 	// alte Fassung bleibt lesbar
 	_, old := e.do("GET", "/api/workflows/rechnung?version=1", nil)
 	_, cur := e.do("GET", "/api/workflows/rechnung", nil)
-	if len(old["nodes"].([]any)) != 16 || len(cur["nodes"].([]any)) != 17 || old["latestVersion"].(float64) != 2 {
+	if len(old["nodes"].([]any)) != 13 || len(cur["nodes"].([]any)) != 14 || old["latestVersion"].(float64) != 2 {
 		t.Fatalf("fassungen: %v / %v", len(old["nodes"].([]any)), len(cur["nodes"].([]any)))
 	}
 
@@ -110,7 +113,7 @@ func TestChangeAcceptedWithDiff(t *testing.T) {
 		t.Fatalf("restore: %d %v", st, body)
 	}
 	_, cur = e.do("GET", "/api/workflows/rechnung", nil)
-	if len(cur["nodes"].([]any)) != 16 || cur["version"].(float64) != 3 {
+	if len(cur["nodes"].([]any)) != 13 || cur["version"].(float64) != 3 {
 		t.Fatalf("nach restore: %v", cur)
 	}
 }
@@ -235,6 +238,50 @@ func TestRiskAndConfirmation(t *testing.T) {
 		"ops": []M{{"op": "disconnect", "from": "text.text", "to": "ablegen.text"}}})
 	if st != 201 || body["risk"] != "hoch" {
 		t.Fatalf("nutzer: %d %v", st, body)
+	}
+}
+
+func TestUserInitialsActor(t *testing.T) {
+	e := newTestEnv(t)
+	st, body := doHeaders(e, "POST", "/api/workflows/kassenbon/changes", M{
+		"baseVersion": 1,
+		"author":      "nutzer",
+		"reason":      "Texterkennung für den Test abklemmen.",
+		"ops":         []M{{"op": "disconnect", "from": "text.text", "to": "ablegen.text"}},
+	}, map[string]string{core.HeaderActor: "user:pm"})
+	if st != 201 {
+		t.Fatalf("Änderung: %d %v", st, body)
+	}
+	_, cur := e.do("GET", "/api/workflows/kassenbon", nil)
+	if cur["author"] != "user:PM" {
+		t.Fatalf("author %v", cur["author"])
+	}
+
+	st, body = doHeaders(e, "POST", "/api/workflows/kassenbon/restore", M{
+		"version": 1,
+		"author":  "agent:x",
+		"reason":  "Zurück auf die erste Fassung für den Test.",
+	}, map[string]string{core.HeaderActor: "user:ak"})
+	if st != 201 {
+		t.Fatalf("Restore: %d %v", st, body)
+	}
+	_, cur = e.do("GET", "/api/workflows/kassenbon", nil)
+	if cur["author"] != "user:AK" {
+		t.Fatalf("restore author %v", cur["author"])
+	}
+
+	st, body = doHeaders(e, "POST", "/api/workflows/brief/changes", M{
+		"baseVersion": 1,
+		"author":      "agent:x",
+		"reason":      "Texterkennung für Briefe entfernen zum Testen.",
+		"ops":         []M{{"op": "remove_node", "id": "text"}},
+	}, map[string]string{core.HeaderActor: "user:MK"})
+	if st != 201 {
+		t.Fatalf("benannter Autor: %d %v", st, body)
+	}
+	_, cur = e.do("GET", "/api/workflows/brief", nil)
+	if cur["author"] != core.UserActor {
+		t.Fatalf("header darf einen gesetzten Autor nicht ersetzen: %v", cur["author"])
 	}
 }
 
