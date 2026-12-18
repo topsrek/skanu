@@ -52,6 +52,9 @@ export function feldSicherheit(details: Record<string, any> | undefined | null, 
   const d = details?.[key];
   if (typeof d === "number") return d;
   if (d && typeof d.confidence === "number") return d.confidence;
+  // So legt der Workflow (Baustein ablegen) sie ab: details._sicherheit[feld]
+  const s = details?._sicherheit?.[key];
+  if (typeof s === "number") return s;
   return undefined;
 }
 
