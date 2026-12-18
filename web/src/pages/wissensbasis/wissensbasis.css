@@ -571,6 +571,53 @@
 .kb-wert-fest {
   word-break: break-word;
 }
+.kb-wertzelle {
+  display: flex;
+  align-items: center;
+  gap: var(--abstand-2);
+  min-width: 0;
+}
+.kb-wertzelle > .kb-wert,
+.kb-wertzelle > .kb-wert-fest,
+.kb-wertzelle > .eingabe {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+.kb-wertzelle:has(.kb-wert-block),
+.kb-wertzelle:has(.kb-positionen-eingabe) {
+  align-items: flex-start;
+}
+.kb-wertzelle:has(.kb-wert-block) .kb-leeraktion,
+.kb-wertzelle:has(.kb-positionen-eingabe) .kb-leeraktion {
+  margin-top: 0.35rem;
+}
+.kb-nicht-auf-beleg {
+  height: 1.25rem;
+  background: var(--farbe-flaeche-vertieft);
+}
+.kb-leeraktion {
+  flex: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--farbe-text-schwach);
+  font-size: var(--schrift-groesse-xs);
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.kb-leeraktion:hover,
+.kb-leeraktion:focus-visible {
+  color: var(--farbe-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.kb-leeraktion:disabled {
+  cursor: progress;
+  text-decoration: none;
+}
 .kb-wert-block {
   align-items: flex-start;
 }
@@ -665,6 +712,60 @@
 .kb-unbekannt dd {
   margin: 0;
   word-break: break-word;
+}
+.kb-herkunft {
+  border: var(--linie-fein) solid var(--farbe-linie);
+  border-radius: var(--radius-2);
+  background: var(--farbe-flaeche);
+}
+.kb-herkunft summary {
+  padding: var(--abstand-2) var(--abstand-3);
+  cursor: pointer;
+  color: var(--farbe-text-gedaempft);
+}
+.kb-herkunft-kopf {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--abstand-3);
+  min-width: 0;
+  max-width: calc(100% - 1.25rem);
+  vertical-align: bottom;
+}
+.kb-herkunft-titel {
+  flex: none;
+  font-size: var(--schrift-groesse-sm);
+  font-weight: var(--schrift-staerke-mittel);
+  color: var(--farbe-text);
+}
+.kb-herkunft-kurz {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  font-size: var(--schrift-groesse-xs);
+  color: var(--farbe-text-schwach);
+}
+.kb-herkunft[open] .kb-herkunft-kurz {
+  display: none;
+}
+.kb-herkunft dl {
+  margin: 0;
+  padding: 0 var(--abstand-3) var(--abstand-3);
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--abstand-1) var(--abstand-3);
+}
+.kb-herkunft dl > div {
+  display: contents;
+}
+.kb-herkunft dt {
+  color: var(--farbe-text-gedaempft);
+  font-size: var(--schrift-groesse-xs);
+}
+.kb-herkunft dd {
+  margin: 0;
+  font-size: var(--schrift-groesse-xs);
+  overflow-wrap: anywhere;
 }
 .kb-gespeichert {
   display: flex;

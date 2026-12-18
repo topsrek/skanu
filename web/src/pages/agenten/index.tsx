@@ -17,19 +17,20 @@ import { Seite } from "@/components/Layout";
 import { Fehler, Laedt, Leer, ModellMarke, StatusMarke, UrheberMarke, Zeit } from "@/components/bausteine";
 import { meldung } from "@/lib/abfrage";
 import { useEreignisse } from "@/lib/events";
-import { agentName, dauer, datumZeit, doktyp, zahl } from "@/lib/format";
+import { agentName, dauer, datumZeit, zahl } from "@/lib/format";
+import { useLang } from "@/lib/i18n";
 import { BelegText } from "@/pages/chat/belege";
 import { Schritte } from "./Schritte";
 import { ausloeserName, ereignisAnwenden, fehltSchluessel, laufDauerMs, laufKennung, leererLauf, type LiveLauf } from "./lauf";
 import "./agenten.css";
 
-const STANDARD_TYPEN = ["rechnung", "kassenbon", "brief", "sonstiges"];
+const DIREKT_START = new Set(["workflow-analyst", "schema-kurator"]);
 
 function vorschlagZiel(kind: string): string {
   if (kind === "workflow") return "/workflows";
   if (kind === "export") return "/export";
-  if (kind === "schema") return "/wissensbasis";
-  return "/protokoll";
+  if (kind === "schema") return "/knowledge";
+  return "/audit";
 }
 
 function vorschlagStatusText(status: string): string {
@@ -55,16 +56,13 @@ function AgentKarte(p: {
   laeuft: boolean;
   startet: boolean;
   startFehler?: string;
-  typen: string[];
-  docType: string;
-  setDocType: (t: string) => void;
   starten: () => void;
   letztenLaufOeffnen?: () => void;
 }) {
+  const { t } = useLang();
   const { agent } = p;
   const ausloeser = Array.isArray(agent.trigger) ? agent.trigger : agent.trigger ? [agent.trigger] : [];
   const istChat = agent.name === "dokumenten-chat";
-  const istAnalyst = agent.name === "workflow-analyst";
 
   return (
     <article className={`karte ag-karte${p.laeuft ? " ag-karte-laeuft" : ""}`}>
@@ -128,7 +126,7 @@ function AgentKarte(p: {
           {fehltSchluessel(p.startFehler) ? (
             <>
               {" "}
-              <Link to="/einstellungen">In Einstellungen hinterlegen</Link>
+              <Link to="/settings">{t("In Einstellungen hinterlegen", "Add it in Settings")}</Link>
             </>
           ) : null}
         </Fehler>
@@ -138,30 +136,18 @@ function AgentKarte(p: {
         {istChat ? (
           <Link to="/chat" className="knopf">
             <MessageSquare aria-hidden="true" />
-            Chat öffnen
+            {t("Chat öffnen", "Open chat")}
           </Link>
         ) : (
           <div className="ag-start-gruppe">
-            {istAnalyst ? (
-              <label className="reihe" aria-label="Dokumententyp für Analyse">
-                <span className="klein gedaempft">Typ</span>
-                <select className="auswahl" value={p.docType} onChange={(e) => p.setDocType(e.target.value)} disabled={p.startet || p.laeuft}>
-                  {p.typen.map((t) => (
-                    <option key={t} value={t}>
-                      {doktyp(t)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : null}
             <button
               type="button"
-              className={`knopf${istAnalyst ? " knopf-haupt" : ""}`}
+              className={`knopf${DIREKT_START.has(agent.name) ? " knopf-haupt" : ""}`}
               onClick={p.starten}
               disabled={p.startet || p.laeuft}
             >
               {p.startet || p.laeuft ? <LoaderCircle className="dreht" aria-hidden="true" /> : <Play aria-hidden="true" />}
-              {p.laeuft ? "Läuft …" : "Ausführen"}
+              {p.laeuft ? t("Läuft …", "Running …") : t("Ausführen", "Run")}
             </button>
           </div>
         )}
@@ -184,7 +170,7 @@ function LaufZeile(p: {
   const fehler = lauf.status === "fehler";
   const schrittLaeuft = lauf.steps.some((s) => s.ok === undefined);
   const dauerMs = laufDauerMs(lauf, p.jetzt);
-  const protokollUrl = `/protokoll?entity=${encodeURIComponent(lauf.id)}`;
+  const protokollUrl = `/audit?entity=${encodeURIComponent(lauf.id)}`;
 
   return (
     <div
@@ -291,7 +277,7 @@ function LaufZeile(p: {
               {fehltSchluessel(lauf.message) ? (
                 <>
                   {" "}
-                  <Link to="/einstellungen">Zu den Einstellungen</Link>
+                  <Link to="/settings">Zu den Einstellungen</Link>
                 </>
               ) : null}
             </Fehler>
@@ -333,12 +319,11 @@ function LaufZeile(p: {
 
 // ---------- Seite ----------
 export default function Agenten() {
+  const { t } = useLang();
   const [adresse] = useSearchParams();
   const zielLauf = adresse.get("lauf") ?? "";
   const [agenten, setAgenten] = useState<AgentInfo[]>([]);
   const [laeufe, setLaeufe] = useState<LiveLauf[]>([]);
-  const [typen, setTypen] = useState<string[]>(STANDARD_TYPEN);
-  const [docType, setDocType] = useState("rechnung");
   const [laedt, setLaedt] = useState(true);
   const [fehler, setFehler] = useState<string | undefined>();
   const [filterAgent, setFilterAgent] = useState<string>("");
@@ -357,9 +342,8 @@ export default function Agenten() {
     Promise.all([
       api.agenten(),
       api.agentLaeufe({ limit: 50 }),
-      api.kb.typen().catch(() => []),
     ]).then(
-      ([ag, lr, kbTypen]) => {
+      ([ag, lr]) => {
         setAgenten(ag);
         setLaeufe((alt) => {
           const liveOffen = alt.filter((x) => x.live && x.status === "laeuft");
@@ -376,11 +360,6 @@ export default function Agenten() {
           }
           return gemischt;
         });
-        if (kbTypen.length) {
-          const liste = kbTypen.map((t) => t.id);
-          setTypen(liste);
-          setDocType((bisher) => (liste.includes(bisher) ? bisher : liste[0]));
-        }
         // Laufende Läufe gleich aufklappen, damit die Arbeit sichtbar ist.
         const aktive = lr.filter((r) => r.status === "laeuft").map((r) => r.id);
         if (aktive.length) {
@@ -518,7 +497,7 @@ export default function Agenten() {
     });
     setStartet((alt) => new Set([...alt, name]));
     try {
-      const { agentRunId } = await api.agentStarten(name, name === "workflow-analyst" ? docType : undefined);
+      const { agentRunId } = await api.agentStarten(name, DIREKT_START.has(name) ? "standard" : undefined);
       setOffen((alt) => new Set([...alt, agentRunId]));
       const beendet = endStatusRef.current.get(agentRunId);
       const bereits = laeufeRef.current.find((x) => x.id === agentRunId);
@@ -610,11 +589,11 @@ export default function Agenten() {
 
   return (
     <Seite
-      titel="Agenten"
+      titel={t("Agenten", "Agents")}
       aktionen={
         <button type="button" className="knopf" onClick={laden} disabled={laedt}>
           <RefreshCw aria-hidden="true" className={laedt ? "dreht" : undefined} />
-          Aktualisieren
+          {t("Aktualisieren", "Refresh")}
         </button>
       }
     >
@@ -639,9 +618,6 @@ export default function Agenten() {
                   laeuft={aktiv}
                   startet={startet.has(a.name)}
                   startFehler={startFehler[a.name]}
-                  typen={typen}
-                  docType={docType}
-                  setDocType={setDocType}
                   starten={() => void starten(a.name)}
                   letztenLaufOeffnen={letzterLauf ? () => laufOeffnen(letzterLauf.id) : undefined}
                 />
@@ -653,7 +629,7 @@ export default function Agenten() {
         <section className="ag-abschnitt" aria-label="Agentenläufe">
           <div className="ag-abschnitt-kopf">
             <div className="reihe">
-              <h2>Agentenläufe</h2>
+              <h2>{t("Agentenläufe", "Agent runs")}</h2>
               <span className="schwach klein daten">{zahl(gefiltert.length)}</span>
             </div>
             <div className="ag-filter" role="group" aria-label="Nach Agent filtern">

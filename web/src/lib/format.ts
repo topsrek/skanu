@@ -1,6 +1,7 @@
 // Deutsche Schreibweise: Dezimalkomma, TT.MM.JJJJ. Werte kommen maschinenlesbar ("148.80", "2026-12-11").
 import type { DocDetails, Warning } from "@/api/types";
 import { feldAnzeigename } from "./felder";
+import { aktuelleSprache } from "./i18n";
 import { nameFuerKuerzel } from "./nutzer";
 
 const zahl2 = new Intl.NumberFormat("de-AT", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -191,9 +192,50 @@ export const DOKTYP_NAMEN: Record<string, string> = {
   unsicher: "Unsicher",
   "*": "Alle Typen",
 };
+const DOKTYP_NAMEN_EN: Record<string, string> = {
+  rechnung: "Invoice",
+  kassenbon: "Receipt",
+  brief: "Letter",
+  sonstiges: "Other",
+  unsicher: "Uncertain",
+  "*": "All types",
+};
+const DOKTYP_NAMEN_ES: Record<string, string> = {
+  rechnung: "Factura",
+  kassenbon: "Recibo",
+  brief: "Carta",
+  sonstiges: "Otros",
+  unsicher: "Incierto",
+  "*": "Todos los tipos",
+};
+const DOKTYP_NAMEN_FR: Record<string, string> = {
+  rechnung: "Facture",
+  kassenbon: "Reçu",
+  brief: "Courrier",
+  sonstiges: "Autre",
+  unsicher: "Incertain",
+  "*": "Tous les types",
+};
+const DOKTYP_NAMEN_ZH: Record<string, string> = {
+  rechnung: "发票",
+  kassenbon: "小票",
+  brief: "信函",
+  sonstiges: "其他",
+  unsicher: "不确定",
+  "*": "全部类型",
+};
+const DOKTYP_TAFELN: Record<string, Record<string, string>> = {
+  de: DOKTYP_NAMEN,
+  en: DOKTYP_NAMEN_EN,
+  es: DOKTYP_NAMEN_ES,
+  fr: DOKTYP_NAMEN_FR,
+  zh: DOKTYP_NAMEN_ZH,
+};
 export function doktyp(id?: string | null): string {
-  if (!id) return "Unbestimmt";
-  return DOKTYP_NAMEN[id] ?? id.charAt(0).toUpperCase() + id.slice(1);
+  const l = aktuelleSprache();
+  if (!id) return l === "de" ? "Unbestimmt" : l === "es" ? "Desconocido" : l === "fr" ? "Inconnu" : l === "zh" ? "未知" : "Unknown";
+  const tafel = DOKTYP_TAFELN[l] ?? DOKTYP_NAMEN_EN;
+  return tafel[id] ?? id.charAt(0).toUpperCase() + id.slice(1);
 }
 
 export const BAUSTEIN_NAMEN: Record<string, string> = {
@@ -219,6 +261,30 @@ export const BAUSTEIN_NAMEN: Record<string, string> = {
   ablegen: "Ablegen",
   export_erzeugen: "Export erzeugen",
 };
+const BAUSTEIN_NAMEN_EN: Record<string, string> = {
+  eingang: "Intake",
+  eingang_kamera: "Camera feed",
+  eingang_ordner: "Folder / webhook",
+  segmentieren: "Segment",
+  entzerren: "Deskew",
+  bereinigen: "Clean up",
+  kontrast: "Contrast & grayscale",
+  schaerfen: "Sharpen & shadows",
+  umrandung_einzeichnen: "Draw outline",
+  text_erkennen: "Read text",
+  typ_bestimmen: "Detect type",
+  typ_weiche: "Type Router",
+  felder_auslesen: "Read fields",
+  rueckfrage: "Question",
+  schema_pruefen: "Check schema",
+  duplikat_pruefen: "Duplicate Check",
+  betrag_pruefen: "Amount & Tax",
+  seiten_pruefen: "Page Completeness",
+  aenderung_pruefen: "Price & Changes",
+  regel_tor: "Rule Gate",
+  ablegen: "File",
+  export_erzeugen: "Create export",
+};
 /** Ein Satz, was der Baustein tut, falls das Verzeichnis keine Beschreibung liefert. */
 export const BAUSTEIN_KURZ: Record<string, string> = {
   typ_weiche: "Teilt den Lauf nach Dokumententyp auf.",
@@ -228,7 +294,8 @@ export const BAUSTEIN_KURZ: Record<string, string> = {
   aenderung_pruefen: "Vergleicht Preise und Stammdaten mit früheren Belegen.",
 };
 export function bausteinName(typ: string): string {
-  return BAUSTEIN_NAMEN[typ] ?? typ.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+  const tafel = aktuelleSprache() === "de" ? BAUSTEIN_NAMEN : BAUSTEIN_NAMEN_EN;
+  return tafel[typ] ?? typ.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 }
 export function bausteinKurz(typ: string): string | undefined {
   return BAUSTEIN_KURZ[typ];
@@ -287,8 +354,88 @@ export const STATUS_NAMEN: Record<string, string> = {
   ok: "verbunden",
   fehlt: "fehlt",
 };
+const STATUS_NAMEN_EN: Record<string, string> = {
+  wartet: "Waiting",
+  laeuft: "Running",
+  fertig: "Done",
+  uebersprungen: "Skipped",
+  rueckfrage: "Question",
+  wartet_auf_antwort: "Waiting",
+  fehler: "Error",
+  abgebrochen: "Discarded",
+  offen: "Open",
+  angenommen: "Accepted",
+  angewendet: "Applied",
+  wartet_auf_bestaetigung: "Waiting for confirmation",
+  abgelehnt: "Rejected",
+  beantwortet: "Answered",
+  entwurf: "Draft",
+  aktiv: "Active",
+  ok: "Connected",
+  fehlt: "Missing",
+};
+const STATUS_NAMEN_ES: Record<string, string> = {
+  wartet: "Esperando",
+  laeuft: "En curso",
+  fertig: "Listo",
+  uebersprungen: "Omitido",
+  rueckfrage: "Consulta",
+  wartet_auf_antwort: "Esperando",
+  fehler: "Error",
+  abgebrochen: "Descartado",
+  offen: "Abierto",
+  angenommen: "Aceptado",
+  angewendet: "Aplicado",
+  abgelehnt: "Rechazado",
+  beantwortet: "Respondido",
+  aktiv: "Activo",
+  ok: "Conectado",
+  fehlt: "Falta",
+};
+const STATUS_NAMEN_FR: Record<string, string> = {
+  wartet: "En attente",
+  laeuft: "En cours",
+  fertig: "Terminé",
+  uebersprungen: "Ignoré",
+  rueckfrage: "Question",
+  wartet_auf_antwort: "En attente",
+  fehler: "Erreur",
+  abgebrochen: "Rejeté",
+  offen: "Ouvert",
+  angenommen: "Accepté",
+  angewendet: "Appliqué",
+  abgelehnt: "Refusé",
+  beantwortet: "Répondu",
+  aktiv: "Actif",
+  ok: "Connecté",
+  fehlt: "Manquant",
+};
+const STATUS_NAMEN_ZH: Record<string, string> = {
+  wartet: "等待中",
+  laeuft: "运行中",
+  fertig: "已完成",
+  uebersprungen: "已跳过",
+  rueckfrage: "待确认",
+  wartet_auf_antwort: "待回复",
+  fehler: "错误",
+  abgebrochen: "已丢弃",
+  offen: "待处理",
+  angenommen: "已接受",
+  angewendet: "已应用",
+  abgelehnt: "已拒绝",
+  beantwortet: "已回复",
+  aktiv: "启用",
+  ok: "已连接",
+  fehlt: "缺失",
+};
 export function statusName(s?: string | null): string {
-  return s ? (STATUS_NAMEN[s] ?? s) : "–";
+  if (!s) return "–";
+  const l = aktuelleSprache();
+  if (l === "de") return STATUS_NAMEN[s] ?? s;
+  if (l === "es") return STATUS_NAMEN_ES[s] ?? STATUS_NAMEN_EN[s] ?? s;
+  if (l === "fr") return STATUS_NAMEN_FR[s] ?? STATUS_NAMEN_EN[s] ?? s;
+  if (l === "zh") return STATUS_NAMEN_ZH[s] ?? STATUS_NAMEN_EN[s] ?? s;
+  return STATUS_NAMEN_EN[s] ?? s;
 }
 
 export const GRUND_NAMEN: Record<string, string> = {
@@ -332,7 +479,104 @@ export function hinweisKritisch(liste: Warning[]): boolean {
   return liste.some((w) => w.severity === "kritisch");
 }
 
+/** Anzeigenamen, wenn das Schema keinen eigenen Titel liefert. */
+const FELD_NAMEN_FEST: Record<string, string> = {
+  bank_name: "Bank",
+  firmenbuch_register: "Firmenbuch",
+  telefon: "Telefon",
+  email: "E-Mail",
+  website: "Website",
+  empfaenger_adresse: "Empfängeradresse",
+  lieferadresse: "Lieferadresse",
+  zahlungsziel: "Zahlungsziel",
+  rabatt: "Rabatt",
+  versandkosten: "Versandkosten",
+  verwendungszweck: "Verwendungszweck",
+  steuernummer: "Steuernummer",
+  projekt_kostenstelle: "Projekt / Kostenstelle",
+  steuerhinweis: "Steuerhinweis",
+  kartentyp: "Kartentyp",
+  gegeben: "Gegeben",
+  rueckgeld: "Rückgeld",
+  kasse_bediener: "Kassenbediener",
+  rksv_tse_code: "RKSV-/TSE-Code",
+  dringlichkeit: "Dringlichkeit",
+  handlungsbedarf: "Handlungsbedarf",
+  anlagen: "Anlagen",
+  gueltig_von: "Gültig von",
+  gueltig_bis: "Gültig bis",
+  kuendigungsfrist: "Kündigungsfrist",
+  stunden_menge: "Stunden / Menge",
+  unterschrieben_von: "Unterschrieben von",
+};
+
+const FELD_NAMEN_EN: Record<string, string> = {
+  lieferant: "Vendor",
+  haendler: "Vendor",
+  rechnungsnummer: "Invoice No.",
+  datum: "Date",
+  brutto: "Total",
+  betrag: "Total",
+  gesamt: "Total",
+  summe: "Total",
+  positionen: "Line Items",
+  netto: "Net",
+  ust: "VAT",
+  uid: "VAT ID",
+  iban: "IBAN",
+  bic: "BIC",
+  waehrung: "Currency",
+  lieferant_adresse: "Vendor address",
+  empfaenger: "Recipient",
+  faellig_am: "Due date",
+  leistungszeitraum: "Service period",
+  steuersatz: "Tax rate",
+  skonto: "Cash discount",
+  bestellnummer: "Order No.",
+  kundennummer: "Customer No.",
+  kategorie: "Category",
+  filiale_adresse: "Branch address",
+  trinkgeld: "Tip",
+  bon_nummer: "Receipt No.",
+  absender_adresse: "Sender address",
+  aktenzeichen: "Reference",
+  ansprechpartner: "Contact person",
+  kontakt: "Contact",
+  dokumentart: "Document kind",
+  aussteller: "Issuer",
+  referenznummer: "Reference No.",
+  weitere_angaben: "Other details",
+  bank_name: "Bank",
+  firmenbuch_register: "Company register",
+  telefon: "Phone",
+  email: "Email",
+  website: "Website",
+  empfaenger_adresse: "Recipient address",
+  lieferadresse: "Delivery address",
+  zahlungsziel: "Payment terms",
+  rabatt: "Discount",
+  versandkosten: "Shipping",
+  verwendungszweck: "Payment reference",
+  steuernummer: "Tax number",
+  projekt_kostenstelle: "Project / cost center",
+  steuerhinweis: "Tax note",
+  kartentyp: "Card type",
+  gegeben: "Tendered",
+  rueckgeld: "Change",
+  kasse_bediener: "Cashier",
+  rksv_tse_code: "RKSV/TSE code",
+  dringlichkeit: "Urgency",
+  handlungsbedarf: "Action needed",
+  anlagen: "Attachments",
+  gueltig_von: "Valid from",
+  gueltig_bis: "Valid until",
+  kuendigungsfrist: "Notice period",
+  stunden_menge: "Hours / quantity",
+  unterschrieben_von: "Signed by",
+};
+
 /** "rechnungsnummer" → "Rechnungsnummer", falls das Schema keinen Anzeigenamen liefert. */
 export function feldName(schluessel: string): string {
-  return feldAnzeigename(schluessel);
+  if (aktuelleSprache() !== "de") return FELD_NAMEN_EN[schluessel] ?? feldAnzeigename(schluessel);
+  return FELD_NAMEN_FEST[schluessel] ?? feldAnzeigename(schluessel);
 }

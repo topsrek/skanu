@@ -8,6 +8,7 @@ import { Fehler, Laedt, Passermarken, Sicherheit, StatusMarke, Zeit } from "@/co
 import { useAbfrage, meldung } from "@/lib/abfrage";
 import { frageFelder } from "@/lib/felder";
 import { GRUND_NAMEN, GRUND_SATZ, bausteinName, dauer, doktyp, feldName, feldwert, feldwertEingabe, feldwertRoh, prozent } from "@/lib/format";
+import { useLang } from "@/lib/i18n";
 import { useAbteilungen, useMitarbeiter } from "@/lib/organisation";
 import { NUTZER_PRESETS, setzeAktivenNutzer, useAktiverNutzer } from "@/lib/nutzer";
 import { REGIONEN, lokaleRegion, setzeRegionLokal, type RegionId } from "@/lib/regionen";
@@ -65,6 +66,7 @@ function onboardingOffen(): boolean {
 
 /** Eine Zeile: Region, Kürzel oder Name, dann weg. Bestehende Seiten bleiben darunter unangetastet. */
 function Onboarding() {
+  const { t } = useLang();
   const nutzer = useAktiverNutzer();
   const [sichtbar, setSichtbar] = useState(() => onboardingOffen());
   const [region, setRegion] = useState<RegionId>(lokaleRegion);
@@ -100,8 +102,8 @@ function Onboarding() {
     }
   };
   return (
-    <div className="sc-onboarding" role="region" aria-label="Steuerrecht und Kürzel">
-      <span className="sc-onboarding-label">Steuerrecht &amp; Kürzel:</span>
+    <div className="sc-onboarding" role="region" aria-label={t("Einrichtung Steuerrecht und Name fürs Protokoll", "Tax rules and name for the audit log")}>
+      <span className="sc-onboarding-label">{t("Steuerrecht (einmalig):", "Tax rules (once):")}</span>
       <span className="sc-onboarding-gruppe" role="group" aria-label="Rechnungsregion">
         {REGIONEN.map((r) => (
           <button key={r.id} type="button" className="sc-wahl" aria-pressed={region === r.id} title={r.name} onClick={() => setRegion(r.id)}>
@@ -112,8 +114,8 @@ function Onboarding() {
       <span className="sc-onboarding-punkt" aria-hidden="true">
         ·
       </span>
-      <span>Kürzel</span>
-      <span className="sc-onboarding-gruppe" role="group" aria-label="Kürzel">
+      <span title={t("Erscheint als 2-Buchstaben-Kürzel im Audit-Log bei deinen Scans und Freigaben", "Shows as a 2-letter code in the audit log on your scans and approvals")}>{t("Dein Name fürs Protokoll:", "Your name for the audit log:")}</span>
+      <span className="sc-onboarding-gruppe" role="group" aria-label="Nutzer-Auswahl">
         {NUTZER_PRESETS.map((p) => (
           <button
             key={p.kuerzel}
@@ -134,8 +136,8 @@ function Onboarding() {
         className="eingabe sc-onboarding-name"
         type="text"
         value={name}
-        placeholder="Name oder Kürzel, z. B. Anna Berg"
-        aria-label="Name oder Kürzel"
+        placeholder={t("Name oder Kürzel, z. B. Anna Berg", "Name or initials, e.g. Anna Berg")}
+        aria-label={t("Name oder Kürzel", "Name or initials")}
         autoComplete="off"
         spellCheck={false}
         onChange={(e) => {
@@ -151,7 +153,7 @@ function Onboarding() {
         </span>
       ) : null}
       <button type="button" className="knopf knopf-klein" onClick={() => void uebernehmen()} disabled={speichert}>
-        {speichert ? "Speichert …" : "Übernehmen"}
+        {speichert ? t("Speichert …", "Saving …") : t("Übernehmen", "Apply")}
       </button>
       {fehler ? <span className="sc-onboarding-fehler">{fehler}</span> : null}
     </div>
@@ -159,6 +161,7 @@ function Onboarding() {
 }
 
 export default function Scannen() {
+  const { t } = useLang();
   const { laeufe, laedt, fehler, anlegen, beantwortet } = useLaeufe();
   const typen = useAbfrage(() => api.kb.typen(), []);
   const [zieht, setZieht] = useState(false);
@@ -263,7 +266,7 @@ export default function Scannen() {
   const klein = laeufe.length > 0;
 
   return (
-    <Seite titel="Scannen">
+    <Seite titel={t("Scannen", "Scan")}>
       <div className="sc-seite" {...ziehen}>
         <Onboarding />
         <div className={`sc-ablage passer${zieht ? " sc-zieht" : ""}${klein ? " sc-klein" : ""}`}>
@@ -271,7 +274,7 @@ export default function Scannen() {
           <div className="sc-ablage-innen raster">
             <FileUp aria-hidden="true" className="sc-ablage-zeichen" />
             <div className="sc-ablage-text">
-              <strong>{zieht ? "Zum Starten loslassen" : "Belege hierher ziehen"}</strong>
+              <strong>{zieht ? t("Zum Starten loslassen", "Release to start") : t("Belege hierher ziehen", "Drop documents here")}</strong>
               <span className="gedaempft klein">JPEG, PNG, WebP oder PDF</span>
             </div>
             <div className="sc-ablage-wahl">
@@ -288,7 +291,7 @@ export default function Scannen() {
               </label>
               <button type="button" className="knopf" onClick={() => eingabe.current?.click()} disabled={sendet}>
                 {sendet ? <LoaderCircle className="dreht" aria-hidden="true" /> : <Upload aria-hidden="true" />}
-                Dateien wählen
+                {t("Dateien wählen", "Choose files")}
               </button>
               <details className="sc-erweitert">
                 <summary>Erweitert · Abteilung &amp; Mitarbeiter</summary>
@@ -389,7 +392,7 @@ export default function Scannen() {
         <div className="reihe">
           <button type="button" className="knopf" onClick={() => void beispielScannen()} disabled={beispiel || sendet}>
             {beispiel ? <LoaderCircle className="dreht" aria-hidden="true" /> : <Sparkles aria-hidden="true" />}
-            Zufälligen Beispiel-Beleg scannen
+            {t("Zufälligen Beispiel-Beleg scannen", "Scan random sample")}
           </button>
         </div>
 
@@ -492,7 +495,7 @@ function Laufzettel({ lauf, beiBild }: { lauf: Run; beiBild: (b: { url: string; 
                 Sicherheit <Sicherheit wert={lauf.confidence} />
               </span>
             ) : null}
-            <Link className="knopf" to={`/wissensbasis/${lauf.docId}`}>
+            <Link className="knopf" to={`/knowledge/${lauf.docId}`}>
               Dokument öffnen <ArrowRight aria-hidden="true" />
             </Link>
           </div>

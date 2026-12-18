@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, Bot, Check, CircleDashed, Cog, LoaderCircle, MessageCircleQuestion, SkipForward, Workflow, X } from "lucide-react";
 import { datum, datumZeit, modellAusActor, prozent, statusName, uhrzeit, urheber as urheberLesen } from "@/lib/format";
+import { useLang } from "@/lib/i18n";
 import { sicherheitStufe } from "@/lib/felder";
 import { farbeFuerKuerzel, initialenVon } from "@/lib/nutzer";
 
@@ -55,6 +56,7 @@ const STATUS_ART: Record<string, { klasse: string; icon: typeof Check }> = {
 };
 /** Zustand als Schild: immer Zeichen und Wort, nie nur Farbe. */
 export function StatusMarke({ status, text }: { status?: string | null; text?: string }) {
+  useLang();
   const a = STATUS_ART[status ?? ""] ?? { klasse: "", icon: CircleDashed };
   return (
     <span className={`marke ${a.klasse}`}>
@@ -175,7 +177,7 @@ export function VorherNachherListe({ vorher, nachher }: { vorher: unknown; nachh
 export function ProtokollVerweis({ id }: { id?: string | null }) {
   if (!id) return null;
   return (
-    <Link to={`/protokoll?eintrag=${encodeURIComponent(id)}`} className="marke marke-daten" title="Im Protokoll öffnen" style={{ textDecoration: "none" }}>
+    <Link to={`/audit?eintrag=${encodeURIComponent(id)}`} className="marke marke-daten" title="Im Protokoll öffnen" style={{ textDecoration: "none" }}>
       {id}
     </Link>
   );

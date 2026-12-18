@@ -1,25 +1,34 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Bot, ChevronDown, ChevronRight, LoaderCircle, Plus, RotateCcw, Send, Square, User } from "lucide-react";
-import { api, ApiFehler, chatSenden } from "@/api/client";
-import type { AgentStep, ChatMessage, Citation, Ereignis } from "@/api/types";
+import { Bot, ChevronDown, ChevronRight, ExternalLink, FileDown, LoaderCircle, Plus, RotateCcw, Send, Square, User, X } from "lucide-react";
+import { api, ApiFehler, chatSenden, kbBildUrl } from "@/api/client";
+import type { AgentStep, ChatMessage, Citation, Ereignis, KbDokument, LogEntry } from "@/api/types";
 import { Seite } from "@/components/Layout";
-import { Fehler, Laedt, ModellMarke, Zeit } from "@/components/bausteine";
+import { Fehler, Laedt, ModellMarke, UrheberMarke, Zeit } from "@/components/bausteine";
 import { meldung } from "@/lib/abfrage";
-import { dauer, datum, zahl } from "@/lib/format";
+import { dauer, datum, doktyp, feldName, feldwert, modellAus, zahl } from "@/lib/format";
+import { useLang } from "@/lib/i18n";
 import { Schritte } from "@/pages/agenten/Schritte";
 import { ereignisAnwenden, fehltSchluessel, leererLauf, type LiveLauf } from "@/pages/agenten/lauf";
-import { BelegText } from "./belege";
+import { aktionName } from "@/pages/protokoll/aktionen";
+import { BelegText, belegZiel, type Beleg } from "./belege";
 import "./chat.css";
 
 const SPEICHER_KEY = "skanu-chat-conversation";
 
-const BEISPIEL_FRAGEN = [
+const BEISPIEL_DE = [
   "Wie viel haben wir dieses Quartal für Mittagessen & Gastronomie ausgegeben?",
   "Wie hoch ist unsere Vorsteuer (USt) nach Lieferant?",
   "Wer sind unsere fünf größten Lieferanten nach Bruttobetrag?",
   "Welche Belege haben Prüfhinweise, Preiserhöhungen oder Duplikate?",
   "Welche Fristen oder offenen Beträge stehen in unseren Briefen?",
+];
+const BEISPIEL_EN = [
+  "How much did we spend on meals and restaurants this quarter?",
+  "What is our input VAT by vendor?",
+  "Who are our five largest vendors by gross amount?",
+  "Which documents have review notes, price increases or duplicates?",
+  "Which deadlines or open amounts are in our letters?",
 ];
 
 interface ChatEintrag extends ChatMessage {
@@ -90,7 +99,7 @@ function WerkzeugBlock(p: { steps: AgentStep[]; laeuft?: boolean }) {
 }
 
 // ---------- Eine Nachricht ----------
-function NachrichtZeile(p: { m: ChatEintrag; nochmal?: () => void }) {
+function NachrichtZeile(p: { m: ChatEintrag; nochmal?: () => void; onBeleg: (b: Beleg) => void }) {
   const { m } = p;
   if (m.role === "user") {
     return (
@@ -115,7 +124,7 @@ function NachrichtZeile(p: { m: ChatEintrag; nochmal?: () => void }) {
 
       {m.steps && m.steps.length > 0 ? <WerkzeugBlock steps={m.steps} /> : null}
 
-      {m.text ? <BelegText text={m.text} citations={m.citations} /> : null}
+      {m.text ? <BelegText text={m.text} citations={m.citations} onBeleg={p.onBeleg} /> : null}
 
       {m.fehler ? (
         <Fehler>
@@ -124,7 +133,7 @@ function NachrichtZeile(p: { m: ChatEintrag; nochmal?: () => void }) {
             {fehltSchluessel(m.fehler) ? (
               <>
                 {" "}
-                <Link to="/einstellungen">In Einstellungen hinterlegen</Link>
+                <Link to="/settings">In Einstellungen hinterlegen</Link>
               </>
             ) : null}
           </div>
@@ -142,6 +151,8 @@ function NachrichtZeile(p: { m: ChatEintrag; nochmal?: () => void }) {
 
 // ---------- Seite ----------
 export default function Chat() {
+  const { lang, t } = useLang();
+  const beispiele = lang === "en" ? BEISPIEL_EN : BEISPIEL_DE;
   const [adresse, setAdresse] = useSearchParams();
   const [conversationId, setConversationId] = useState<string>(() => {
     const ausUrl = adresse.get("gespraech");
@@ -158,6 +169,32 @@ export default function Chat() {
   const [verlaufFehler, setVerlaufFehler] = useState<string | undefined>();
   const [gespraeche, setGespraeche] = useState<GespraechKurz[]>([]);
   const [eingabe, setEingabe] = useState("");
+  const [belegOffen, setBelegOffen] = useState<Beleg | null>(null);
+  const [belegDok, setBelegDok] = useState<KbDokument | undefined>();
+  const [belegLog, setBelegLog] = useState<LogEntry[]>([]);
+  const [belegLaedt, setBelegLaedt] = useState(false);
+
+  useEffect(() => {
+    if (!belegOffen) {
+      setBelegDok(undefined);
+      setBelegLog([]);
+      return;
+    }
+    let aktiv = true;
+    setBelegLaedt(true);
+    Promise.all([
+      api.kb.dokument(belegOffen.docId).catch(() => undefined),
+      api.protokoll({ entity: belegOffen.docId, limit: 25 }).catch(() => [] as LogEntry[]),
+    ]).then(([dok, logs]) => {
+      if (!aktiv) return;
+      setBelegDok(dok);
+      setBelegLog(logs);
+      setBelegLaedt(false);
+    });
+    return () => {
+      aktiv = false;
+    };
+  }, [belegOffen?.docId]);
   const [laufend, setLaufend] = useState<LiveLauf | null>(null);
   const [letzteFrage, setLetzteFrage] = useState("");
   const abbruchRef = useRef<AbortController | null>(null);
@@ -366,7 +403,7 @@ export default function Chat() {
 
   return (
     <Seite
-      titel="Chat"
+      titel={t("Chat", "Chat")}
       fest
       aktionen={
         <>
@@ -396,6 +433,7 @@ export default function Chat() {
         </>
       }
     >
+      <div className="ch-gestell">
       <div className="ch-seite">
         <div className="ch-verlauf" aria-live="polite">
           <div className="ch-verlauf-innen">
@@ -405,10 +443,10 @@ export default function Chat() {
               <Laedt text="Lädt Gespräch" />
             ) : !nachrichten.length && !laufend ? (
               <section className="karte ch-start" aria-label="Einstieg">
-                <h2>Frag deine Wissensbasis</h2>
-                <p>Antworten mit direktem Beleglink. Nur lesender Zugriff.</p>
+                <h2>{t("Frag deine Wissensbasis", "Ask your Knowledge Base")}</h2>
+                <p>{t("Antworten mit direktem Beleglink. Nur lesender Zugriff.", "Answers with a direct document link. Read-only access.")}</p>
                 <div className="ch-beispiele">
-                  {BEISPIEL_FRAGEN.map((frage) => (
+                  {beispiele.map((frage) => (
                     <button key={frage} type="button" className="ch-beispiel" onClick={() => void senden(frage)}>
                       {frage}
                     </button>
@@ -421,6 +459,7 @@ export default function Chat() {
                   <NachrichtZeile
                     key={m.id}
                     m={m}
+                    onBeleg={setBelegOffen}
                     nochmal={i === nachrichten.length - 1 && letzteFrage ? () => void senden(letzteFrage) : undefined}
                   />
                 ))}
@@ -440,7 +479,7 @@ export default function Chat() {
                     {laufend.steps.length > 0 ? <WerkzeugBlock steps={laufend.steps} laeuft /> : null}
 
                     {laufend.text ? (
-                      <BelegText text={laufend.text} citations={laufend.citations} laeuft />
+                      <BelegText text={laufend.text} citations={laufend.citations} laeuft onBeleg={setBelegOffen} />
                     ) : (
                       <div className="ch-arbeitet" role="status">
                         <span className="punkt punkt-laeuft" aria-hidden="true" />
@@ -468,8 +507,8 @@ export default function Chat() {
             }}
           >
             <div className="ch-eingabe-zeile">
-              <label className="nur-vorleser" htmlFor="ch-eingabe">
-                Frage an die Wissensbasis
+                <label className="nur-vorleser" htmlFor="ch-eingabe">
+                {t("Frage an die Wissensbasis", "Ask your knowledge base")}
               </label>
               <textarea
                 id="ch-eingabe"
@@ -484,7 +523,7 @@ export default function Chat() {
                     void senden();
                   }
                 }}
-                placeholder="Frage an die Wissensbasis …"
+                placeholder={t("Frage an die Wissensbasis …", "Ask your knowledge base …")}
               />
               {laufend ? (
                 <button type="button" className="knopf" onClick={abbrechen}>
@@ -494,7 +533,7 @@ export default function Chat() {
               ) : (
                 <button type="submit" className="knopf knopf-haupt" disabled={!eingabe.trim()}>
                   <Send aria-hidden="true" />
-                  Senden
+                  {t("Senden", "Send")}
                 </button>
               )}
             </div>
@@ -504,6 +543,134 @@ export default function Chat() {
             </div>
           </form>
         </footer>
+      </div>
+      {belegOffen ? (
+        <aside className="ch-detail" aria-label="Belegdetails">
+          <div className="ch-detail-kopf">
+            <div className="fuellt" style={{ minWidth: 0 }}>
+              <strong className="kuerzen" title={belegDok?.title ?? belegOffen.title ?? belegOffen.docId}>
+                {belegDok?.title || belegOffen.title || belegOffen.docId}
+              </strong>
+              <div className="klein gedaempft daten kuerzen">
+                {belegDok?.fields?.details?._slug ? String(belegDok.fields.details._slug) : belegOffen.docId}
+              </div>
+            </div>
+            <button type="button" className="knopf knopf-still knopf-klein" onClick={() => setBelegOffen(null)} aria-label="Beleg schließen">
+              <X aria-hidden="true" />
+            </button>
+          </div>
+          {belegLaedt && !belegDok ? (
+            <Laedt text="Lädt Beleg" />
+          ) : (
+            <div className="ch-detail-inhalt">
+              <div className="ch-detail-aktionen">
+                <Link className="knopf knopf-haupt knopf-klein" to={belegZiel(belegOffen)}>
+                  <ExternalLink aria-hidden="true" />
+                  {belegOffen.field ? `Zum Feld „${feldName(belegOffen.field)}“` : "In Wissensbasis öffnen"}
+                </Link>
+                <a
+                  className="knopf knopf-still knopf-klein"
+                  href={`/api/kb/documents/${encodeURIComponent(belegOffen.docId)}/pdf?kind=cleaned`}
+                  download
+                >
+                  <FileDown aria-hidden="true" />
+                  PDF
+                </a>
+              </div>
+
+              {(() => {
+                const bild =
+                  kbBildUrl(belegDok, "annotated") ??
+                  kbBildUrl(belegDok, "cleaned") ??
+                  kbBildUrl(belegDok, "original");
+                return bild ? (
+                  <Link to={belegZiel(belegOffen)} className="ch-detail-bild" title="Markiertes Dokument in der Wissensbasis öffnen">
+                    <img src={bild} alt={belegDok?.title ?? belegOffen.docId} />
+                  </Link>
+                ) : null;
+              })()}
+
+              {belegDok ? (
+                <>
+                  <div className="ch-detail-meta">
+                    <span className="marke">{doktyp(belegDok.type)}</span>
+                    {belegOffen.field ? <span className="marke marke-signal">Feld: {feldName(belegOffen.field)}</span> : null}
+                  </div>
+                  <section className="ch-detail-block">
+                    <h3>Datenfelder</h3>
+                    <dl className="ch-detail-felder">
+                      {Object.entries(belegDok.fields?.data ?? belegDok.data ?? {})
+                        .filter(([, v]) => v !== "" && v !== null && v !== undefined)
+                        .sort(([a], [b]) => (a === belegOffen.field ? -1 : b === belegOffen.field ? 1 : 0))
+                        .map(([k, v]) => (
+                          <Link
+                            key={k}
+                            to={belegZiel({ docId: belegDok.id, field: k })}
+                            className={`ch-detail-feld${k === belegOffen.field ? " aktiv" : ""}`}
+                          >
+                            <dt>{feldName(k)}</dt>
+                            <dd className="daten">{feldwert(v)}</dd>
+                          </Link>
+                        ))}
+                    </dl>
+                  </section>
+                  {(() => {
+                    const q = (belegDok.fields?.details?._quelle as Record<string, unknown> | undefined) ?? {};
+                    const orig = belegDok.renditions?.original?.[belegDok.renditions.original.length - 1];
+                    const bytes = typeof q.dateigroesse === "number" ? q.dateigroesse : orig?.size;
+                    const groesse = bytes ? (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(2).replace(".", ",")} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`) : "";
+                    const abm = String(q.abmessungen ?? "") || (orig?.width && orig?.height ? `${orig.width}×${orig.height} px` : "");
+                    const appVer = String(belegDok.fields?.details?._app_version ?? "");
+                    const roh: [string, string][] = [
+                      ["Originaldatei", belegDok.source_name || ""],
+                      ["Eingang", String(q.eingang ?? "")],
+                      ["Dateigröße", groesse],
+                      ["Abmessungen", abm],
+                      ["Dateityp", String(q.mime ?? orig?.mime ?? "")],
+                      ["Gerät / OS", [String(q.geraet ?? ""), String(q.os ?? "")].filter(Boolean).join(" · ")],
+                      ["Aufnahme", q.aufgenommenAm ? datum(String(q.aufgenommenAm)) : ""],
+                      ["App-Version", appVer ? `v${appVer}` : ""],
+                    ];
+                    const zeilen = roh.filter(([, v]) => Boolean(v));
+                    if (!zeilen.length) return null;
+                    return (
+                      <section className="ch-detail-block">
+                        <h3>Originaldatei &amp; Metadaten</h3>
+                        <dl className="ch-detail-felder">
+                          {zeilen.map(([k, v]) => (
+                            <div key={k} className="ch-detail-feld">
+                              <dt>{k}</dt>
+                              <dd className="daten">{v}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </section>
+                    );
+                  })()}
+                  {belegLog.length ? (
+                    <section className="ch-detail-block">
+                      <h3>Audit-Log ({zahl(belegLog.length)})</h3>
+                      <ol className="ch-detail-log">
+                        {belegLog.map((e) => (
+                          <li key={e.id} className="ch-detail-log-zeile">
+                            <div className="ch-detail-log-kopf">
+                              <UrheberMarke wert={e.actor} modell={modellAus(e)} klein />
+                              <Zeit wert={e.at} />
+                            </div>
+                            <div className="klein">{aktionName(e.action)}</div>
+                          </li>
+                        ))}
+                      </ol>
+                    </section>
+                  ) : null}
+                </>
+              ) : (
+                <p className="klein gedaempft">Dokument nicht geladen.</p>
+              )}
+            </div>
+          )}
+        </aside>
+      ) : null}
       </div>
     </Seite>
   );

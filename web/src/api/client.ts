@@ -301,6 +301,22 @@ export const api = {
   },
 
   // Einstellungen
+  reprocessStand: () => anfrage<T.ReprocessStand>("GET", "/api/reprocess/status"),
+  reprocessStart: (auftrag: { docType?: string; onlyOutdated?: boolean; limit?: number }) =>
+    anfrage<T.ReprocessLauf>("POST", "/api/reprocess/run", {
+      docType: auftrag.docType ?? "",
+      onlyOutdated: auftrag.onlyOutdated ?? true,
+      limit: auftrag.limit ?? 20,
+    }),
+  reprocessZeitplan: (plan: {
+    enabled: boolean;
+    cadence: string;
+    weekday?: string;
+    hour: number;
+    onlyOutdated: boolean;
+    docType?: string;
+  }) => anfrage<T.ReprocessStand>("PUT", "/api/reprocess/schedule", plan),
+
   einstellungen: () => anfrage<T.Einstellungen>("GET", "/api/settings"),
   /** Flach, z. B. {llmApiKey: "..."}; leerer Wert löscht, maskierte Werte nicht zurückschicken. */
   einstellungenSpeichern: (e: T.EinstellungenWerte) => anfrage<T.Einstellungen>("PUT", "/api/settings", e),

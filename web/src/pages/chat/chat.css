@@ -196,7 +196,154 @@
   max-width: 16rem;
 }
 
+.ch-gestell {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.ch-gestell > .ch-seite {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* ---------- Rechte Beleg-Sidebar ---------- */
+.ch-detail {
+  width: 24rem;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  border-left: var(--linie-fein) solid var(--farbe-linie);
+  background: var(--farbe-flaeche);
+  min-height: 0;
+}
+
+.ch-detail-kopf {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--abstand-2);
+  padding: var(--abstand-3) var(--abstand-4);
+  border-bottom: var(--linie-fein) solid var(--farbe-linie);
+  background: var(--farbe-flaeche-erhoben);
+  flex: none;
+}
+
+.ch-detail-inhalt {
+  flex: 1 1 auto;
+  overflow: auto;
+  padding: var(--abstand-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-4);
+}
+
+.ch-detail-aktionen,
+.ch-detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--abstand-2);
+}
+
+.ch-detail-bild {
+  display: block;
+  border: var(--linie-fein) solid var(--farbe-linie);
+  border-radius: var(--radius-2);
+  overflow: hidden;
+  background: var(--farbe-flaeche-vertieft);
+}
+
+.ch-detail-bild img {
+  display: block;
+  width: 100%;
+  max-height: 15rem;
+  object-fit: contain;
+}
+
+.ch-detail-block h3 {
+  font-size: var(--schrift-groesse-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--farbe-text-gedaempft);
+  margin: 0 0 var(--abstand-2);
+}
+
+.ch-detail-felder {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ch-detail-feld {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--abstand-3);
+  font-size: var(--schrift-groesse-sm);
+  padding: 5px 6px;
+  border-radius: var(--radius-1);
+  border-bottom: var(--linie-fein) solid var(--farbe-linie);
+  text-decoration: none;
+  color: inherit;
+}
+
+.ch-detail-feld:hover {
+  background: var(--farbe-flaeche-erhoben);
+}
+
+.ch-detail-feld.aktiv {
+  background: var(--farbe-signal-flaeche);
+  border-color: var(--farbe-signal);
+}
+
+.ch-detail-feld dt {
+  color: var(--farbe-text-gedaempft);
+  flex: none;
+}
+
+.ch-detail-feld dd {
+  margin: 0;
+  text-align: right;
+  word-break: break-word;
+}
+
+.ch-detail-log {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-2);
+}
+
+.ch-detail-log-zeile {
+  padding: var(--abstand-2) var(--abstand-3);
+  border-radius: var(--radius-2);
+  border: var(--linie-fein) solid var(--farbe-linie);
+  background: var(--farbe-flaeche-erhoben);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ch-detail-log-kopf {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--abstand-2);
+}
+
 @media (max-width: 860px) {
+  .ch-gestell {
+    flex-direction: column;
+  }
+  .ch-detail {
+    width: 100%;
+    max-height: 50vh;
+    border-left: 0;
+    border-top: var(--linie-fein) solid var(--farbe-linie);
+  }
   .ch-verlauf {
     padding: var(--abstand-4);
   }

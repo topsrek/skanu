@@ -1,0 +1,25 @@
+{
+  "name": "skanu Scanner",
+  "short_name": "skanu",
+  "description": "Belege mit der Handykamera scannen",
+  "start_url": "/mobile",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#141311",
+  "theme_color": "#E4572E",
+  "lang": "de",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

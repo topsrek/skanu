@@ -1,24 +1,26 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { NavLink, Outlet, Link } from "react-router-dom";
 import {
-  ScanLine, Workflow, Bot, FolderOpen, Database, ScrollText, MessageSquare, FileSpreadsheet, Settings, Moon, Sun,
+  ScanLine, Workflow, Bot, FolderOpen, RefreshCw, Database, ScrollText, MessageSquare, FileSpreadsheet, Settings, Moon, Sun, Smartphone,
 } from "lucide-react";
 import { api, istScheinbetrieb } from "@/api/client";
 import { Initialen } from "@/components/bausteine";
 import { useEreignisse, useLiveVerbunden } from "@/lib/events";
+import { SPRACHEN, useLang } from "@/lib/i18n";
 import { NUTZER_PRESETS, kuerzelGueltig, setzeAktivenNutzer, useAktiverNutzer } from "@/lib/nutzer";
 import mark from "@/assets/mark.svg";
 import "./Layout.css";
 
 const SEITEN = [
-  { pfad: "/", name: "Scannen", icon: ScanLine, ende: true },
-  { pfad: "/workflows", name: "Workflows", icon: Workflow },
-  { pfad: "/agenten", name: "Agenten", icon: Bot },
-  { pfad: "/wissensbasis", name: "Wissensbasis", icon: FolderOpen },
-  { pfad: "/protokoll", name: "Protokoll", icon: ScrollText },
-  { pfad: "/chat", name: "Chat", icon: MessageSquare },
-  { pfad: "/export", name: "Export", icon: FileSpreadsheet },
-  { pfad: "/datenbank", name: "Datenbank", icon: Database },
+  { pfad: "/", de: "Scannen", en: "Scan", icon: ScanLine, ende: true },
+  { pfad: "/workflows", de: "Workflows", en: "Workflows", icon: Workflow },
+  { pfad: "/agents", de: "Agenten", en: "Agents", icon: Bot },
+  { pfad: "/knowledge", de: "Wissensbasis", en: "Knowledge Base", icon: FolderOpen },
+  { pfad: "/schedules", de: "Pläne & Aufgaben", en: "Schedules", icon: RefreshCw },
+  { pfad: "/audit", de: "Protokoll", en: "Audit Log", icon: ScrollText },
+  { pfad: "/chat", de: "Chat", en: "Chat", icon: MessageSquare },
+  { pfad: "/export", de: "Export", en: "Export", icon: FileSpreadsheet },
+  { pfad: "/database", de: "Datenbank", en: "Database", icon: Database },
 ];
 
 function useThema(): [string, () => void] {
@@ -130,11 +132,30 @@ function NutzerWechsler() {
   );
 }
 
+function SprachUmschalter() {
+  const { lang, setLang, t } = useLang();
+  return (
+    <div className="leiste-sprache" role="group" aria-label={t("Sprache", "Language")}>
+      {SPRACHEN.map((s, idx) => (
+        <span key={s.id} className="leiste-sprache-punkt">
+          {idx > 0 ? <span aria-hidden="true">·</span> : null}
+          <button type="button" className={lang === s.id ? "aktiv" : ""} aria-pressed={lang === s.id} title={s.name} onClick={() => setLang(s.id)}>
+            {s.kurz}
+          </button>
+        </span>
+      ))}
+    </div>
+  );
+}
+
 export function Layout() {
+  const { t } = useLang();
   const [thema, themaWechseln] = useThema();
   const live = useLiveVerbunden();
   const offen = useOffenes();
   const zahlen: Record<string, number> = { "/": offen.fragen, "/workflows": offen.vorschlaege };
+  const hell = t("Helle Ansicht", "Light theme");
+  const dunkel = t("Dunkle Ansicht", "Dark theme");
   return (
     <div className="gestell">
       <aside className="leiste">
@@ -147,27 +168,35 @@ export function Layout() {
             </span>
           </span>
         </Link>
-        <nav aria-label="Seiten">
-          {SEITEN.map((s) => (
-            <NavLink key={s.pfad} to={s.pfad} end={s.ende} className="punkt-nav" title={s.name}>
-              <s.icon aria-hidden="true" />
-              <span className="name">{s.name}</span>
-              {zahlen[s.pfad] ? <span className="zahl" title="offen">{zahlen[s.pfad]}</span> : null}
-            </NavLink>
-          ))}
+        <nav aria-label={t("Seiten", "Pages")}>
+          {SEITEN.map((s) => {
+            const name = t(s.de, s.en);
+            return (
+              <NavLink key={s.pfad} to={s.pfad} end={s.ende} className="punkt-nav" title={name}>
+                <s.icon aria-hidden="true" />
+                <span className="name">{name}</span>
+                {zahlen[s.pfad] ? <span className="zahl" title={t("offen", "open")}>{zahlen[s.pfad]}</span> : null}
+              </NavLink>
+            );
+          })}
         </nav>
         <div className="leiste-fuss">
+          <SprachUmschalter />
           <NutzerWechsler />
-          <div className="leiste-zustand" title={live ? "Live-Verbindung aktiv" : "Keine Verbindung zur App"}>
+          <NavLink to="/mobile" className="punkt-nav" title={t("Handy-Scanner", "Mobile Scanner")}>
+            <Smartphone aria-hidden="true" />
+            <span className="name">{t("Handy-Scanner", "Mobile Scanner")}</span>
+          </NavLink>
+          <div className="leiste-zustand" title={live ? t("Live-Verbindung aktiv", "Live connection active") : t("Keine Verbindung zur App", "No connection to the app")}>
             <span className={`punkt ${live ? "an" : "aus"}`} />
-            <span className="text">{istScheinbetrieb() ? "Scheinbetrieb" : live ? "Live verbunden" : "Nicht verbunden"}</span>
-            <button type="button" onClick={themaWechseln} aria-label={thema === "dark" ? "Helle Ansicht" : "Dunkle Ansicht"} title={thema === "dark" ? "Helle Ansicht" : "Dunkle Ansicht"}>
+            <span className="text">{istScheinbetrieb() ? t("Scheinbetrieb", "Demo mode") : live ? t("Live verbunden", "Live connected") : t("Nicht verbunden", "Not connected")}</span>
+            <button type="button" onClick={themaWechseln} aria-label={thema === "dark" ? hell : dunkel} title={thema === "dark" ? hell : dunkel}>
               {thema === "dark" ? <Sun /> : <Moon />}
             </button>
           </div>
-          <NavLink to="/einstellungen" className="punkt-nav" title="Einstellungen">
+          <NavLink to="/settings" className="punkt-nav" title={t("Einstellungen", "Settings")}>
             <Settings aria-hidden="true" />
-            <span className="name">Einstellungen</span>
+            <span className="name">{t("Einstellungen", "Settings")}</span>
           </NavLink>
         </div>
       </aside>

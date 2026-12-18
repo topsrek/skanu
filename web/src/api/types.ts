@@ -493,6 +493,41 @@ export interface Health {
   llm: string;
 }
 
+export type ReprocessRhythmus = "aus" | "taeglich" | "woechentlich" | "monatlich";
+
+export interface ReprocessZeitplan {
+  enabled: boolean;
+  cadence: ReprocessRhythmus | string;
+  weekday: string;
+  hour: number;
+  onlyOutdated: boolean;
+  docType: string;
+  lastRunAt: string;
+  nextRunAt: string;
+}
+
+export interface ReprocessAuftrag {
+  startedAt: string;
+  count: number;
+  startedRuns: string[];
+}
+
+export interface ReprocessStand {
+  appVersion: string;
+  totalDocs: number;
+  withOriginal: number;
+  outdatedCount: number;
+  byType: Record<string, { total: number; outdated: number }>;
+  schedule: ReprocessZeitplan;
+  lastJob: ReprocessAuftrag;
+}
+
+export interface ReprocessLauf {
+  started: number;
+  runIds: string[];
+  skippedNoImage: number;
+}
+
 export interface ApiFehlerInhalt {
   code: string;
   message: string;

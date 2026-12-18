@@ -316,6 +316,18 @@ function Zoomknoepfe({ schluessel, brennpunkt, weit }: { schluessel: string; bre
     const { width: vw, height: vh } = flaeche.getBoundingClientRect();
     const bounds = rf.getNodesBounds(knoten);
     if (!vw || !vh || !bounds.width || !bounds.height) return;
+    if (modus === "alles") {
+      const pad = 28;
+      const fitW = (vw - pad * 2) / bounds.width;
+      const fitH = (vh - pad * 2) / bounds.height;
+      let zoom = Math.min(1.0, fitW, fitH);
+      if (!Number.isFinite(zoom) || zoom <= 0) zoom = 0.35;
+      zoom = Math.max(0.12, zoom);
+      const x = Math.round((vw - bounds.width * zoom) / 2 - bounds.x * zoom);
+      const y = Math.round((vh - bounds.height * zoom) / 2 - bounds.y * zoom);
+      void rf.setViewport({ x, y, zoom }, { duration: animiert ? dauer() : 0 });
+      return;
+    }
     const bandKnoten = knoten.filter(istStartband);
     const band = bandKnoten.length ? rf.getNodesBounds(bandKnoten) : bounds;
     const zielBounds = modus === "band" ? band : bounds;
@@ -334,9 +346,8 @@ function Zoomknoepfe({ schluessel, brennpunkt, weit }: { schluessel: string; bre
 
   const allesZeigen = () => ausschnitt("alles", !document.hidden);
 
-  // Neu einpassen, sobald die Knoten gemessen sind. Gibt es einen Unterschied, rückt er in die Mitte.
+  // Neu einpassen, sobald der Graph steht. Gibt es einen Unterschied, rückt er in die Mitte.
   useEffect(() => {
-    if (!bereit) return;
     let weg = false;
     const lauf = () => {
       if (weg) return;
@@ -344,12 +355,14 @@ function Zoomknoepfe({ schluessel, brennpunkt, weit }: { schluessel: string; bre
       if (b.length && !weit) void rf.fitView({ nodes: b.map((id) => ({ id })), padding: 0.2, duration: dauer(), maxZoom: 1.0, minZoom: 0.35 });
       else ausschnitt(weit ? "alles" : "band", false);
     };
-    const sofort = setTimeout(lauf, 0);
-    const nach = setTimeout(lauf, 60);
+    const sofort = setTimeout(lauf, 20);
+    const nach = setTimeout(lauf, 120);
+    const spaet = setTimeout(lauf, 320);
     return () => {
       weg = true;
       clearTimeout(sofort);
       clearTimeout(nach);
+      clearTimeout(spaet);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [schluessel, rf, bereit, weit]);

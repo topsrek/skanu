@@ -8,7 +8,8 @@ import { Seite } from "@/components/Layout";
 import { Fehler, Laedt, Leer, ProtokollVerweis, StatusMarke, UrheberMarke, Zeit } from "@/components/bausteine";
 import { useAbfrage, meldung } from "@/lib/abfrage";
 import { useEreignisse } from "@/lib/events";
-import { bausteinKurz, bausteinName, paramKurz, paramName, urheber } from "@/lib/format";
+import { bausteinKurz, bausteinName, datum, paramKurz, paramName, urheber } from "@/lib/format";
+import { useLang } from "@/lib/i18n";
 import { aktiverNutzer } from "@/lib/nutzer";
 import { FORM_NAMEN, Graph, formVon, zeichenVon } from "./graph";
 import {
@@ -86,7 +87,15 @@ function Befehle({ ops, diff }: { ops?: Op[]; diff?: WfDiff | null }) {
   );
 }
 
+function pipelineName(name: string | undefined, englisch: boolean): string {
+  const roh = name?.trim() ?? "";
+  if (englisch && (!roh || /dokumenten-pipeline/i.test(roh))) return "Document Pipeline";
+  if (!englisch && (!roh || /document pipeline/i.test(roh))) return "Dokumenten-Pipeline";
+  return roh || (englisch ? "Document Pipeline" : "Dokumenten-Pipeline");
+}
+
 export default function Workflows() {
+  const { t, lang } = useLang();
   const { id: pfadId } = useParams();
   const navigieren = useNavigate();
 
@@ -98,7 +107,13 @@ export default function Workflows() {
     return m;
   }, [verzeichnis.daten]);
 
-  const id = pfadId ?? liste.daten?.find((w) => w.id === "standard")?.id ?? liste.daten?.find((w) => w.id === "rechnung")?.id ?? liste.daten?.[0]?.id;
+  const workflows = useMemo(() => {
+    const roh = liste.daten ?? [];
+    const idx = roh.findIndex((w) => w.id === "standard");
+    if (idx <= 0) return roh;
+    return [roh[idx], ...roh.slice(0, idx), ...roh.slice(idx + 1)];
+  }, [liste.daten]);
+  const id = pfadId ?? workflows.find((w) => w.id === "standard")?.id ?? workflows.find((w) => w.id === "rechnung")?.id ?? workflows[0]?.id;
   const kurz = liste.daten?.find((w) => w.id === id);
 
   const fassungen = useAbfrage(
@@ -363,27 +378,64 @@ export default function Workflows() {
   const istAktuell = gezeigtV === aktuell;
   const andereFassungen = (fassungenListe ?? []).filter((f) => f.version !== gezeigtV);
   const einzeln = liste.daten.length === 1;
+  const standard = workflows.find((w) => w.id === "standard");
+  const legacy = standard ? workflows.filter((w) => w.id !== "standard") : [];
 
   return (
     <Seite titel="Workflows" fest>
       <div className="wf-seite">
         <section className="wf-mitte">
-          {einzeln ? (
+          {standard ? (
+            <div className="wf-auswahl wf-auswahl-kopf">
+              <button type="button" className="wf-auswahl-einzeln wf-pipeline" onClick={() => navigieren("/workflows/standard")}>
+                <span className="wf-auswahl-name">{pipelineName(standard.name, lang === "en")}</span>
+                <span className="wf-auswahl-fassung">
+                  {id === standard.id
+                    ? fassungsZeile(gezeigtV ?? standard.version, gezeigteFassung?.createdAt)
+                    : `v${standard.version}`}
+                </span>
+                {id === standard.id ? (
+                  istAktuell ? <span className="marke">{t("aktuell", "current")}</span> : <span className="marke">{t("ältere Fassung", "older version")}</span>
+                ) : (
+                  <span className="marke wf-standard">{t("Standard", "Default")}</span>
+                )}
+              </button>
+              {legacy.length ? (
+                <details className="wf-legacy">
+                  <summary>{t(`Alte Workflows (${legacy.length})`, `Legacy workflows (${legacy.length})`)}</summary>
+                  <div className="wf-legacy-liste">
+                    {legacy.map((w) => (
+                      <button
+                        key={w.id}
+                        type="button"
+                        className={w.id === id ? "aktiv" : ""}
+                        onClick={() => navigieren(`/workflows/${encodeURIComponent(w.id)}`)}
+                      >
+                        {w.name || w.id}
+                      </button>
+                    ))}
+                  </div>
+                </details>
+              ) : null}
+            </div>
+          ) : einzeln ? (
             <div className="wf-auswahl wf-auswahl-einzeln">
-              <span className="wf-auswahl-name">{kurz?.name || "Dokumenten-Pipeline"}</span>
-              <span className="wf-auswahl-fassung">Fassung {gezeigtV ?? kurz?.version ?? "–"}</span>
-              {istAktuell ? <span className="marke">aktuell</span> : <span className="marke">ältere Fassung</span>}
+              <span className="wf-auswahl-name">{kurz?.name || t("Dokumenten-Pipeline", "Document Pipeline")}</span>
+              <span className="wf-auswahl-fassung">{fassungsZeile(gezeigtV ?? kurz?.version, gezeigteFassung?.createdAt)}</span>
+              {istAktuell ? <span className="marke">{t("aktuell", "current")}</span> : <span className="marke">{t("ältere Fassung", "older version")}</span>}
             </div>
           ) : (
-            <div className="wf-auswahl" role="tablist" aria-label="Workflow wählen">
-              {liste.daten.map((w) => {
+            <div className="wf-auswahl" role="tablist" aria-label={t("Workflow wählen", "Choose workflow")}>
+              {workflows.map((w) => {
                 const n = (vorschlaege.daten ?? []).filter((v) => v.target === w.id && v.status === "offen").length;
                 return (
                   <button key={w.id} type="button" role="tab" aria-selected={w.id === id} onClick={() => navigieren(`/workflows/${encodeURIComponent(w.id)}`)}>
                     <span className="wf-auswahl-name">{w.name || w.id}</span>
-                    <span className="wf-auswahl-fassung">Fassung {w.version}</span>
+                    <span className="wf-auswahl-fassung">
+                      {w.id === id ? fassungsZeile(w.version, fassungenListe?.find((f) => f.version === w.version)?.createdAt) : `v${w.version}`}
+                    </span>
                     {n ? (
-                      <span className="wf-auswahl-offen" title={n === 1 ? "Ein offener Vorschlag" : `${n} offene Vorschläge`}>
+                      <span className="wf-auswahl-offen" title={n === 1 ? t("Ein offener Vorschlag", "One open proposal") : t(`${n} offene Vorschläge`, `${n} open proposals`)}>
                         {n}
                       </span>
                     ) : null}
@@ -397,7 +449,7 @@ export default function Workflows() {
             {vorschlag ? (
               <>
                 <span className="wf-leiste-titel">
-                  Vorschau · Fassung <code>{(aktuell ?? 0) + 1}</code>
+                  Vorschau · v{(aktuell ?? 0) + 1}
                 </span>
                 <button type="button" className="knopf knopf-klein" onClick={() => setVorschau(null)}>
                   <EyeOff aria-hidden="true" />
@@ -407,7 +459,7 @@ export default function Workflows() {
             ) : (
               <>
                 <span className="wf-leiste-titel">
-                  Fassung <code>{gezeigtV ?? "–"}</code>
+                  {fassungsZeile(gezeigtV, gezeigteFassung?.createdAt)}
                 </span>
                 {istAktuell ? <span className="marke">aktuell</span> : <span className="marke">ältere Fassung</span>}
                 {frisch && frisch.version === gezeigtV ? <span className="marke marke-signal">gerade geändert</span> : null}
@@ -422,7 +474,7 @@ export default function Workflows() {
                     <option value="keine">aus</option>
                     {andereFassungen.map((f) => (
                       <option key={f.version} value={f.version}>
-                        Fassung {f.version} · {urheber(f.author).name}
+                        {verlaufZeile(f)}
                       </option>
                     ))}
                   </select>
@@ -564,6 +616,26 @@ export default function Workflows() {
   );
 }
 
+function fassungsZeile(version: number | null | undefined, createdAt?: string): string {
+  if (version == null) return "–";
+  const tag = createdAt ? datum(createdAt) : "";
+  return tag && tag !== "–" ? `v${version} · ${tag}` : `v${version}`;
+}
+
+function grundKurz(reason: string): string {
+  const s = reason.replace(/\s+/g, " ").trim().replace(/\.+$/, "");
+  if (s.length <= 48) return s;
+  const cut = s.slice(0, 48);
+  const sp = cut.lastIndexOf(" ");
+  return `${(sp > 24 ? cut.slice(0, sp) : cut).trimEnd()}…`;
+}
+
+function verlaufZeile(f: WfVersion): string {
+  const name = urheber(f.author).name;
+  const grund = grundKurz(f.reason ?? "");
+  return grund ? `v${f.version} · ${name} · ${grund}` : `v${f.version} · ${name}`;
+}
+
 function Fassung(p: {
   f: WfVersion;
   aktuell: boolean;
@@ -581,7 +653,7 @@ function Fassung(p: {
   return (
     <li className={`wf-fassung${p.gezeigt ? " wf-gezeigt" : ""}${agent ? " wf-von-agent" : ""}${p.frisch ? " wf-frisch" : ""}`}>
       <button type="button" className="wf-fassung-kopf" onClick={p.zeigen} aria-current={p.gezeigt ? "true" : undefined} title="Diese Fassung im Graphen zeigen">
-        <span className="wf-fassung-nr">Fassung {f.version}</span>
+        <span className="wf-fassung-nr">{verlaufZeile(f)}</span>
         {p.aktuell ? <span className="marke">aktuell</span> : null}
         {p.vergleich ? <span className="marke">Vergleich</span> : null}
         {p.frisch ? <span className="marke marke-signal">gerade geändert</span> : null}
@@ -624,7 +696,7 @@ function Fassung(p: {
             placeholder="Mindestens 10 Zeichen"
             onChange={(e) => p.setWieder({ version: f.version, text: e.target.value })}
           />
-          <p className="winzig schwach">Legt eine neue Fassung auf Basis von Fassung {f.version} an.</p>
+          <p className="winzig schwach">Legt eine neue Fassung auf Basis von v{f.version} an.</p>
           {p.wieder.fehler ? <Fehler text={p.wieder.fehler} /> : null}
           <div className="wf-knoepfe">
             <button type="submit" className="knopf knopf-klein" disabled={zuKurz || p.wieder.laeuft}>

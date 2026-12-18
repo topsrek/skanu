@@ -8,6 +8,7 @@ import { Fehler, Laedt, Leer, UrheberMarke, Zeit } from "@/components/bausteine"
 import { meldung } from "@/lib/abfrage";
 import { useEreignisse } from "@/lib/events";
 import { datumZeit, doktyp, dokumentWarnungen, feldName, feldwert, modellAus, zahl } from "@/lib/format";
+import { useLang } from "@/lib/i18n";
 import { aktionName } from "@/pages/protokoll/aktionen";
 import "./datenbank.css";
 
@@ -28,6 +29,7 @@ function spalteDaten(datatype?: string): boolean {
 }
 
 export default function Datenbank() {
+  const { t } = useLang();
   const navigate = useNavigate();
   const [adresse, setAdresse] = useSearchParams();
   const typParam = adresse.get("type") ?? "";
@@ -163,12 +165,12 @@ export default function Datenbank() {
   }, [schema, dokumente]);
 
   const dokumentOeffnen = (docId: string) => {
-    navigate(`/wissensbasis/${encodeURIComponent(docId)}`);
+    navigate(`/knowledge/${encodeURIComponent(docId)}`);
   };
 
   return (
     <Seite
-      titel="Datenbank"
+      titel={t("Datenbank", "Database")}
       fest
       aktionen={
         <button
@@ -181,14 +183,14 @@ export default function Datenbank() {
           disabled={typenLaedt || datenLaedt}
         >
           <RefreshCw aria-hidden="true" className={typenLaedt || datenLaedt ? "dreht" : undefined} />
-          Aktualisieren
+          {t("Aktualisieren", "Refresh")}
         </button>
       }
     >
       <div className="db-gestell">
-        <aside className="db-typen" aria-label="Dokumententypen">
+        <aside className="db-typen" aria-label={t("Dokumententypen", "Document types")}>
           <div className="db-typen-kopf">
-            <span>Typen</span>
+            <span>{t("Typen", "Types")}</span>
             <span className="daten">{zahl(typen.length)}</span>
           </div>
           {typenLaedt && !typen.length ? (
@@ -200,7 +202,7 @@ export default function Datenbank() {
           ) : !typen.length ? (
             <Leer titel="Keine Typen." />
           ) : (
-            <div className="db-typen-liste" role="listbox" aria-label="Dokumententyp wählen">
+            <div className="db-typen-liste" role="listbox" aria-label={t("Dokumententyp wählen", "Choose document type")}>
               {typen.map((t) => {
                 const aktiv = t.id === gewaehlterTyp;
                 return (
@@ -379,23 +381,32 @@ export default function Datenbank() {
                 </div>
 
                 {(() => {
-                  const q = detailDok.fields?.details?._quelle as Record<string, unknown> | undefined;
-                  if (!q || typeof q !== "object") return null;
+                  const q = (detailDok.fields?.details?._quelle as Record<string, unknown> | undefined) ?? {};
+                  const orig = detailDok.renditions?.original?.[detailDok.renditions.original.length - 1];
+                  const bytes = typeof q.dateigroesse === "number" ? q.dateigroesse : orig?.size;
+                  const groesse = bytes ? (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(2).replace(".", ",")} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`) : "";
+                  const abm = String(q.abmessungen ?? "") || (orig?.width && orig?.height ? `${orig.width}×${orig.height} px` : "");
+                  const hash = String(detailDok.fields?.details?._dateihash ?? orig?.sha256 ?? "");
+                  const appVer = String(detailDok.fields?.details?._app_version ?? "");
                   const roh: [string, string][] = [
-                    ["Eingang", String(q.eingang ?? "")],
+                    ["Originaldatei", detailDok.source_name || ""],
                     ["Originalpfad", String(q.originalPfad ?? "")],
+                    ["Eingang", String(q.eingang ?? "")],
+                    ["Dateigröße", groesse],
+                    ["Abmessungen", abm],
+                    ["Dateityp", String(q.mime ?? orig?.mime ?? "")],
                     ["Gerät", String(q.geraet ?? "")],
                     ["OS / Software", String(q.os ?? "")],
                     ["Aufnahme", q.aufgenommenAm ? datumZeit(String(q.aufgenommenAm)) : ""],
                     ["Geändert", q.dateiGeaendert ? datumZeit(String(q.dateiGeaendert)) : ""],
-                    ["Abmessungen", String(q.abmessungen ?? "")],
-                    ["MIME", String(q.mime ?? "")],
+                    ["App-Version", appVer ? `v${appVer}` : ""],
+                    ["SHA-256", hash ? `${hash.slice(0, 12)}…` : ""],
                   ];
                   const zeilen = roh.filter(([, v]) => Boolean(v));
                   if (!zeilen.length) return null;
                   return (
                     <section className="db-detail-block">
-                      <h3>Datenquelle &amp; Herkunft</h3>
+                      <h3>Originaldatei &amp; Herkunft</h3>
                       <dl className="db-detail-felder">
                         {zeilen.map(([k, v]) => (
                           <div key={k} className="db-detail-feld">

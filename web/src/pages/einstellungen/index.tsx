@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { Check, LoaderCircle, RefreshCw, RotateCcw, Save } from "lucide-react";
 import { api } from "@/api/client";
 import type { Einstellungen, EinstellungenWerte, Health } from "@/api/types";
@@ -6,6 +7,7 @@ import { Seite } from "@/components/Layout";
 import { Fehler, Laedt, StatusMarke } from "@/components/bausteine";
 import { meldung } from "@/lib/abfrage";
 import { doktyp, statusName, uhrzeit, zahl } from "@/lib/format";
+import { SPRACHEN, useLang } from "@/lib/i18n";
 import { mitarbeiterZusammensetzen, useAbteilungen, useMitarbeiter } from "@/lib/organisation";
 import { REGIONEN, istRegion, lokaleRegion, regionVon, setzeRegionLokal, type RegionId } from "@/lib/regionen";
 import "./einstellungen.css";
@@ -72,12 +74,40 @@ const GRUPPEN: { titel: string; felder: FeldDef[] }[] = [
   },
 ];
 
-const DIENSTE: { key: keyof Health; name: string; beschreibung: string }[] = [
-  { key: "app", name: "App", beschreibung: "Backend & Workflows" },
-  { key: "kb", name: "Wissensbasis", beschreibung: "Dokumente & Schema" },
-  { key: "liquid", name: "Liquid", beschreibung: "Bild & OCR" },
-  { key: "llm", name: "Sprachmodell", beschreibung: "Agenten & Chat" },
+const DIENSTE: { key: keyof Health; de: string; en: string; deText: string; enText: string }[] = [
+  { key: "app", de: "App", en: "App", deText: "Backend & Workflows", enText: "Backend & workflows" },
+  { key: "kb", de: "Wissensbasis", en: "Knowledge Base", deText: "Dokumente & Schema", enText: "Documents & schema" },
+  { key: "liquid", de: "Liquid", en: "Liquid", deText: "Bild & OCR", enText: "Image & OCR" },
+  { key: "llm", de: "Sprachmodell", en: "Language model", deText: "Agenten & Chat", enText: "Agents & chat" },
 ];
+
+function SpracheKarte() {
+  const { lang, setLang, t } = useLang();
+  return (
+    <section className="karte ei-gruppe" aria-label={t("Sprache", "Language")}>
+      <div className="ei-gruppe-kopf">
+        <h2>{t("Sprache", "Language")}</h2>
+      </div>
+      <div className="ei-region">
+        <p className="ei-region-satz">{t("Oberfläche auf Englisch, Deutsch, Spanisch, Französisch oder Chinesisch.", "Interface language: EN, DE, ES, FR or 中文.")}</p>
+        <div className="reihe umbruch" role="group" aria-label={t("Sprache", "Language")}>
+          {SPRACHEN.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              className={`knopf${lang === s.id ? " knopf-haupt" : ""}`}
+              aria-pressed={lang === s.id}
+              title={s.name}
+              onClick={() => setLang(s.id)}
+            >
+              {s.kurz} · {s.name}
+            </button>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
 
 function herkunftMarke(quelle?: string): { text: string; klasse: string } {
   switch (quelle) {
@@ -122,8 +152,10 @@ function demoGeladenText(ergebnis: { created: number; byType?: Record<string, nu
 }
 
 function DemoDatensatz() {
+  const { t } = useLang();
   const [laedt, setLaedt] = useState<number | null>(null);
   const [hinweis, setHinweis] = useState<string>();
+  const [gewechselt, setGewechselt] = useState(false);
   const [fehler, setFehler] = useState<string>();
   const laeuft = useRef(false);
 
@@ -145,9 +177,9 @@ function DemoDatensatz() {
   };
 
   return (
-    <section className="karte ei-gruppe" aria-label="Demo-Datensatz laden">
+    <section className="karte ei-gruppe" aria-label={t("Demo-Datensatz laden", "Load demo dataset")}>
       <div className="ei-gruppe-kopf">
-        <h2>Demo-Datensatz laden</h2>
+        <h2>{t("Demo-Datensatz laden", "Load demo dataset")}</h2>
       </div>
       <div className="ei-region">
         <p className="ei-region-satz">Lädt bereits analysierte Beispiel-Belege passend zur gewählten Rechnungsregion für Chat, Export und Prüfhinweise (0 API-Kosten).</p>
@@ -174,6 +206,7 @@ function DemoDatensatz() {
 const ABTEILUNG_VORBEHALTEN = new Set(["alle", "sonstige", "keine angabe", "alle abteilungen"]);
 
 function VerzeichnisKarte() {
+  const { t } = useLang();
   const abteilungen = useAbteilungen();
   const mitarbeiter = useMitarbeiter();
   const [abtName, setAbtName] = useState("");
@@ -221,7 +254,7 @@ function VerzeichnisKarte() {
     <section className="karte ei-gruppe" aria-label="Abteilungen und Mitarbeiter-Verzeichnis">
       <details className="ei-verzeichnis">
         <summary>
-          <span className="ei-verzeichnis-titel">Abteilungen &amp; Mitarbeiter-Verzeichnis</span>
+          <span className="ei-verzeichnis-titel">{t("Abteilungen & Mitarbeiter-Verzeichnis", "Departments & staff directory")}</span>
           <span className="winzig gedaempft">
             {zahl(abteilungen.liste.length)} {abteilungen.liste.length === 1 ? "Abteilung" : "Abteilungen"}
             {" · "}
@@ -336,9 +369,11 @@ function punktKlasse(status?: string): string {
 }
 
 function RegionKarte({ serverWert }: { serverWert?: string }) {
+  const { t } = useLang();
   const [aktiv, setAktiv] = useState<RegionId>(() => (istRegion(serverWert) ? serverWert : lokaleRegion()));
   const [speichert, setSpeichert] = useState(false);
   const [hinweis, setHinweis] = useState<string>();
+  const [gewechselt, setGewechselt] = useState(false);
   const [fehler, setFehler] = useState<string>();
 
   useEffect(() => {
@@ -349,14 +384,17 @@ function RegionKarte({ serverWert }: { serverWert?: string }) {
 
   const waehlen = async (id: RegionId) => {
     if (speichert) return;
+    const vorher = aktiv;
     setAktiv(id);
     setzeRegionLokal(id);
     setSpeichert(true);
     setFehler(undefined);
     setHinweis(undefined);
+    setGewechselt(false);
     try {
       await api.einstellungenSpeichern({ rechnungs_region: id });
-      setHinweis(`${regionVon(id).name} gespeichert.`);
+      setHinweis(`${regionVon(id).name} gespeichert — gilt ab sofort für neue Belege.`);
+      if (vorher !== id) setGewechselt(true);
     } catch (f) {
       setFehler(meldung(f));
     } finally {
@@ -368,7 +406,7 @@ function RegionKarte({ serverWert }: { serverWert?: string }) {
   return (
     <section className="karte ei-gruppe" aria-label="Rechnungsregion und Steuerrecht">
       <div className="ei-gruppe-kopf">
-        <h2>Rechnungsregion &amp; Steuerrecht</h2>
+        <h2>{t("Rechnungsregion & Steuerrecht", "Invoice region & tax rules")}</h2>
       </div>
       <div className="ei-region">
         <div className="ei-region-wahl" role="group" aria-label="Rechnungsregion">
@@ -391,13 +429,30 @@ function RegionKarte({ serverWert }: { serverWert?: string }) {
           <span> · {region.regeln}</span>
         </p>
         {fehler ? <span className="ei-warnung">{fehler}</span> : null}
-        {hinweis && !fehler ? <span className="winzig gedaempft">{hinweis}</span> : null}
+        {hinweis && !fehler ? (
+          <span className="winzig gedaempft">
+            {hinweis}
+            {gewechselt ? (
+              <>
+                {" "}
+                Bestehende Belege nach den neuen Regeln{" "}
+                <Link to="/schedules">neu erfassen →</Link>
+              </>
+            ) : null}
+          </span>
+        ) : null}
       </div>
     </section>
   );
 }
 
+const GRUPPEN_EN: Record<string, string> = {
+  "Liquid (Bild & OCR)": "Liquid (image & OCR)",
+  "Sprachmodell (Agenten)": "Language model (agents)",
+};
+
 export default function EinstellungenSeite() {
+  const { t } = useLang();
   const [geladen, setGeladen] = useState<Einstellungen | undefined>();
   const [laedt, setLaedt] = useState(true);
   const [fehler, setFehler] = useState<string | undefined>();
@@ -536,8 +591,9 @@ export default function EinstellungenSeite() {
   };
 
   return (
-    <Seite titel="Einstellungen">
+    <Seite titel={t("Einstellungen", "Settings")}>
       <div className="ei-seite">
+        <SpracheKarte />
         <RegionKarte serverWert={geladen?.settings?.rechnungs_region} />
         <DemoDatensatz />
         <VerzeichnisKarte />
@@ -557,7 +613,7 @@ export default function EinstellungenSeite() {
             {GRUPPEN.map((gruppe) => (
               <section key={gruppe.titel} className="karte ei-gruppe">
                 <div className="ei-gruppe-kopf">
-                  <h2>{gruppe.titel}</h2>
+                  <h2>{t(gruppe.titel, GRUPPEN_EN[gruppe.titel] ?? gruppe.titel)}</h2>
                 </div>
                 <div className="ei-felder">
                   {gruppe.felder.map((f) => {
@@ -679,17 +735,17 @@ export default function EinstellungenSeite() {
                 ) : null}
                 <button type="submit" className="knopf knopf-haupt" disabled={!hatAenderungen || speichert}>
                   {speichert ? <LoaderCircle className="dreht" aria-hidden="true" /> : <Save aria-hidden="true" />}
-                  Einstellungen speichern
+                  {t("Einstellungen speichern", "Save settings")}
                 </button>
               </div>
             </div>
           </form>
         ) : null}
 
-        <section className="karte ei-gruppe" aria-label="Anbindungen">
+        <section className="karte ei-gruppe" aria-label={t("Anbindungen", "Connections")}>
           <div className="ei-gruppe-kopf">
             <div>
-              <h2>Anbindungen</h2>
+              <h2>{t("Anbindungen", "Connections")}</h2>
               <span className="winzig gedaempft">
                 Prüfung alle 10 s{geprueftUm ? ` · ${uhrzeit(geprueftUm)}` : ""}
               </span>
@@ -711,14 +767,14 @@ export default function EinstellungenSeite() {
                 return (
                   <div key={d.key} className="ei-dienst">
                     <div className="ei-dienst-kopf">
-                      <span className="ei-dienst-name">{d.name}</span>
-                      <StatusMarke status={zustand} text={zustand ? statusName(zustand) : "prüft …"} />
+                      <span className="ei-dienst-name">{t(d.de, d.en)}</span>
+                      <StatusMarke status={zustand} text={zustand ? statusName(zustand) : t("prüft …", "checking …")} />
                     </div>
                     <div className={`ei-punkt-zeile ${punktKlasse(zustand)}`}>
                       <span className="punkt" aria-hidden="true" />
                       <span className="daten winzig">{d.key}</span>
                     </div>
-                    <span className="winzig gedaempft">{d.beschreibung}</span>
+                    <span className="winzig gedaempft">{t(d.deText, d.enText)}</span>
                   </div>
                 );
               })}

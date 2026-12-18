@@ -310,3 +310,84 @@
     background: var(--farbe-signal-flaeche);
   }
 }
+
+/* ---------- Workflow-Lauf Sidebar ---------- */
+.pr-gestell {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--abstand-4);
+  min-width: 0;
+}
+.pr-gestell > .pr-liste {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.pr-sidebar {
+  width: 24rem;
+  flex: none;
+  position: sticky;
+  top: var(--abstand-4);
+  max-height: calc(100vh - 8rem);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.pr-sidebar-kopf {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--abstand-2);
+  padding: var(--abstand-3) var(--abstand-4);
+  border-bottom: var(--linie-fein) solid var(--farbe-linie);
+  background: var(--farbe-flaeche-erhoben);
+}
+.pr-sidebar-inhalt {
+  padding: var(--abstand-3) var(--abstand-4);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-3);
+}
+.pr-sidebar-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--abstand-2);
+}
+.pr-knoten-liste {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-2);
+}
+.pr-knoten-item {
+  padding: var(--abstand-2) var(--abstand-3);
+  border: var(--linie-fein) solid var(--farbe-linie);
+  border-radius: var(--radius-2);
+  background: var(--farbe-flaeche);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.pr-knoten-item.fehler {
+  border-color: var(--farbe-fehler);
+}
+.pr-knoten-kopf {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--abstand-2);
+  font-size: var(--schrift-groesse-sm);
+}
+@media (max-width: 980px) {
+  .pr-gestell {
+    flex-direction: column;
+  }
+  .pr-sidebar {
+    width: 100%;
+    position: static;
+    max-height: none;
+  }
+}

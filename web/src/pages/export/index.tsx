@@ -19,6 +19,7 @@ import { Fehler, Laedt, Leer, StatusMarke, UrheberMarke } from "@/components/bau
 import { meldung } from "@/lib/abfrage";
 import { useEreignisse } from "@/lib/events";
 import { betrag, datum, doktyp, feldName, zahl } from "@/lib/format";
+import { useLang } from "@/lib/i18n";
 import "./export.css";
 
 const FORMATE: { wert: string; name: string }[] = [
@@ -95,6 +96,7 @@ function vorschlagVorlage(p: Proposal): Partial<ExportVorlage> | undefined {
 }
 
 export default function Export() {
+  const { t } = useLang();
   const [typen, setTypen] = useState<KbTyp[]>([]);
   const [docType, setDocType] = useState<string>("");
   const [schema, setSchema] = useState<KbSchema | undefined>();
@@ -570,7 +572,7 @@ export default function Export() {
                   title="Druckfertiger Ausgaben- und Prüfbericht im neuen Tab"
                 >
                   {exportiert === "bericht" ? <LoaderCircle className="dreht" aria-hidden="true" /> : <Download aria-hidden="true" />}
-                  Bericht
+                  {t("Bericht", "Report")}
                 </button>
                 <button
                   type="button"
@@ -589,7 +591,7 @@ export default function Export() {
                   disabled={!spalten.length || exportiert !== null}
                 >
                   {exportiert === "csv" ? <LoaderCircle className="dreht" aria-hidden="true" /> : <Download aria-hidden="true" />}
-                  CSV herunterladen
+                  {t("CSV herunterladen", "Download CSV")}
                 </button>
                 <button
                   type="button"
@@ -598,7 +600,7 @@ export default function Export() {
                   disabled={!spalten.length || exportiert !== null}
                 >
                   {exportiert === "xlsx" ? <LoaderCircle className="dreht" aria-hidden="true" /> : <FileSpreadsheet aria-hidden="true" />}
-                  XLSX herunterladen
+                  {t("XLSX herunterladen", "Download XLSX")}
                 </button>
               </div>
             </section>

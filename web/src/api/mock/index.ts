@@ -6,6 +6,19 @@ import * as D from "./daten";
 
 let seq = 0;
 let scheinNutzer = "user:peter";
+const scheinReprocess: { schedule: T.ReprocessZeitplan; lastJob: T.ReprocessAuftrag } = {
+  schedule: {
+    enabled: false,
+    cadence: "woechentlich",
+    weekday: "sonntag",
+    hour: 3,
+    onlyOutdated: true,
+    docType: "",
+    lastRunAt: "",
+    nextRunAt: "",
+  },
+  lastJob: { startedAt: "", count: 0, startedRuns: [] },
+};
 
 function nutzerAusKopf(headers?: Record<string, string>): string {
   const a = headers?.["X-Skanu-Actor"]?.trim();
@@ -489,6 +502,41 @@ export async function anfrage(methode: string, pfadMitAbfrage: string, body?: an
       }
     }
     if (t[1] === "run") return exportDatei(body);
+  }
+
+  if (t[0] === "reprocess") {
+    if (!scheinReprocess.schedule.cadence) scheinReprocess.schedule.cadence = "woechentlich";
+    if (t[1] === "run" && M === "POST") {
+      const limit = Math.min(100, Math.max(1, Number(body?.limit) || 20));
+      const ids = Array.from({ length: Math.min(2, limit) }, (_, i) => `run_neu_${D.neueId("n")}_${i}`);
+      scheinReprocess.lastJob = { startedAt: D.jetzt(), count: ids.length, startedRuns: ids };
+      protokoll({ source: "app", actor: scheinNutzer, action: "reprocess.run", entityType: "reprocess", entityId: "run", reason: "Neu-Erfassung (App v0.9.0 / aktuelles Schema)", data: { started: ids.length } });
+      return { started: ids.length, runIds: ids, skippedNoImage: 1 };
+    }
+    if (t[1] === "schedule" && M === "PUT") {
+      const cadence = String(body?.cadence ?? "aus");
+      const enabled = !!body?.enabled && cadence !== "aus";
+      scheinReprocess.schedule = {
+        enabled,
+        cadence,
+        weekday: String(body?.weekday ?? "sonntag"),
+        hour: Number(body?.hour ?? 3),
+        onlyOutdated: body?.onlyOutdated !== false,
+        docType: String(body?.docType ?? ""),
+        lastRunAt: scheinReprocess.schedule.lastRunAt,
+        nextRunAt: enabled ? "2026-12-21T02:00:00Z" : "",
+      };
+      protokoll({ source: "app", actor: scheinNutzer, action: "reprocess.schedule_update", entityType: "reprocess", entityId: "schedule", reason: "Zeitplan für die Neu-Erfassung gespeichert" });
+    }
+    return {
+      appVersion: "0.9.0",
+      totalDocs: 4,
+      withOriginal: 4,
+      outdatedCount: 2,
+      byType: { rechnung: { total: 3, outdated: 2 }, kassenbon: { total: 1, outdated: 0 } },
+      schedule: scheinReprocess.schedule,
+      lastJob: scheinReprocess.lastJob,
+    };
   }
 
   if (t[0] === "settings") {

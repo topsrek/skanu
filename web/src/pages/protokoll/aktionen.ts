@@ -14,6 +14,8 @@ export const AKTIONEN: Record<string, string> = {
   "agent.tool_call": "Werkzeug aufgerufen",
   "agent.tool_rejected": "Werkzeugaufruf abgewiesen",
   "agent.citation_rejected": "Beleg verworfen",
+  "reprocess.run": "Neu-Erfassung gestartet",
+  "reprocess.schedule_update": "Zeitplan der Neu-Erfassung gespeichert",
   "run.start": "Lauf begonnen",
   "run.finish": "Lauf beendet",
   "run.node": "Baustein ausgeführt",
@@ -63,9 +65,9 @@ export function gegenstandName(typ: string): string {
 /** Wohin ein Gegenstand führt, falls es dafür eine Seite gibt. */
 export function gegenstandZiel(typ: string, id: string): string | undefined {
   if (!id) return undefined;
-  if (typ === "document" || typ === "fields" || typ === "rendition") return `/wissensbasis/${encodeURIComponent(id)}`;
+  if (typ === "document" || typ === "fields" || typ === "rendition") return `/knowledge/${encodeURIComponent(id)}`;
   if (typ === "workflow") return `/workflows/${encodeURIComponent(id.replace(/@.*$/, ""))}`;
-  if (typ === "agent_run") return `/agenten?lauf=${encodeURIComponent(id)}`;
+  if (typ === "agent_run") return `/agents?lauf=${encodeURIComponent(id)}`;
   if (typ === "proposal") return "/workflows";
   return undefined;
 }

@@ -17,7 +17,7 @@ export interface Beleg {
 }
 
 export function belegZiel(b: { docId: string; field?: string }): string {
-  return `/wissensbasis/${encodeURIComponent(b.docId)}${b.field ? `?feld=${encodeURIComponent(b.field)}` : ""}`;
+  return `/knowledge/${encodeURIComponent(b.docId)}${b.field ? `?feld=${encodeURIComponent(b.field)}` : ""}`;
 }
 
 /** Wert eines Belegs in deutscher Schreibweise (Dezimalkomma, TT.MM.JJJJ). */
@@ -77,7 +77,7 @@ function inlineFormat(text: string, schluessel: string): ReactNode[] {
   });
 }
 
-function zeileMitBelegen(zeile: string, karte: Map<string, Beleg>, schluessel: string): ReactNode[] {
+function zeileMitBelegen(zeile: string, karte: Map<string, Beleg>, schluessel: string, onBeleg?: (b: Beleg) => void): ReactNode[] {
   const knoten: ReactNode[] = [];
   let pos = 0;
   let idx = 0;
@@ -88,7 +88,7 @@ function zeileMitBelegen(zeile: string, karte: Map<string, Beleg>, schluessel: s
     const docId = m[1];
     const field = m[2] || undefined;
     const b = karte.get(`${docId}#${field ?? ""}`);
-    if (b) knoten.push(<BelegChip key={`${schluessel}-m-${idx++}`} b={b} />);
+    if (b) knoten.push(<BelegChip key={`${schluessel}-m-${idx++}`} b={b} onBeleg={onBeleg} />);
   }
   if (pos < zeile.length) knoten.push(...inlineFormat(zeile.slice(pos), `${schluessel}-${idx++}`));
   return knoten;
@@ -129,18 +129,38 @@ function bloeckeTeilen(text: string): Block[] {
   return bloecke.filter((b) => (b.art === "p" ? b.zeilen.length > 0 : b.punkte.length > 0));
 }
 
-export function BelegChip({ b }: { b: Beleg }) {
+export function BelegChip({ b, onBeleg }: { b: Beleg; onBeleg?: (b: Beleg) => void }) {
   const wert = belegWert(b.value);
   const titel = [b.title, b.field ? feldName(b.field) : "", wert].filter(Boolean).join(" · ");
   return (
-    <Link to={belegZiel(b)} className="ch-beleg" title={`Beleg ${b.nr}: ${titel || b.docId}. Zum Dokument springen.`}>
+    <Link
+      to={belegZiel(b)}
+      className="ch-beleg"
+      title={`Beleg ${b.nr}: ${titel || b.docId}. Vorschau rechts öffnen.`}
+      onClick={(e) => {
+        if (onBeleg && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) {
+          e.preventDefault();
+          onBeleg(b);
+        }
+      }}
+    >
       <span className="ch-beleg-nr">{b.nr}</span>
       {b.title || wert ? <span className="ch-beleg-text">{wert && b.field ? wert : (b.title ?? wert)}</span> : null}
     </Link>
   );
 }
 
-export function BelegText({ text, citations, laeuft }: { text: string; citations?: Citation[]; laeuft?: boolean }) {
+export function BelegText({
+  text,
+  citations,
+  laeuft,
+  onBeleg,
+}: {
+  text: string;
+  citations?: Citation[];
+  laeuft?: boolean;
+  onBeleg?: (b: Beleg) => void;
+}) {
   const sauber = laeuft ? ohneOffenenMarker(text) : text;
   const { karte, belege } = belegeSammeln(sauber, citations);
   const bloecke = bloeckeTeilen(sauber);
@@ -157,7 +177,7 @@ export function BelegText({ text, citations, laeuft }: { text: string; citations
               <ul key={bi} className="ch-liste">
                 {b.punkte.map((p, pi) => (
                   <li key={pi}>
-                    {zeileMitBelegen(p, karte, `ul-${bi}-${pi}`)}
+                    {zeileMitBelegen(p, karte, `ul-${bi}-${pi}`, onBeleg)}
                     {istLetzter && pi === b.punkte.length - 1 ? marke : null}
                   </li>
                 ))}
@@ -169,7 +189,7 @@ export function BelegText({ text, citations, laeuft }: { text: string; citations
               <ol key={bi} className="ch-liste">
                 {b.punkte.map((p, pi) => (
                   <li key={pi}>
-                    {zeileMitBelegen(p, karte, `ol-${bi}-${pi}`)}
+                    {zeileMitBelegen(p, karte, `ol-${bi}-${pi}`, onBeleg)}
                     {istLetzter && pi === b.punkte.length - 1 ? marke : null}
                   </li>
                 ))}
@@ -181,7 +201,7 @@ export function BelegText({ text, citations, laeuft }: { text: string; citations
               {b.zeilen.map((z, zi) => (
                 <span key={zi}>
                   {zi > 0 ? <br /> : null}
-                  {zeileMitBelegen(z, karte, `p-${bi}-${zi}`)}
+                  {zeileMitBelegen(z, karte, `p-${bi}-${zi}`, onBeleg)}
                 </span>
               ))}
               {istLetzter ? marke : null}
@@ -193,7 +213,15 @@ export function BelegText({ text, citations, laeuft }: { text: string; citations
         <ol className="ch-belegliste" aria-label="Belege">
           {belege.map((b) => (
             <li key={`${b.nr}-${b.docId}-${b.field ?? ""}`}>
-              <Link to={belegZiel(b)}>
+              <Link
+                to={belegZiel(b)}
+                onClick={(e) => {
+                  if (onBeleg && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) {
+                    e.preventDefault();
+                    onBeleg(b);
+                  }
+                }}
+              >
                 <span className="ch-beleg-nr">{b.nr}</span>
                 <span className="ch-belegliste-titel">{b.title || b.docId}</span>
                 {b.field ? <span className="ch-belegliste-feld">{feldName(b.field)}</span> : null}

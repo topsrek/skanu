@@ -49,15 +49,15 @@ test.describe("skanu E2E", () => {
     await page.goto("/");
 
     const seiten: { name: string; path: string; heading: string }[] = [
-      { name: "Scannen", path: "/", heading: "Scannen" },
+      { name: "Scan", path: "/", heading: "Scan" },
       { name: "Workflows", path: "/workflows", heading: "Workflows" },
-      { name: "Agenten", path: "/agenten", heading: "Agenten" },
-      { name: "Wissensbasis", path: "/wissensbasis", heading: "Wissensbasis" },
-      { name: "Protokoll", path: "/protokoll", heading: "Protokoll" },
+      { name: "Agents", path: "/agents", heading: "Agents" },
+      { name: "Knowledge Base", path: "/knowledge", heading: "Knowledge Base" },
+      { name: "Audit Log", path: "/audit", heading: "Audit Log" },
       { name: "Chat", path: "/chat", heading: "Chat" },
       { name: "Export", path: "/export", heading: "Export" },
-      { name: "Datenbank", path: "/datenbank", heading: "Datenbank" },
-      { name: "Einstellungen", path: "/einstellungen", heading: "Einstellungen" },
+      { name: "Database", path: "/database", heading: "Database" },
+      { name: "Settings", path: "/settings", heading: "Settings" },
     ];
 
     for (const s of seiten) {
@@ -74,9 +74,9 @@ test.describe("skanu E2E", () => {
     await page.goto("/");
 
     await expect(page.locator(".sc-ablage")).toBeVisible();
-    await expect(page.getByText("Belege hierher ziehen")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Dateien wählen" })).toBeVisible();
-    await expect(page.locator(".leiste-zustand")).toContainText("Live verbunden");
+    await expect(page.getByText("Drop documents here")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Choose files" })).toBeVisible();
+    await expect(page.locator(".leiste-zustand")).toContainText("Live connected");
     await expect(page.locator(".hinweis-fehler")).toHaveCount(0);
 
     errors.assertClean();
@@ -87,8 +87,9 @@ test.describe("skanu E2E", () => {
     await page.goto("/workflows");
     await expect(page.locator(".wf-knoten").first()).toBeVisible();
 
-    const pipeline = page.getByRole("tab", { name: /^Dokumenten-Pipeline/ });
+    const pipeline = page.getByRole("tab", { name: /^Dokumenten-Pipeline|^Document Pipeline/ });
     const einzeln = page.locator(".wf-auswahl-einzeln");
+    const legacy = page.locator("details.wf-legacy");
     if ((await pipeline.count()) > 0) {
       await pipeline.click();
       await expect(pipeline).toHaveAttribute("aria-selected", "true");
@@ -97,6 +98,11 @@ test.describe("skanu E2E", () => {
       await expect(einzeln).toBeVisible();
       await expect(einzeln.locator(".wf-auswahl-name")).not.toHaveText("");
       await expect(page.locator(".wf-knoten").first()).toBeVisible();
+      if ((await legacy.count()) > 0) {
+        await expect(legacy).toBeVisible();
+        await expect(page.locator(".wf-legacy-liste")).toBeHidden();
+        await expect(page.getByRole("tab", { name: /^Rechnung|^Invoice|^Kassenbon/ })).toHaveCount(0);
+      }
     }
 
     const tabs = ["Rechnung", "Kassenbon", "Brief", "Sonstiges"];
@@ -190,7 +196,7 @@ test.describe("skanu E2E", () => {
 
   test("Agenten: alle 4 Agenten-Karten mit grok-4.7 sichtbar", async ({ page }) => {
     const errors = attachErrorCollector(page);
-    await page.goto("/agenten");
+    await page.goto("/agents");
 
     const karten = page.locator(".ag-karte");
     await expect(karten).toHaveCount(4);
@@ -203,7 +209,7 @@ test.describe("skanu E2E", () => {
 
   test("Wissensbasis: Dokument öffnen, Bildfassungen wechseln und Felder prüfen", async ({ page }) => {
     const errors = attachErrorCollector(page);
-    await page.goto("/wissensbasis");
+    await page.goto("/knowledge");
 
     const ersteZeile = page.locator(".kb-zeile").first();
     await expect(ersteZeile).toBeVisible();
@@ -243,11 +249,11 @@ test.describe("skanu E2E", () => {
 
   test("Protokoll: beide Hash-Ketten geprüft und Filter funktional", async ({ page }) => {
     const errors = attachErrorCollector(page);
-    await page.goto("/protokoll");
+    await page.goto("/audit");
 
     const kette = page.locator(".pr-kette");
-    await expect(kette).toContainText("Kette der Wissensbasis geprüft:");
-    await expect(kette).toContainText("Kette der App geprüft:");
+    await expect(kette).toContainText("Knowledge base chain checked:");
+    await expect(kette).toContainText("App chain checked:");
     await expect(page.locator(".pr-kette-bruch")).toHaveCount(0);
 
     // Urheber-Spalte breit genug, sodass auch „Workflow … · Fassung …“ nicht abgeschnitten wird
@@ -259,7 +265,7 @@ test.describe("skanu E2E", () => {
     expect(abgeschnitten).toBe(false);
 
     // Filter nach Quelle wechseln und wieder leeren
-    const quelleSelect = page.getByLabel("Quelle");
+    const quelleSelect = page.getByLabel("Source");
     await quelleSelect.selectOption("kb");
     await expect(page).toHaveURL(/source=kb/);
     await expect(page.locator(".pr-eintrag").first()).toBeVisible();
@@ -268,7 +274,7 @@ test.describe("skanu E2E", () => {
     await expect(page).toHaveURL(/source=app/);
     await expect(page.locator(".pr-eintrag").first()).toBeVisible();
 
-    await page.getByRole("button", { name: "Filter leeren" }).click();
+    await page.getByRole("button", { name: "Clear filters" }).click();
     await expect(page).not.toHaveURL(/source=/);
 
     errors.assertClean();
@@ -278,7 +284,7 @@ test.describe("skanu E2E", () => {
     const errors = attachErrorCollector(page);
     await page.goto("/chat");
 
-    await expect(page.getByRole("heading", { name: "Frag deine Wissensbasis" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Ask your Knowledge Base" })).toBeVisible();
     const beispiele = page.locator(".ch-beispiel");
     expect(await beispiele.count()).toBeGreaterThanOrEqual(3);
 
@@ -294,7 +300,7 @@ test.describe("skanu E2E", () => {
     await expect(eingabe).toBeVisible();
     await expect(eingabe).toBeEnabled();
 
-    const sendenBtn = page.getByRole("button", { name: "Senden" });
+    const sendenBtn = page.getByRole("button", { name: "Send" });
     await expect(sendenBtn).toBeDisabled();
 
     await eingabe.fill("Wie viele Rechnungen sind abgelegt?");
@@ -311,10 +317,10 @@ test.describe("skanu E2E", () => {
     const errors = attachErrorCollector(page);
     await page.goto("/export");
 
-    await expect(page.getByRole("button", { name: "CSV herunterladen" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "CSV herunterladen" })).toBeEnabled();
-    await expect(page.getByRole("button", { name: "XLSX herunterladen" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "XLSX herunterladen" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Download CSV" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Download CSV" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Download XLSX" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Download XLSX" })).toBeEnabled();
 
     const vorschauZeilen = page.locator(".ex-vorschau-tabelle tbody tr");
     await expect(vorschauZeilen.first()).toBeVisible();
@@ -325,7 +331,7 @@ test.describe("skanu E2E", () => {
 
   test("Datenbank: Typenliste und Roh-Tabelle mit Zeilen sichtbar", async ({ page }) => {
     const errors = attachErrorCollector(page);
-    await page.goto("/datenbank");
+    await page.goto("/database");
 
     const typen = page.locator('.db-typen-liste [role="option"]');
     await expect(typen.first()).toBeVisible();
@@ -340,7 +346,7 @@ test.describe("skanu E2E", () => {
 
   test("Einstellungen: maskierte Schlüssel, Modelle und alle 4 Anbindungen verbunden", async ({ page }) => {
     const errors = attachErrorCollector(page);
-    await page.goto("/einstellungen");
+    await page.goto("/settings");
 
     const maskierte = page.locator(".ei-maskiert code");
     await expect(maskierte).toHaveCount(2);
@@ -353,7 +359,7 @@ test.describe("skanu E2E", () => {
     const dienste = page.locator(".ei-dienst");
     await expect(dienste).toHaveCount(4);
     for (let i = 0; i < 4; i++) {
-      await expect(dienste.nth(i)).toContainText("verbunden");
+      await expect(dienste.nth(i)).toContainText("Connected");
     }
 
     errors.assertClean();
@@ -366,13 +372,45 @@ test.describe("skanu E2E", () => {
     const html = page.locator("html");
     await expect(html).toHaveAttribute("data-theme", "light");
 
-    await page.getByRole("button", { name: "Dunkle Ansicht" }).click();
+    await page.getByRole("button", { name: "Dark theme" }).click();
     await expect(html).toHaveAttribute("data-theme", "dark");
-    await expect(page.getByRole("button", { name: "Helle Ansicht" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Light theme" })).toBeVisible();
 
-    await page.getByRole("button", { name: "Helle Ansicht" }).click();
+    await page.getByRole("button", { name: "Light theme" }).click();
     await expect(html).toHaveAttribute("data-theme", "light");
-    await expect(page.getByRole("button", { name: "Dunkle Ansicht" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Dark theme" })).toBeVisible();
+
+    errors.assertClean();
+  });
+
+  test("Sprache: EN | DE schaltet Navigation und Seitentitel", async ({ page }) => {
+    const errors = attachErrorCollector(page);
+    await page.goto("/");
+    await expect(page.getByRole("heading", { level: 1, name: "Scan" })).toBeVisible();
+    await expect(page.locator(".leiste").getByRole("link", { name: "Knowledge Base", exact: true })).toBeVisible();
+
+    await page.locator(".leiste").getByRole("button", { name: "DE", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Scannen" })).toBeVisible();
+    await expect(page.locator(".leiste").getByRole("link", { name: "Wissensbasis", exact: true })).toBeVisible();
+    await expect(page.getByText("Belege hierher ziehen")).toBeVisible();
+
+    await page.locator(".leiste").getByRole("button", { name: "EN", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Scan" })).toBeVisible();
+    await expect(page.getByText("Drop documents here")).toBeVisible();
+
+    await page.goto("/settings");
+    await expect(page.getByRole("heading", { name: "Language", exact: true })).toBeVisible();
+    await page.getByRole("region", { name: "Language" }).getByRole("button", { name: /DE/ }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Einstellungen" })).toBeVisible();
+
+    await page.locator(".leiste").getByRole("button", { name: "ES", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Ajustes" })).toBeVisible();
+    await page.locator(".leiste").getByRole("button", { name: "FR", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Paramètres" })).toBeVisible();
+    await page.locator(".leiste").getByRole("button", { name: "ZH", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "设置" })).toBeVisible();
+    await page.locator(".leiste").getByRole("button", { name: "EN", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
 
     errors.assertClean();
   });

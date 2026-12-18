@@ -1,18 +1,88 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { AlertTriangle, ChevronDown, ChevronRight, Link2, LoaderCircle, RefreshCw, ShieldCheck, X } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronRight, ExternalLink, Link2, LoaderCircle, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { api } from "@/api/client";
 import type { LogEntry, LogKetteStand, LogVerify } from "@/api/types";
 import { Seite } from "@/components/Layout";
-import { Fehler, Laedt, Leer, UrheberMarke, VorherNachherListe, Zeit } from "@/components/bausteine";
+import { Fehler, Laedt, Leer, ModellMarke, StatusMarke, UrheberMarke, VorherNachherListe, Zeit } from "@/components/bausteine";
 import { meldung } from "@/lib/abfrage";
 import { useEreignisse } from "@/lib/events";
-import { datumZeit, modellAus, urheber as urheberLesen, zahl } from "@/lib/format";
+import { bausteinName, dauer, datumZeit, modellAus, urheber as urheberLesen, zahl } from "@/lib/format";
+import { useLang } from "@/lib/i18n";
 import { NUTZER_PRESETS, useAktiverNutzer } from "@/lib/nutzer";
 import { AKTIONEN, aktionName, flach, gegenstandName, gegenstandZiel } from "./aktionen";
 import "./protokoll.css";
 
-const SEITENGROESSE = 60;
+const SEITENGROESSE = 120;
+
+interface LaufGruppe {
+  art: "lauf";
+  runId: string;
+  at: string;
+  actor: string;
+  fileName: string;
+  docId: string;
+  docType: string;
+  workflowId: string;
+  version: number;
+  status: string;
+  modelle: string[];
+  knotenZahl: number;
+  eintraege: LogEntry[];
+}
+type Zeile = { art: "einzeln"; e: LogEntry } | LaufGruppe;
+
+function laufAktion(action: string): boolean {
+  return action.startsWith("run.") || action.startsWith("question.");
+}
+
+function zeilenGruppieren(eintraege: LogEntry[]): Zeile[] {
+  const gruppen = new Map<string, LaufGruppe>();
+  const zeilen: Zeile[] = [];
+  for (const e of eintraege) {
+    const rid = e.runId || (e.entityType === "run" ? e.entityId : "");
+    if (!rid || !laufAktion(e.action) || e.source === "kb") {
+      zeilen.push({ art: "einzeln", e });
+      continue;
+    }
+    let g = gruppen.get(rid);
+    if (!g) {
+      g = {
+        art: "lauf",
+        runId: rid,
+        at: e.at,
+        actor: e.actor || "system",
+        fileName: "",
+        docId: "",
+        docType: "",
+        workflowId: "",
+        version: 0,
+        status: "",
+        modelle: [],
+        knotenZahl: 0,
+        eintraege: [],
+      };
+      gruppen.set(rid, g);
+      zeilen.push(g);
+    }
+    g.eintraege.push(e);
+    if (e.actor && e.actor.startsWith("workflow:")) g.actor = e.actor;
+    const d = (e.data && typeof e.data === "object" ? e.data : null) as Record<string, unknown> | null;
+    if (d) {
+      if (!g.fileName && typeof d.fileName === "string") g.fileName = d.fileName;
+      if (!g.docId && typeof d.docId === "string") g.docId = d.docId;
+      if (!g.docType && typeof d.docType === "string") g.docType = d.docType;
+      if (!g.workflowId && typeof d.workflowId === "string") g.workflowId = d.workflowId;
+      if (!g.version && typeof d.version === "number") g.version = d.version;
+      if (!g.status && e.action === "run.finish" && typeof d.status === "string") g.status = d.status;
+    }
+    if (e.action === "question.ask" && !g.status) g.status = "wartet_auf_antwort";
+    if (e.action === "run.node" || e.action === "run.node_failed") g.knotenZahl++;
+    const mod = modellAus(e);
+    if (mod && !g.modelle.includes(mod)) g.modelle.push(mod);
+  }
+  return zeilen;
+}
 
 const URHEBER_FEST: { wert: string; name: string }[] = [
   { wert: "", name: "Alle" },
@@ -61,6 +131,7 @@ function useVerzoegert(wert: string, setzen: (w: string) => void): [string, (w: 
 
 // ---------- Hash-Kette ----------
 function Kette() {
+  const { t } = useLang();
   const [stand, setStand] = useState<LogVerify | undefined>();
   const [fehler, setFehler] = useState<string | undefined>();
   const [laedt, setLaedt] = useState(true);
@@ -86,7 +157,7 @@ function Kette() {
     <div className={`pr-kette-zeile${k.ok ? "" : " pr-kette-bruch"}`} role={k.ok ? undefined : "alert"}>
       {k.ok ? <ShieldCheck aria-hidden="true" /> : <AlertTriangle aria-hidden="true" />}
       <span>
-        <strong>{k.ok ? `${name} geprüft:` : `${name} unterbrochen:`}</strong>{" "}
+        <strong>{k.ok ? `${name} ${t("geprüft:", "checked:")}` : `${name} ${t("unterbrochen:", "broken:")}`}</strong>{" "}
         {k.ok
           ? `${zahl(k.entries)} ${k.entries === 1 ? "Eintrag" : "Einträge"}, unverändert`
           : `${zahl(k.entries)} Einträge geprüft, nachträglich verändert.${zusatz ? " " + zusatz : ""}`}
@@ -133,7 +204,7 @@ function Kette() {
               </div>
             ) : kbStand ? (
               zeile(
-                "Kette der Wissensbasis",
+                t("Kette der Wissensbasis", "Knowledge base chain"),
                 kbStand,
                 [kbBadSeq ? `Erster Bruch bei Eintrag ${kbBadSeq}.` : "", kbStand.message ?? stand.message ?? ""].filter(Boolean).join(" "),
               )
@@ -148,7 +219,7 @@ function Kette() {
             ) : null}
             {stand.app
               ? zeile(
-                  "Kette der App",
+                  t("Kette der App", "App chain"),
                   stand.app,
                   [appBadSeq ? `Erster Bruch bei Eintrag ${appBadSeq}.` : "", stand.app.message ?? ""].filter(Boolean).join(" "),
                 )
@@ -276,6 +347,7 @@ function Eintrag(p: { e: LogEntry; offen: boolean; neu: boolean; ziel: boolean; 
 
 // ---------- Seite ----------
 export default function Protokoll() {
+  const { t } = useLang();
   const nutzer = useAktiverNutzer();
   const [adresse, setAdresse] = useSearchParams();
   const quelle = (adresse.get("source") ?? "alle") as "alle" | "app" | "kb";
@@ -308,6 +380,8 @@ export default function Protokoll() {
   const [laedt, setLaedt] = useState(true);
   const [laedtMehr, setLaedtMehr] = useState(false);
   const [fehler, setFehler] = useState<string | undefined>();
+  const [gruppiert, setGruppiert] = useState(true);
+  const [gewaehlterLauf, setGewaehlterLauf] = useState<string | null>(null);
   const [warnung, setWarnung] = useState<string | undefined>();
   const [mehr, setMehr] = useState(false);
   const [offen, setOffen] = useState<Set<string>>(() => new Set(zielId ? [zielId] : []));
@@ -470,6 +544,11 @@ export default function Protokoll() {
   }, [eintraege]);
 
   const wahl = useMemo(() => urheberWahl(eintraege, nutzer.actor), [eintraege, nutzer.actor]);
+  const zeilen = useMemo(() => (gruppiert && !zielId && !aktion ? zeilenGruppieren(eintraege) : eintraege.map((e): Zeile => ({ art: "einzeln", e }))), [eintraege, gruppiert, zielId, aktion]);
+  const aktiveGruppe = useMemo(() => {
+    if (!gewaehlterLauf) return undefined;
+    return zeilen.find((z): z is LaufGruppe => z.art === "lauf" && z.runId === gewaehlterLauf);
+  }, [zeilen, gewaehlterLauf]);
 
   const umschalten = (id: string) =>
     setOffen((alt) => {
@@ -480,17 +559,17 @@ export default function Protokoll() {
     });
 
   return (
-    <Seite titel="Protokoll">
+    <Seite titel={t("Protokoll", "Audit Log")}>
       <div className="pr-seite">
         <Kette />
 
         <form className="pr-filter" onSubmit={(t) => t.preventDefault()} aria-label="Filter">
           <label>
-            <span className="feldname">Quelle</span>
-            <select className="auswahl" value={quelle} onChange={(t) => setze("source", t.target.value)}>
-              <option value="alle">Alle</option>
+            <span className="feldname">{t("Quelle", "Source")}</span>
+            <select className="auswahl" value={quelle} onChange={(ev) => setze("source", ev.target.value)}>
+              <option value="alle">{t("Alle", "All")}</option>
               <option value="app">App</option>
-              <option value="kb">Wissensbasis</option>
+              <option value="kb">{t("Wissensbasis", "Knowledge Base")}</option>
             </select>
           </label>
           <label>
@@ -539,9 +618,20 @@ export default function Protokoll() {
           {gefiltert ? (
             <button type="button" className="knopf knopf-still" onClick={() => setAdresse(zielId ? { eintrag: zielId } : {}, { replace: true })}>
               <X aria-hidden="true" />
-              Filter leeren
+              {t("Filter leeren", "Clear filters")}
             </button>
           ) : null}
+          <button
+            type="button"
+            className={`knopf knopf-still${gruppiert ? "" : " aktiv"}`}
+            onClick={() => {
+              setGruppiert((g) => !g);
+              setGewaehlterLauf(null);
+            }}
+            title="Workflow-Läufe zusammenfassen oder jeden Knoten einzeln listen"
+          >
+            {gruppiert ? "Alle Einzelknoten" : "Pro Workflow gruppieren"}
+          </button>
         </form>
 
         {fehler ? <Fehler text={`Protokoll konnte nicht geladen werden: ${fehler}`} /> : null}
@@ -557,6 +647,7 @@ export default function Protokoll() {
           </Fehler>
         ) : null}
 
+        <div className="pr-gestell">
         <div className="pr-liste karte" role="list">
           <div className="pr-kopf" aria-hidden="true">
             <span />
@@ -573,18 +664,127 @@ export default function Protokoll() {
               {gefiltert ? "Filter anpassen oder leeren." : "Scans, Änderungen und Agentenläufe erscheinen hier."}
             </Leer>
           ) : (
-            eintraege.map((e) => (
-              <Eintrag
-                key={e.id}
-                e={e}
-                offen={offen.has(e.id)}
-                neu={neue.has(e.id)}
-                ziel={e.id === zielId}
-                umschalten={() => umschalten(e.id)}
-                zeilenRef={e.id === zielId ? zielRef : undefined}
-              />
-            ))
+            zeilen.map((z) => {
+              if (z.art === "einzeln") {
+                const e = z.e;
+                return (
+                  <Eintrag
+                    key={e.id}
+                    e={e}
+                    offen={offen.has(e.id)}
+                    neu={neue.has(e.id)}
+                    ziel={e.id === zielId}
+                    umschalten={() => umschalten(e.id)}
+                    zeilenRef={e.id === zielId ? zielRef : undefined}
+                  />
+                );
+              }
+              const aktiv = gewaehlterLauf === z.runId;
+              return (
+                <div key={z.runId} className={`pr-eintrag${aktiv ? " pr-ziel" : ""}`} role="listitem">
+                  <div
+                    className="pr-zeile"
+                    role="button"
+                    tabIndex={0}
+                    aria-expanded={aktiv}
+                    onClick={() => setGewaehlterLauf((prev) => (prev === z.runId ? null : z.runId))}
+                    onKeyDown={(t) => {
+                      if (t.key === "Enter" || t.key === " ") {
+                        t.preventDefault();
+                        setGewaehlterLauf((prev) => (prev === z.runId ? null : z.runId));
+                      }
+                    }}
+                  >
+                    <span className="pr-pfeil" aria-hidden="true">
+                      <ChevronRight />
+                    </span>
+                    <span className="pr-zeit">
+                      <Zeit wert={z.at} />
+                    </span>
+                    <span className="pr-wer">
+                      <UrheberMarke wert={z.actor} klein />
+                      {z.modelle.slice(0, 2).map((m) => (
+                        <ModellMarke key={m} modell={m} />
+                      ))}
+                    </span>
+                    <span className="pr-was">
+                      <span>Workflow-Lauf</span>
+                      <span className="marke marke-daten">{zahl(z.knotenZahl)} Knoten</span>
+                    </span>
+                    <span className="pr-worauf">
+                      <span className="pr-kennung">{z.fileName || z.runId}</span>
+                    </span>
+                    <span className="pr-warum">
+                      {z.status ? <StatusMarke status={z.status} /> : null}{" "}
+                      {z.docId ? (
+                        <Link to={`/knowledge/${encodeURIComponent(z.docId)}`} className="pr-kennung" onClick={(t) => t.stopPropagation()}>
+                          {z.docId}
+                        </Link>
+                      ) : null}
+                    </span>
+                  </div>
+                </div>
+              );
+            })
           )}
+        </div>
+
+        {aktiveGruppe ? (
+          <aside className="pr-sidebar karte" aria-label="Workflow-Lauf und Knoten">
+            <div className="pr-sidebar-kopf">
+              <div className="fuellt" style={{ minWidth: 0 }}>
+                <strong className="kuerzen" title={aktiveGruppe.fileName || aktiveGruppe.runId}>
+                  {aktiveGruppe.fileName || aktiveGruppe.runId}
+                </strong>
+                <div className="klein gedaempft daten">
+                  {aktiveGruppe.workflowId || "standard"} · Fassung {aktiveGruppe.version || 1} · {aktiveGruppe.runId}
+                </div>
+              </div>
+              <button type="button" className="knopf knopf-still knopf-klein" onClick={() => setGewaehlterLauf(null)} aria-label="Schließen">
+                <X aria-hidden="true" />
+              </button>
+            </div>
+            <div className="pr-sidebar-inhalt">
+              <div className="pr-sidebar-meta">
+                {aktiveGruppe.status ? <StatusMarke status={aktiveGruppe.status} /> : null}
+                {aktiveGruppe.docId ? (
+                  <Link className="knopf knopf-klein" to={`/knowledge/${encodeURIComponent(aktiveGruppe.docId)}`}>
+                    <ExternalLink aria-hidden="true" />
+                    Dokument öffnen
+                  </Link>
+                ) : null}
+                {aktiveGruppe.workflowId ? (
+                  <Link className="knopf knopf-still knopf-klein" to={`/workflows/${encodeURIComponent(aktiveGruppe.workflowId)}`}>
+                    Workflow
+                  </Link>
+                ) : null}
+              </div>
+
+              <ol className="pr-knoten-liste">
+                {[...aktiveGruppe.eintraege].reverse().map((e) => {
+                  const d = (e.data && typeof e.data === "object" ? e.data : null) as Record<string, unknown> | null;
+                  const nodeType = typeof d?.type === "string" ? d.type : "";
+                  const nodeId = typeof d?.nodeId === "string" ? d.nodeId : "";
+                  const dur = typeof d?.durationMs === "number" ? d.durationMs : undefined;
+                  const note = typeof d?.note === "string" ? d.note : e.reason;
+                  const mod = modellAus(e);
+                  return (
+                    <li key={e.id} className={`pr-knoten-item${e.action === "run.node_failed" ? " fehler" : ""}`}>
+                      <div className="pr-knoten-kopf">
+                        <strong>{nodeType ? bausteinName(nodeType) : aktionName(e.action)}</strong>
+                        {nodeId ? <code className="klein gedaempft">{nodeId}</code> : null}
+                        {mod ? <ModellMarke modell={mod} /> : null}
+                        <span className="fuellt" />
+                        {dur !== undefined ? <span className="daten klein gedaempft">{dauer(dur)}</span> : <Zeit wert={e.at} />}
+                      </div>
+                      {note ? <div className="klein gedaempft">{note}</div> : null}
+                    </li>
+                  );
+                })}
+              </ol>
+            </div>
+          </aside>
+        ) : null}
         </div>
 
         <div className="pr-fuss">

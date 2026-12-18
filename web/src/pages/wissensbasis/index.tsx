@@ -8,6 +8,7 @@ import { Fehler, Laedt, Leer } from "@/components/bausteine";
 import { meldung, useAbfrage } from "@/lib/abfrage";
 import { useEreignisse } from "@/lib/events";
 import { betrag, datum, doktyp, dokumentWarnungen, hinweisKritisch, hinweisZahl, zahl } from "@/lib/format";
+import { useLang } from "@/lib/i18n";
 import { Dokument } from "./Dokument";
 import "./wissensbasis.css";
 
@@ -69,6 +70,7 @@ function Ausschnitt({ text }: { text?: string }) {
 }
 
 export default function Wissensbasis() {
+  const { t } = useLang();
   const { docId } = useParams();
   const [adresse] = useSearchParams();
   const feld = adresse.get("feld") ?? undefined;
@@ -119,7 +121,7 @@ export default function Wissensbasis() {
   const zaehlt = (typen.daten ?? []).some((t) => t.count !== undefined);
   const typName = (id?: string | null) => typen.daten?.find((t) => t.id === id)?.label ?? doktyp(id);
   const bestandLeer = !typ && !frage && !liste.fehler && liste.daten !== undefined && dokumente.length === 0;
-  const oeffnen = (id: string) => navigieren(`/wissensbasis/${encodeURIComponent(id)}`);
+  const oeffnen = (id: string) => navigieren(`/knowledge/${encodeURIComponent(id)}`);
 
   const demoLaden = async (count: number) => {
     if (demoLaeuft.current) return;
@@ -141,7 +143,7 @@ export default function Wissensbasis() {
   };
 
   return (
-    <Seite titel="Wissensbasis" fest>
+    <Seite titel={t("Wissensbasis", "Knowledge Base")} fest>
       <div className="kb">
         <aside className="kb-typen" aria-label="Dokumententypen">
           <label className="kb-suche">
@@ -210,7 +212,7 @@ export default function Wissensbasis() {
                 {bestandLeer ? (
                   <DemoKnopfzeile laedt={demoLaedt} hinweis={demoHinweis} fehler={demoFehler} laden={(n) => void demoLaden(n)} meldungZeigen />
                 ) : null}
-                <Link to="/">Beleg scannen</Link>
+                <Link to="/">{t("Beleg scannen", "Scan a document")}</Link>
               </Leer>
             ) : (
               dokumente.map((d) => {
@@ -259,7 +261,7 @@ export default function Wissensbasis() {
               <Leer titel="Noch keine Dokumente.">
                 <DemoKnopfzeile laedt={demoLaedt} hinweis={demoHinweis} fehler={demoFehler} laden={(n) => void demoLaden(n)} meldungZeigen />
                 <Link className="knopf" to="/">
-                  Beleg scannen
+                  {t("Beleg scannen", "Scan a document")}
                 </Link>
               </Leer>
             </div>

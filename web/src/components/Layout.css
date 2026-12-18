@@ -99,6 +99,35 @@
   flex-direction: column;
   gap: 1px;
 }
+.leiste-sprache {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.15rem var(--abstand-2) 0.35rem;
+  color: var(--farbe-text-schwach);
+  font-size: var(--schrift-groesse-xs);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+.leiste-sprache-punkt {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.leiste-sprache button {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+.leiste-sprache button.aktiv,
+.leiste-sprache button:hover {
+  color: var(--farbe-text);
+}
 .leiste-nutzer {
   position: relative;
 }
