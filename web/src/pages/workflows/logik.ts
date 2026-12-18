@@ -1,6 +1,6 @@
 // Rechnen ohne Oberfläche: Unterschied zweier Graphen, Befehle anwenden, Anordnung, Sätze zu Befehlen.
 import dagre from "@dagrejs/dagre";
-import type { BlockSpec, Op, WfDiff, WfEdge, WfNode, Workflow } from "@/api/types";
+import type { BlockSpec, NodeStatus, Op, WfDiff, WfEdge, WfGroup, WfNode, Workflow } from "@/api/types";
 import { bausteinName, zahl } from "@/lib/format";
 
 export type KnotenArt = "gleich" | "neu" | "entfernt" | "geaendert";
@@ -171,16 +171,30 @@ export function portsVon(n: WfNode, spec: BlockSpec | undefined, edges: WfEdge[]
   return { ein, aus };
 }
 
-export function paramZeilen(n: WfNode, aenderungen: ParamAenderung[] | undefined): number {
-  const geaendert = aenderungen?.length ?? 0;
-  const uebrige = Object.keys(n.params ?? {}).filter((k) => !aenderungen?.some((a) => a.param === k)).length;
+export function paramZeilen(n: WfNode, aenderungen: ParamAenderung[] | undefined, ohne?: ReadonlySet<string>): number {
+  const geaendert = (aenderungen ?? []).filter((a) => !ohne?.has(a.param)).length;
+  const uebrige = Object.keys(n.params ?? {}).filter((k) => !aenderungen?.some((a) => a.param === k) && !ohne?.has(k)).length;
   return geaendert + Math.min(uebrige, Math.max(0, MASS.paramHoechstens - geaendert));
 }
 
-export function knotenHoehe(ports: KnotenPorts, zeilen: number, mitZustand: boolean): number {
+export function knotenHoehe(ports: KnotenPorts, zeilen: number, mitZustand: boolean, zusatz = 0): number {
   const ein = ports.ein.length ? MASS.port : 0;
   const aus = ports.aus.length ? MASS.port : 0;
-  return ein + MASS.kopf + (zeilen ? zeilen * MASS.param + MASS.rand : 0) + (mitZustand ? MASS.zustand : 0) + aus;
+  return ein + MASS.kopf + (zeilen ? zeilen * MASS.param + MASS.rand : 0) + zusatz + (mitZustand ? MASS.zustand : 0) + aus;
+}
+
+/** Höhe der Trigger-Zeile auf Eingangsknoten. Passt zu `.wf-trigger`. */
+export const TRIGGER_HOEHE = 22;
+/** Höhe von Liste und Knopf im zugeklappten Supernode. */
+export const SUPER = { schritt: 18, knopf: 34, listenRand: 2 };
+/** Rahmen einer aufgeklappten Gruppe. Passt zu `.wf-gruppenrahmen`. */
+export const RAHMEN = { kopf: 36, rand: 14 };
+
+export function supernodeHoehe(ports: KnotenPorts, schritte: number, mitZustand: boolean): number {
+  const ein = ports.ein.length ? MASS.port : 0;
+  const aus = ports.aus.length ? MASS.port : 0;
+  // +4: der gestrichelte Rand ist dicker als bei einem normalen Knoten.
+  return ein + MASS.kopf + SUPER.listenRand + schritte * SUPER.schritt + SUPER.knopf + (mitZustand ? MASS.zustand : 0) + aus + 4;
 }
 
 export interface Platz {
@@ -192,10 +206,11 @@ export interface Platz {
 
 /** Neben- und Archivkanten (z. B. Bilddurchreichung bis zur Ablage) geringer gewichten. */
 function istNebenKante(k: WfEdge): boolean {
+  const quelle = knotenVon(k.from);
   const ziel = knotenVon(k.to);
   const zielPort = portVon(k.to);
   if (ziel === "ablegen" && zielPort && zielPort !== "felder") return true;
-  if (knotenVon(k.from) === "eingang" && ziel !== "segmentieren") return true;
+  if ((quelle === "eingang" || quelle.startsWith("eingang_")) && ziel !== "segmentieren") return true;
   return false;
 }
 
@@ -226,6 +241,302 @@ export function anordnen(nodes: { id: string; hoehe: number }[], edges: WfEdge[]
     platz[n.id] = { x: Math.round(p.x - MASS.breite / 2), y: Math.round(p.y - n.hoehe / 2), breite: MASS.breite, hoehe: n.hoehe };
   }
   return platz;
+}
+
+// ---------- Eingänge, Gruppen, Supernode ----------
+
+const TRIGGER_NAMEN: Record<string, string> = {
+  rahmen_stabil: "Rahmen stabil",
+  bewegung: "Bewegung",
+  intervall: "Intervall",
+  neue_datei: "Neue Datei",
+  webhook: "Webhook",
+};
+
+const EINGANG_REIHENFOLGE = ["eingang", "eingang_kamera", "eingang_ordner"];
+
+/** Datei-Upload und periphere Trigger-Eingänge. */
+export function istEingang(typ: string, category?: string): boolean {
+  return category === "eingang" || typ === "eingang" || typ.startsWith("eingang_");
+}
+
+/** Badge unter dem Namen: „Upload · aktiv“ oder „Trigger: Rahmen stabil · passiv“. */
+export function triggerZeile(n: WfNode): string {
+  const modus = n.params?.aktiv === false ? "passiv" : "aktiv";
+  const trigger = n.params?.trigger;
+  if (typeof trigger === "string" && trigger) {
+    const name = TRIGGER_NAMEN[trigger] ?? trigger.replaceAll("_", " ");
+    const wort = name.charAt(0).toUpperCase() + name.slice(1);
+    return `Trigger: ${wort} · ${modus}`;
+  }
+  return `Upload · ${modus}`;
+}
+
+/** Passiv, wenn der Eingang abgeschaltet ist oder der Lauf ihn überspringt. */
+export function eingangPassiv(n: WfNode, zustand?: NodeStatus): boolean {
+  return n.params?.aktiv === false || zustand === "uebersprungen";
+}
+
+/** Trigger und Aktiv-Schalter stehen im Badge, außer sie haben sich geändert. */
+export function eingangOhne(n: WfNode, category: string | undefined, aenderungen?: ParamAenderung[]): Set<string> {
+  if (!istEingang(n.type, category)) return new Set();
+  const ohne = new Set<string>();
+  if (!aenderungen?.some((a) => a.param === "trigger")) ohne.add("trigger");
+  if (!aenderungen?.some((a) => a.param === "aktiv")) ohne.add("aktiv");
+  return ohne;
+}
+
+export interface WorkflowGruppe {
+  id: string;
+  label: string;
+  /** Anfangs zugeklappt, wenn die Fassung `collapsed: true` schickt. */
+  vorgabeZu: boolean;
+  mitglieder: string[];
+}
+
+function gliedern(ids: string[], edges: WfEdge[]): string[] {
+  const menge = new Set(ids);
+  const nach = new Map<string, string[]>();
+  const grad = new Map<string, number>(ids.map((id) => [id, 0]));
+  for (const e of edges) {
+    const a = knotenVon(e.from);
+    const b = knotenVon(e.to);
+    if (!menge.has(a) || !menge.has(b) || a === b) continue;
+    const liste = nach.get(a) ?? [];
+    liste.push(b);
+    nach.set(a, liste);
+    grad.set(b, (grad.get(b) ?? 0) + 1);
+  }
+  const warteschlange = ids.filter((id) => grad.get(id) === 0);
+  const ergebnis: string[] = [];
+  while (warteschlange.length) {
+    const id = warteschlange.shift()!;
+    ergebnis.push(id);
+    for (const n of nach.get(id) ?? []) {
+      const g = (grad.get(n) ?? 1) - 1;
+      grad.set(n, g);
+      if (g === 0) warteschlange.push(n);
+    }
+  }
+  for (const id of ids) if (!ergebnis.includes(id)) ergebnis.push(id);
+  return ergebnis;
+}
+
+/** Gruppen aus `groups` und aus `node.group`. Ohne beides bleibt der Graph unverändert. */
+export function gruppenFinden(nodes: WfNode[], edges: WfEdge[], groups?: WfGroup[]): WorkflowGruppe[] {
+  const mitglieder = new Map<string, string[]>();
+  const label = new Map<string, string>();
+  const zu = new Map<string, boolean>();
+  for (const g of groups ?? []) {
+    if (!g?.id) continue;
+    if (!mitglieder.has(g.id)) mitglieder.set(g.id, []);
+    if (g.label) label.set(g.id, g.label);
+    zu.set(g.id, g.collapsed === true);
+  }
+  for (const n of nodes) {
+    if (!n.group) continue;
+    const liste = mitglieder.get(n.group) ?? [];
+    if (!liste.includes(n.id)) liste.push(n.id);
+    mitglieder.set(n.group, liste);
+  }
+  const reihenfolge = [...(groups ?? []).map((g) => g.id), ...[...mitglieder.keys()].filter((id) => !(groups ?? []).some((g) => g.id === id))];
+  const gesehen = new Set<string>();
+  const aus: WorkflowGruppe[] = [];
+  for (const id of reihenfolge) {
+    if (!id || gesehen.has(id)) continue;
+    gesehen.add(id);
+    const ids = mitglieder.get(id) ?? [];
+    if (!ids.length) continue;
+    aus.push({
+      id,
+      label: label.get(id) || (id === "nachbearbeitung" ? "Nachbearbeitung" : id.charAt(0).toUpperCase() + id.slice(1)),
+      vorgabeZu: zu.get(id) === true,
+      mitglieder: gliedern(ids, edges),
+    });
+  }
+  return aus;
+}
+
+export function gruppenArt(ids: string[], arten: Record<string, KnotenArt> | undefined, kantenAnders: boolean): KnotenArt {
+  const liste = ids.map((id) => arten?.[id] ?? "gleich");
+  if (liste.every((a) => a === "gleich") && !kantenAnders) return "gleich";
+  if (liste.every((a) => a === "neu")) return "neu";
+  if (liste.every((a) => a === "entfernt") && !kantenAnders) return "entfernt";
+  return "geaendert";
+}
+
+/** true, wenn eine Kante innerhalb der Gruppe neu oder weg ist. */
+export function gruppeKantenAnders(ids: string[], edges: WfEdge[], kanten: Record<string, "gleich" | "neu" | "entfernt"> | undefined): boolean {
+  if (!kanten) return false;
+  const menge = new Set(ids);
+  for (const e of edges) {
+    const a = knotenVon(e.from);
+    const b = knotenVon(e.to);
+    if (!menge.has(a) || !menge.has(b)) continue;
+    const art = kanten[kantenSchluessel(e)];
+    if (art && art !== "gleich") return true;
+  }
+  return false;
+}
+
+export function gruppenZustand(ids: string[], zustand: Record<string, NodeStatus>): NodeStatus {
+  const liste = ids.map((id) => zustand[id] ?? "wartet");
+  if (liste.some((s) => s === "fehler")) return "fehler";
+  if (liste.some((s) => s === "rueckfrage")) return "rueckfrage";
+  if (liste.some((s) => s === "laeuft")) return "laeuft";
+  if (liste.every((s) => s === "fertig")) return "fertig";
+  if (liste.every((s) => s === "uebersprungen")) return "uebersprungen";
+  if (liste.some((s) => s === "fertig") && liste.some((s) => s === "wartet" || s === "laeuft")) return "laeuft";
+  if (liste.every((s) => s === "fertig" || s === "uebersprungen")) return "fertig";
+  return "wartet";
+}
+
+export function supernodeBadge(n: number): string {
+  return n === 1 ? "Supernode · 1 Schritt" : `Supernode · ${n} Schritte`;
+}
+
+export interface SichtKante {
+  key: string;
+  from: string;
+  to: string;
+  art: "gleich" | "neu" | "entfernt";
+}
+
+/** Kanten durch zugeklappte Gruppen ziehen. Innere Kanten fallen weg, gleiche Enden werden eine Kante. */
+export function falteKanten(edges: WfEdge[], zuGruppe: Map<string, string>, kanten?: Record<string, "gleich" | "neu" | "entfernt">): SichtKante[] {
+  const map = new Map<string, SichtKante>();
+  for (const e of edges) {
+    const a = knotenVon(e.from);
+    const b = knotenVon(e.to);
+    const aG = zuGruppe.get(a);
+    const bG = zuGruppe.get(b);
+    if (aG && aG === bG) continue;
+    const from = aG ? `gruppe:${aG}.${portVon(e.from)}` : e.from;
+    const to = bG ? `gruppe:${bG}.${portVon(e.to)}` : e.to;
+    const key = `${from}->${to}`;
+    const art = kanten?.[kantenSchluessel(e)] ?? "gleich";
+    const alt = map.get(key);
+    if (!alt) map.set(key, { key, from, to, art });
+    else if (art === "neu" || (art === "entfernt" && alt.art === "gleich")) alt.art = art === "neu" ? "neu" : "entfernt";
+  }
+  return [...map.values()];
+}
+
+/** Ports, die an einem Knoten (oder Supernode) nach dem Falten hängen. */
+export function portsAn(id: string, kanten: SichtKante[]): KnotenPorts {
+  const ein: string[] = [];
+  const aus: string[] = [];
+  for (const k of kanten) {
+    if (knotenVon(k.to) === id) {
+      const p = portVon(k.to);
+      if (p && !ein.includes(p)) ein.push(p);
+    }
+    if (knotenVon(k.from) === id) {
+      const p = portVon(k.from);
+      if (p && !aus.includes(p)) aus.push(p);
+    }
+  }
+  return { ein, aus };
+}
+
+/** Mehrere Eingänge in eine Reihe oben, zentriert über dem übrigen Graphen. Ein einzelner Eingang bleibt, wo dagre ihn setzt. */
+export function eingangsReihe(platz: Record<string, Platz>, ids: string[], typVon: (id: string) => string): Record<string, Platz> {
+  const reihe = ids.filter((id) => platz[id]);
+  if (reihe.length < 2) return platz;
+  reihe.sort((a, b) => {
+    const ia = EINGANG_REIHENFOLGE.indexOf(typVon(a));
+    const ib = EINGANG_REIHENFOLGE.indexOf(typVon(b));
+    const oa = ia < 0 ? 99 : ia;
+    const ob = ib < 0 ? 99 : ib;
+    if (oa !== ob) return oa - ob;
+    return platz[a].x - platz[b].x;
+  });
+  const neu: Record<string, Platz> = {};
+  for (const [id, p] of Object.entries(platz)) neu[id] = { ...p };
+  const minY = Math.min(...reihe.map((id) => platz[id].y));
+  const luecke = 32;
+  const gesamt = reihe.length * MASS.breite + (reihe.length - 1) * luecke;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let andere = false;
+  for (const [id, p] of Object.entries(platz)) {
+    if (reihe.includes(id)) continue;
+    andere = true;
+    minX = Math.min(minX, p.x);
+    maxX = Math.max(maxX, p.x + p.breite);
+  }
+  if (!andere) {
+    minX = Math.min(...reihe.map((id) => platz[id].x));
+    maxX = Math.max(...reihe.map((id) => platz[id].x + platz[id].breite));
+  }
+  const startX = Math.round((minX + maxX) / 2 - gesamt / 2);
+  reihe.forEach((id, i) => {
+    neu[id] = { ...neu[id], x: startX + i * (MASS.breite + luecke), y: minY };
+  });
+  const boden = minY + Math.max(...reihe.map((id) => platz[id].hoehe));
+  const abstand = 40;
+  let schieben = 0;
+  for (const [id, p] of Object.entries(neu)) {
+    if (reihe.includes(id)) continue;
+    if (p.y < boden + abstand) schieben = Math.max(schieben, boden + abstand - p.y);
+  }
+  if (schieben) {
+    for (const id of Object.keys(neu)) {
+      if (!reihe.includes(id)) neu[id] = { ...neu[id], y: Math.round(neu[id].y + schieben) };
+    }
+  }
+  return neu;
+}
+
+function schneidet(a: Platz, b: Platz, rand: number): boolean {
+  return a.x < b.x + b.breite + rand && a.x + a.breite + rand > b.x && a.y < b.y + b.hoehe + rand && a.y + a.hoehe + rand > b.y;
+}
+
+export function rahmenUm(ids: string[], platz: Record<string, Platz>): Platz | null {
+  const ps = ids.map((id) => platz[id]).filter((p): p is Platz => !!p);
+  if (!ps.length) return null;
+  const minX = Math.min(...ps.map((p) => p.x));
+  const minY = Math.min(...ps.map((p) => p.y));
+  const maxX = Math.max(...ps.map((p) => p.x + p.breite));
+  const maxY = Math.max(...ps.map((p) => p.y + p.hoehe));
+  return {
+    x: minX - RAHMEN.rand,
+    y: minY - RAHMEN.kopf - RAHMEN.rand,
+    breite: maxX - minX + RAHMEN.rand * 2,
+    hoehe: maxY - minY + RAHMEN.kopf + RAHMEN.rand * 2,
+  };
+}
+
+/** Schiebt aufgeklappte Gruppen nach unten, wenn der Rahmen einen Knoten darüber schneidet. */
+export function platzMitRahmen(platz: Record<string, Platz>, gruppen: { mitglieder: string[] }[]): { platz: Record<string, Platz>; rahmen: (Platz | null)[] } {
+  const neu: Record<string, Platz> = {};
+  for (const [id, p] of Object.entries(platz)) neu[id] = { ...p };
+  const rahmen: (Platz | null)[] = gruppen.map(() => null);
+  const geordnet = gruppen
+    .map((g, i) => ({ g, i }))
+    .sort((a, b) => {
+      const ya = Math.min(...a.g.mitglieder.map((id) => neu[id]?.y ?? 0));
+      const yb = Math.min(...b.g.mitglieder.map((id) => neu[id]?.y ?? 0));
+      return ya - yb;
+    });
+  for (const { g, i } of geordnet) {
+    const probe = rahmenUm(g.mitglieder, neu);
+    if (!probe) continue;
+    const menge = new Set(g.mitglieder);
+    let dy = 0;
+    for (const [id, p] of Object.entries(neu)) {
+      if (menge.has(id)) continue;
+      if (schneidet(p, probe, 6)) dy = Math.max(dy, p.y + p.hoehe + 8 - probe.y);
+    }
+    if (dy > 0) {
+      const top = Math.min(...g.mitglieder.map((id) => neu[id].y));
+      for (const id of Object.keys(neu)) {
+        if (menge.has(id) || neu[id].y >= top - 1) neu[id] = { ...neu[id], y: Math.round(neu[id].y + dy) };
+      }
+    }
+    rahmen[i] = rahmenUm(g.mitglieder, neu);
+  }
+  return { platz: neu, rahmen };
 }
 
 // ---------- Lesbare Werte und Sätze ----------

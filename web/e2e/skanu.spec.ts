@@ -97,6 +97,33 @@ test.describe("skanu E2E", () => {
       expect(await nodes.count()).toBeGreaterThan(0);
     }
 
+    // Supernode und periphere Trigger nur, wenn der Server sie schon liefert.
+    // Ältere Fassungen ohne `groups` bleiben unverändert und dürfen hier nicht scheitern.
+    await page.getByRole("tab", { name: /^Rechnung/ }).click();
+    const nodes = page.locator(".wf-knoten");
+    await expect(nodes.first()).toBeVisible();
+    const aufklappen = page.getByRole("button", { name: "Aufklappen" });
+    const zuklappen = page.getByRole("button", { name: "Zuklappen" });
+    if ((await aufklappen.count()) > 0) {
+      const vorher = await nodes.count();
+      await aufklappen.first().click();
+      await expect(zuklappen.first()).toBeVisible();
+      await expect.poll(async () => nodes.count()).toBeGreaterThan(vorher);
+      await zuklappen.first().click();
+      await expect(page.locator(".wf-supernode").first()).toBeVisible();
+    } else if ((await zuklappen.count()) > 0) {
+      const vorher = await nodes.count();
+      await zuklappen.first().click();
+      await expect(page.locator(".wf-supernode").first()).toBeVisible();
+      await expect.poll(async () => nodes.count()).toBeLessThan(vorher);
+      await aufklappen.first().click();
+      await expect(zuklappen.first()).toBeVisible();
+    }
+    const passiv = page.locator(".wf-eingang-passiv");
+    if ((await passiv.count()) > 0) {
+      await expect(passiv.first()).toContainText("passiv");
+    }
+
     errors.assertClean();
   });
 

@@ -160,9 +160,13 @@ export function doktyp(id?: string | null): string {
 
 export const BAUSTEIN_NAMEN: Record<string, string> = {
   eingang: "Eingang",
+  eingang_kamera: "Kamera-Feed",
+  eingang_ordner: "Ordner / Webhook",
   segmentieren: "Segmentieren",
   entzerren: "Entzerren",
   bereinigen: "Bereinigen",
+  kontrast: "Kontrast & Graustufen",
+  schaerfen: "Schärfen & Schatten",
   umrandung_einzeichnen: "Umrandung einzeichnen",
   text_erkennen: "Text erkennen",
   typ_bestimmen: "Typ bestimmen",

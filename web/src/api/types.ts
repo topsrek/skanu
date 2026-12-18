@@ -23,6 +23,8 @@ export interface BlockSpec {
   type: string;
   label: string;
   description: string;
+  /** "eingang" | "nachbearbeitung" | "analyse" | "mensch" | "ablage" */
+  category?: string;
   inputs: Port[];
   outputs: Port[];
   params: ParamSpec[];
@@ -30,7 +32,15 @@ export interface BlockSpec {
 export interface WfNode {
   id: string;
   type: string;
+  /** Id einer Gruppe, z. B. "nachbearbeitung". Fehlt bei älteren Fassungen. */
+  group?: string;
   params: Record<string, unknown>;
+}
+/** Auf- und zuklappbare Gruppe von Knoten (Supernode). */
+export interface WfGroup {
+  id: string;
+  label: string;
+  collapsed?: boolean;
 }
 export interface WfEdge {
   from: string; // "knoten.ausgang"
@@ -43,6 +53,8 @@ export interface Workflow {
   version: number;
   nodes: WfNode[];
   edges: WfEdge[];
+  /** Fehlt bei älteren Fassungen und älterem Serverstand. */
+  groups?: WfGroup[];
 }
 export interface Op {
   op: "add_node" | "remove_node" | "set_params" | "connect" | "disconnect" | "insert_between";

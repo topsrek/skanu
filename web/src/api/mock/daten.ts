@@ -151,10 +151,14 @@ dokumentAnlegen({
 
 // ---------- Workflows ----------
 export const bausteine: T.BlockSpec[] = [
-  { type: "eingang", label: "Eingang", description: "Nimmt die hochgeladene Datei entgegen.", inputs: [], outputs: [{ name: "bild", type: "bild", required: true }], params: [] },
-  { type: "segmentieren", label: "Segmentieren", description: "Findet das Dokument im Bild und liefert seinen Umriss.", inputs: [{ name: "bild", type: "bild", required: true }], outputs: [{ name: "umriss", type: "umriss", required: true }], params: [{ name: "modell", kind: "enum", required: false, default: "d1.2-ultra", enum: ["d1.2-ultra", "klassisch"] }] },
-  { type: "entzerren", label: "Entzerren", description: "Richtet das Dokument anhand des Umrisses gerade.", inputs: [{ name: "bild", type: "bild", required: true }, { name: "umriss", type: "umriss", required: true }], outputs: [{ name: "bild", type: "bild", required: true }], params: [] },
-  { type: "bereinigen", label: "Bereinigen", description: "Hebt den Kontrast und entfernt Schatten.", inputs: [{ name: "bild", type: "bild", required: true }], outputs: [{ name: "bild", type: "bild", required: true }], params: [{ name: "kontrast", kind: "number", required: false, default: 1.3, min: 0.5, max: 3 }, { name: "graustufen", kind: "bool", required: false, default: true }] },
+  { type: "eingang", label: "Eingang", category: "eingang", description: "Nimmt die hochgeladene Datei entgegen.", inputs: [], outputs: [{ name: "bild", type: "bild", required: true }], params: [] },
+  { type: "eingang_kamera", label: "Kamera-Feed", category: "eingang", description: "Peripherer Eingang. Startet einen Lauf, sobald der Rahmen stabil ist.", inputs: [], outputs: [{ name: "bild", type: "bild", required: true }], params: [{ name: "trigger", kind: "enum", required: false, default: "rahmen_stabil", enum: ["rahmen_stabil", "bewegung", "intervall"] }, { name: "aktiv", kind: "bool", required: false, default: false }] },
+  { type: "eingang_ordner", label: "Ordner / Webhook", category: "eingang", description: "Peripherer Eingang. Eine neue Datei oder ein Webhook startet den Lauf.", inputs: [], outputs: [{ name: "bild", type: "bild", required: true }], params: [{ name: "trigger", kind: "enum", required: false, default: "neue_datei", enum: ["neue_datei", "webhook"] }, { name: "aktiv", kind: "bool", required: false, default: false }] },
+  { type: "segmentieren", label: "Segmentieren", category: "analyse", description: "Findet das Dokument im Bild und liefert seinen Umriss.", inputs: [{ name: "bild", type: "bild", required: true }], outputs: [{ name: "umriss", type: "umriss", required: true }], params: [{ name: "modell", kind: "enum", required: false, default: "d1.2-ultra", enum: ["d1.2-ultra", "klassisch"] }] },
+  { type: "entzerren", label: "Entzerren", category: "nachbearbeitung", description: "Richtet das Dokument anhand des Umrisses gerade.", inputs: [{ name: "bild", type: "bild", required: true }, { name: "umriss", type: "umriss", required: true }], outputs: [{ name: "bild", type: "bild", required: true }], params: [] },
+  { type: "bereinigen", label: "Bereinigen", category: "nachbearbeitung", description: "Hebt den Kontrast und entfernt Schatten.", inputs: [{ name: "bild", type: "bild", required: true }], outputs: [{ name: "bild", type: "bild", required: true }], params: [{ name: "kontrast", kind: "number", required: false, default: 1.3, min: 0.5, max: 3 }, { name: "graustufen", kind: "bool", required: false, default: true }] },
+  { type: "kontrast", label: "Kontrast & Graustufen", category: "nachbearbeitung", description: "Spreizt den Kontrast und wandelt wahlweise in Graustufen.", inputs: [{ name: "bild", type: "bild", required: true }], outputs: [{ name: "bild", type: "bild", required: true }], params: [{ name: "kontrast", kind: "number", required: false, default: 1.3, min: 0.5, max: 3 }, { name: "graustufen", kind: "bool", required: false, default: true }] },
+  { type: "schaerfen", label: "Schärfen & Schatten", category: "nachbearbeitung", description: "Schärft das Bild und gleicht auf Wunsch Schatten aus.", inputs: [{ name: "bild", type: "bild", required: true }], outputs: [{ name: "bild", type: "bild", required: true }], params: [{ name: "schaerfen", kind: "bool", required: false, default: true }, { name: "schatten", kind: "bool", required: false, default: false }] },
   { type: "umrandung_einzeichnen", label: "Umrandung einzeichnen", description: "Zeichnet Umriss und Feldrahmen ins Bild.", inputs: [{ name: "bild", type: "bild", required: true }, { name: "umriss", type: "umriss", required: true }], outputs: [{ name: "bild", type: "bild", required: true }], params: [{ name: "farbe", kind: "string", required: false, default: "#E8421C" }] },
   { type: "text_erkennen", label: "Text erkennen", description: "Liest den Text aus dem bereinigten Bild.", inputs: [{ name: "bild", type: "bild", required: true }], outputs: [{ name: "text", type: "text", required: true }], params: [{ name: "sprache", kind: "string", required: false, default: "de" }, { name: "provider", kind: "enum", required: false, default: "liquid", enum: ["liquid"] }] },
   { type: "felder_auslesen", label: "Felder auslesen", description: "Liest die Felder des Schemas aus und bewertet die Sicherheit.", inputs: [{ name: "text", type: "text", required: true }, { name: "bild", type: "bild", required: false }], outputs: [{ name: "sicher", type: "felder", required: false }, { name: "unsicher", type: "felder", required: false }], params: [{ name: "schema", kind: "string", required: true }, { name: "schwelle", kind: "number", required: false, default: 0.8, min: 0, max: 1 }, { name: "provider", kind: "enum", required: false, default: "liquid", enum: ["liquid"] }] },
@@ -166,11 +170,14 @@ export const bausteine: T.BlockSpec[] = [
 export function grundGraph(typ: string, name: string): T.Workflow {
   return {
     id: typ, docType: typ, name, version: 1,
+    groups: [{ id: "nachbearbeitung", label: "Nachbearbeitung", collapsed: true }],
     nodes: [
       { id: "eingang", type: "eingang", params: {} },
+      { id: "eingang_kamera", type: "eingang_kamera", params: { trigger: "rahmen_stabil", aktiv: false } },
+      { id: "eingang_ordner", type: "eingang_ordner", params: { trigger: "neue_datei", aktiv: false } },
       { id: "segmentieren", type: "segmentieren", params: { modell: "d1.2-ultra" } },
-      { id: "entzerren", type: "entzerren", params: {} },
-      { id: "bereinigen", type: "bereinigen", params: { kontrast: 1.3, graustufen: true } },
+      { id: "entzerren", type: "entzerren", group: "nachbearbeitung", params: {} },
+      { id: "bereinigen", type: "bereinigen", group: "nachbearbeitung", params: { kontrast: 1.3, graustufen: true } },
       { id: "umrandung", type: "umrandung_einzeichnen", params: { farbe: "#E8421C" } },
       { id: "text", type: "text_erkennen", params: { sprache: "de", provider: "liquid" } },
       { id: "felder", type: "felder_auslesen", params: { schema: typ, schwelle: 0.8, provider: "liquid" } },
@@ -179,7 +186,8 @@ export function grundGraph(typ: string, name: string): T.Workflow {
       { id: "ablegen", type: "ablegen", params: {} },
     ],
     edges: [
-      { from: "eingang.bild", to: "segmentieren.bild" }, { from: "eingang.bild", to: "entzerren.bild" },
+      { from: "eingang.bild", to: "segmentieren.bild" }, { from: "eingang_kamera.bild", to: "segmentieren.bild" },
+      { from: "eingang_ordner.bild", to: "segmentieren.bild" }, { from: "eingang.bild", to: "entzerren.bild" },
       { from: "segmentieren.umriss", to: "entzerren.umriss" }, { from: "eingang.bild", to: "umrandung.bild" },
       { from: "segmentieren.umriss", to: "umrandung.umriss" }, { from: "entzerren.bild", to: "bereinigen.bild" },
       { from: "bereinigen.bild", to: "text.bild" }, { from: "text.text", to: "felder.text" },

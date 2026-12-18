@@ -1,19 +1,22 @@
 // Leinwand des Workflow-Graphen: eigene Knotenart, Kanten, Zoomknöpfe. Positionen rechnet dagre.
-import { memo, useEffect, useMemo, useRef } from "react";
+// Eingänge stehen in einer Reihe oben. Gruppen mit `collapsed` werden zu einem Supernode.
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Background, BackgroundVariant, Handle, Position, ReactFlow, ReactFlowProvider, useReactFlow,
   type Edge, type Node, type NodeProps,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import {
-  Archive, Box, Contrast, Crop, FileInput, FileSpreadsheet, Frame, ListChecks, Maximize, MessageCircleQuestion, Minus, Plus,
-  Scan, ScanText, ShieldCheck, Tags,
+  Archive, Box, Camera, Contrast, Crop, FileInput, FileSpreadsheet, FolderInput, Frame, Layers, ListChecks, Maximize,
+  MessageCircleQuestion, Minus, Plus, Scan, ScanText, ShieldCheck, Sparkles, Tags,
 } from "lucide-react";
-import type { BlockSpec, NodeStatus, WfEdge, WfNode } from "@/api/types";
+import type { BlockSpec, NodeStatus, WfEdge, WfGroup, WfNode } from "@/api/types";
 import { bausteinName } from "@/lib/format";
 import { StatusMarke } from "@/components/bausteine";
 import {
-  MASS, anordnen, istFernKante, kantenSchluessel, knotenHoehe, knotenVon, paramZeilen, portVon, portsVon, wertText,
+  MASS, TRIGGER_HOEHE, anordnen, eingangOhne, eingangPassiv, eingangsReihe, falteKanten, gruppeKantenAnders,
+  gruppenArt, gruppenFinden, gruppenZustand, istEingang, istFernKante, knotenHoehe, knotenVon, paramZeilen, platzMitRahmen,
+  portVon, portsAn, portsVon, supernodeBadge, supernodeHoehe, triggerZeile, wertText,
   type KnotenArt, type KnotenPorts, type ParamAenderung, type Unterschied,
 } from "./logik";
 
@@ -21,9 +24,13 @@ import {
 // Kopf vertieft = ein Modell rechnet, doppelte Linie = ein Mensch wird gefragt.
 const ZEICHEN: Record<string, typeof Box> = {
   eingang: FileInput,
+  eingang_kamera: Camera,
+  eingang_ordner: FolderInput,
   segmentieren: Scan,
   entzerren: Crop,
   bereinigen: Contrast,
+  kontrast: Contrast,
+  schaerfen: Sparkles,
   umrandung_einzeichnen: Frame,
   text_erkennen: ScanText,
   typ_bestimmen: Tags,
@@ -35,6 +42,8 @@ const ZEICHEN: Record<string, typeof Box> = {
 };
 const FORM: Record<string, string> = {
   eingang: "anfang",
+  eingang_kamera: "anfang",
+  eingang_ordner: "anfang",
   ablegen: "ende",
   export_erzeugen: "ende",
   segmentieren: "modell",
@@ -55,29 +64,53 @@ export const FORM_NAMEN: Record<string, string> = {
 export const formVon = (typ: string) => FORM[typ] ?? "bild";
 export const zeichenVon = (typ: string) => ZEICHEN[typ] ?? Box;
 
+const portLinks = (i: number, anzahl: number) => `${((i + 1) / (anzahl + 1)) * 100}%`;
+
 interface KnotenDaten extends Record<string, unknown> {
   knoten: WfNode;
   name: string;
   ports: KnotenPorts;
   art: KnotenArt;
   aenderungen?: ParamAenderung[];
+  /** Parameter, die das Trigger-Badge schon zeigt. */
+  verborgen?: string[];
+  trigger?: string;
+  passiv?: boolean;
   zustand?: NodeStatus;
   gewaehlt: boolean;
 }
 type WfKnoten = Node<KnotenDaten, "baustein">;
 
+interface SuperDaten extends Record<string, unknown> {
+  label: string;
+  badge: string;
+  schritte: { id: string; name: string }[];
+  ports: KnotenPorts;
+  art: KnotenArt;
+  zustand?: NodeStatus;
+  umschalten: () => void;
+}
+type SuperKnoten = Node<SuperDaten, "supernode">;
+
+interface RahmenDaten extends Record<string, unknown> {
+  label: string;
+  umschalten: () => void;
+}
+type RahmenKnoten = Node<RahmenDaten, "rahmen">;
+
 const Baustein = memo(function Baustein({ data }: NodeProps<WfKnoten>) {
-  const { knoten, name, ports, art, aenderungen, zustand, gewaehlt } = data;
+  const { knoten, name, ports, art, aenderungen, verborgen, trigger, passiv, zustand, gewaehlt } = data;
   const Zeichen = zeichenVon(knoten.type);
-  const geaendert = new Set(aenderungen?.map((a) => a.param));
+  const weg = new Set(verborgen ?? []);
+  const sichtbar = aenderungen?.filter((a) => !weg.has(a.param));
+  const geaendert = new Set(sichtbar?.map((a) => a.param));
   const uebrige = Object.entries(knoten.params ?? {})
-    .filter(([k]) => !geaendert.has(k))
+    .filter(([k]) => !geaendert.has(k) && !weg.has(k))
     .slice(0, Math.max(0, MASS.paramHoechstens - geaendert.size));
-  const portLinks = (i: number, anzahl: number) => `${((i + 1) / (anzahl + 1)) * 100}%`;
   return (
     <div
-      className={`wf-knoten wf-form-${formVon(knoten.type)} wf-art-${art}${zustand ? ` wf-z-${zustand}` : ""}${gewaehlt ? " wf-gewaehlt" : ""}`}
-      title={FORM_NAMEN[formVon(knoten.type)]}
+      className={`wf-knoten wf-form-${trigger ? "anfang" : formVon(knoten.type)} wf-art-${art}${trigger ? (passiv ? " wf-eingang-passiv" : " wf-eingang-aktiv") : ""}${zustand ? ` wf-z-${zustand}` : ""}${gewaehlt ? " wf-gewaehlt" : ""}`}
+      title={FORM_NAMEN[trigger ? "anfang" : formVon(knoten.type)]}
     >
       {ports.ein.length ? (
         <div className="wf-ports-band wf-ports-ein">
@@ -98,9 +131,10 @@ const Baustein = memo(function Baustein({ data }: NodeProps<WfKnoten>) {
         {art === "entfernt" ? <span className="wf-stempel">entfernt</span> : null}
         {art === "geaendert" ? <span className="wf-stempel wf-stempel-neu">geändert</span> : null}
       </div>
-      {aenderungen?.length || uebrige.length ? (
+      {trigger ? <div className="wf-trigger">{trigger}</div> : null}
+      {sichtbar?.length || uebrige.length ? (
         <div className="wf-params">
-          {aenderungen?.map((a) => (
+          {sichtbar?.map((a) => (
             <div className="wf-param wf-param-neu" key={a.param}>
               <span className="wf-param-name">{a.param}</span>
               <span className="wf-param-wert">
@@ -141,7 +175,83 @@ const Baustein = memo(function Baustein({ data }: NodeProps<WfKnoten>) {
   );
 });
 
-const KNOTENARTEN = { baustein: Baustein };
+function KnoepfeHalten(e: { stopPropagation: () => void }) {
+  e.stopPropagation();
+}
+
+const Supernode = memo(function Supernode({ data }: NodeProps<SuperKnoten>) {
+  const { label, badge, schritte, ports, art, zustand, umschalten } = data;
+  return (
+    <div className={`wf-knoten wf-supernode wf-art-${art}${zustand ? ` wf-z-${zustand}` : ""}`} aria-label={`${label}, ${badge}`}>
+      {ports.ein.length ? (
+        <div className="wf-ports-band wf-ports-ein">
+          {ports.ein.map((p) => (
+            <span key={p} title={`Eingang: ${p}`}>
+              {p}
+            </span>
+          ))}
+        </div>
+      ) : null}
+      <div className="wf-knoten-kopf">
+        <Layers aria-hidden="true" />
+        <div className="wf-knoten-titel">
+          <span className="wf-knoten-name">{label}</span>
+          <span className="wf-super-badge">{badge}</span>
+        </div>
+        {art === "neu" ? <span className="wf-stempel wf-stempel-neu">neu</span> : null}
+        {art === "entfernt" ? <span className="wf-stempel">entfernt</span> : null}
+        {art === "geaendert" ? <span className="wf-stempel wf-stempel-neu">geändert</span> : null}
+      </div>
+      <ol className="wf-super-schritte">
+        {schritte.map((s) => (
+          <li key={s.id} className="wf-super-schritt" title={s.name}>
+            {s.name}
+          </li>
+        ))}
+      </ol>
+      <div className="wf-super-aktion">
+        <button type="button" className="knopf knopf-klein nodrag nopan" onClick={(e) => { KnoepfeHalten(e); umschalten(); }} onPointerDown={KnoepfeHalten}>
+          Aufklappen
+        </button>
+      </div>
+      {zustand ? (
+        <div className="wf-zustand">
+          <StatusMarke status={zustand} />
+        </div>
+      ) : null}
+      {ports.aus.length ? (
+        <div className="wf-ports-band wf-ports-aus">
+          {ports.aus.map((p) => (
+            <span key={p} title={`Ausgang: ${p}`}>
+              {p}
+            </span>
+          ))}
+        </div>
+      ) : null}
+      {ports.ein.map((p, i) => (
+        <Handle key={`e-${p}`} type="target" id={p} position={Position.Top} style={{ left: portLinks(i, ports.ein.length) }} isConnectable={false} />
+      ))}
+      {ports.aus.map((p, i) => (
+        <Handle key={`a-${p}`} type="source" id={p} position={Position.Bottom} style={{ left: portLinks(i, ports.aus.length) }} isConnectable={false} />
+      ))}
+    </div>
+  );
+});
+
+const Gruppenrahmen = memo(function Gruppenrahmen({ data }: NodeProps<RahmenKnoten>) {
+  return (
+    <div className="wf-gruppenrahmen" role="group" aria-label={data.label}>
+      <div className="wf-gruppenrahmen-kopf">
+        <span className="wf-gruppenrahmen-titel">{data.label}</span>
+        <button type="button" className="knopf knopf-klein nodrag nopan" onClick={(e) => { KnoepfeHalten(e); data.umschalten(); }} onPointerDown={KnoepfeHalten}>
+          Zuklappen
+        </button>
+      </div>
+    </div>
+  );
+});
+
+const KNOTENARTEN = { baustein: Baustein, supernode: Supernode, rahmen: Gruppenrahmen };
 
 function Zoomknoepfe({ schluessel, brennpunkt }: { schluessel: string; brennpunkt: string[] }) {
   const rf = useReactFlow();
@@ -207,6 +317,8 @@ export interface GraphProps {
   schluessel: string; // ändert sich mit Workflow und Fassung
   nodes: WfNode[];
   edges: WfEdge[];
+  /** Fehlt bei älteren Fassungen: dann gibt es keinen Supernode. */
+  groups?: WfGroup[];
   bausteine: Record<string, BlockSpec>;
   unterschied?: Unterschied | null;
   zustand?: Record<string, NodeStatus> | null;
@@ -215,27 +327,94 @@ export interface GraphProps {
 }
 
 function Leinwand(p: GraphProps) {
-  const anordnung = useMemo(() => {
+  const [gemerkterSchluessel, setGemerkterSchluessel] = useState(p.schluessel);
+  const [override, setOverride] = useState<Record<string, boolean>>({});
+  if (gemerkterSchluessel !== p.schluessel) {
+    setGemerkterSchluessel(p.schluessel);
+    setOverride({});
+  }
+  const falz = gemerkterSchluessel === p.schluessel ? override : {};
+  const umschalten = useCallback((id: string, zu: boolean) => {
+    setOverride((alt) => ({ ...alt, [id]: zu }));
+  }, []);
+
+  const ansicht = useMemo(() => {
+    const gruppen = gruppenFinden(p.nodes, p.edges, p.groups);
+    const zu = (id: string, vorgabe: boolean) => falz[id] ?? vorgabe;
+    const zuGruppe = new Map<string, string>();
+    for (const g of gruppen) {
+      if (!zu(g.id, g.vorgabeZu)) continue;
+      for (const id of g.mitglieder) zuGruppe.set(id, g.id);
+    }
     const mitZustand = !!p.zustand;
-    const masse = p.nodes.map((n) => {
-      const ports = portsVon(n, p.bausteine[n.type], p.edges);
-      const aenderungen = p.unterschied?.parameter[n.id];
-      return { n, ports, aenderungen, hoehe: knotenHoehe(ports, paramZeilen(n, aenderungen), mitZustand) };
-    });
-    const platz = anordnen(masse.map((m) => ({ id: m.n.id, hoehe: m.hoehe })), p.edges);
-    return { masse, platz };
+    const nachId = new Map(p.nodes.map((n) => [n.id, n]));
+    const atom = p.nodes
+      .filter((n) => !zuGruppe.has(n.id))
+      .map((n) => {
+        const spec = p.bausteine[n.type];
+        const aenderungen = p.unterschied?.parameter[n.id];
+        const ohne = eingangOhne(n, spec?.category, aenderungen);
+        const ports = portsVon(n, spec, p.edges);
+        const eingang = istEingang(n.type, spec?.category);
+        return {
+          n,
+          ports,
+          aenderungen,
+          ohne,
+          eingang,
+          hoehe: knotenHoehe(ports, paramZeilen(n, aenderungen, ohne), mitZustand, eingang ? TRIGGER_HOEHE : 0),
+        };
+      });
+    const sichtKanten = falteKanten(p.edges, zuGruppe, p.unterschied?.kanten);
+    const supers = gruppen
+      .filter((g) => g.mitglieder.some((id) => zuGruppe.get(id) === g.id))
+      .map((g) => {
+        const id = `gruppe:${g.id}`;
+        const ports = portsAn(id, sichtKanten);
+        const schritte = g.mitglieder.map((mid) => {
+          const kn = nachId.get(mid);
+          return { id: mid, name: (kn && (p.bausteine[kn.type]?.label || bausteinName(kn.type))) || mid };
+        });
+        return {
+          g,
+          id,
+          ports,
+          schritte,
+          art: gruppenArt(g.mitglieder, p.unterschied?.knoten, gruppeKantenAnders(g.mitglieder, p.edges, p.unterschied?.kanten)),
+          hoehe: supernodeHoehe(ports, schritte.length, mitZustand),
+        };
+      });
+    const layoutKanten = sichtKanten.map((k) => ({ from: k.from, to: k.to }));
+    let platz = anordnen(
+      [...atom.map((a) => ({ id: a.n.id, hoehe: a.hoehe })), ...supers.map((s) => ({ id: s.id, hoehe: s.hoehe }))],
+      layoutKanten,
+    );
+    platz = eingangsReihe(
+      platz,
+      atom.filter((a) => a.eingang).map((a) => a.n.id),
+      (id) => nachId.get(id)?.type ?? id,
+    );
+    const offen = gruppen.filter((g) => !zu(g.id, g.vorgabeZu) && g.mitglieder.some((id) => platz[id]));
+    const gerahmt = platzMitRahmen(
+      platz,
+      offen.map((g) => ({ mitglieder: g.mitglieder })),
+    );
+    return { atom, supers, sichtKanten, platz: gerahmt.platz, offen, rahmen: gerahmt.rahmen, zuGruppe, gruppen };
     // Die Anordnung hängt nicht vom einzelnen Zustand ab, nur davon, ob es einen Lauf gibt.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p.nodes, p.edges, p.bausteine, p.unterschied, !!p.zustand]);
+  }, [p.nodes, p.edges, p.bausteine, p.unterschied, p.groups, !!p.zustand, falz]);
 
-  const knoten: WfKnoten[] = useMemo(
-    () =>
-      anordnung.masse.map(({ n, ports, aenderungen, hoehe }) => ({
+  const knoten: Node[] = useMemo(() => {
+    const bloecke: Node[] = ansicht.atom.map(({ n, ports, aenderungen, ohne, eingang, hoehe }) => {
+      const zustand = p.zustand ? (p.zustand[n.id] ?? "wartet") : undefined;
+      const ort = ansicht.platz[n.id];
+      return {
         id: n.id,
-        type: "baustein" as const,
-        position: { x: anordnung.platz[n.id].x, y: anordnung.platz[n.id].y },
+        type: "baustein",
+        position: { x: ort.x, y: ort.y },
         width: MASS.breite,
         height: hoehe,
+        zIndex: 1,
         draggable: false,
         connectable: false,
         selectable: false,
@@ -245,53 +424,111 @@ function Leinwand(p: GraphProps) {
           ports,
           art: p.unterschied?.knoten[n.id] ?? "gleich",
           aenderungen,
-          zustand: p.zustand ? (p.zustand[n.id] ?? "wartet") : undefined,
+          verborgen: [...ohne],
+          trigger: eingang ? triggerZeile(n) : undefined,
+          passiv: eingang ? eingangPassiv(n, zustand) : false,
+          zustand,
           gewaehlt: p.gewaehlt === n.id,
         },
-      })),
-    [anordnung, p.bausteine, p.unterschied, p.zustand, p.gewaehlt],
-  );
-
-  const kanten: Edge[] = useMemo(
-    () =>
-      p.edges.map((k) => {
-        const art = p.unterschied?.kanten[kantenSchluessel(k)] ?? "gleich";
-        const quelle = knotenVon(k.from);
-        const zq = p.zustand?.[quelle];
-        const zz = p.zustand?.[knotenVon(k.to)];
-        const laeuft = zq === "fertig" && (zz === "laeuft" || zz === "rueckfrage");
-        const tot = !!p.zustand && (zq === "uebersprungen" || zz === "uebersprungen");
-        const fern = istFernKante(k, anordnung.platz);
-        return {
-          id: kantenSchluessel(k),
-          source: quelle,
-          sourceHandle: portVon(k.from),
-          target: knotenVon(k.to),
-          targetHandle: portVon(k.to),
-          type: "smoothstep",
-          pathOptions: { borderRadius: 8 },
-          className: `wf-kante wf-kante-${art}${fern ? " wf-kante-fern" : ""}${laeuft ? " wf-kante-laeuft" : ""}${tot ? " wf-kante-tot" : ""}`,
+      };
+    });
+    const supers: Node[] = ansicht.supers.map((s) => {
+      const ort = ansicht.platz[s.id];
+      return {
+        id: s.id,
+        type: "supernode",
+        position: { x: ort.x, y: ort.y },
+        width: MASS.breite,
+        height: s.hoehe,
+        zIndex: 1,
+        draggable: false,
+        connectable: false,
+        selectable: false,
+        data: {
+          label: s.g.label,
+          badge: supernodeBadge(s.schritte.length),
+          schritte: s.schritte,
+          ports: s.ports,
+          art: s.art,
+          zustand: p.zustand ? gruppenZustand(s.g.mitglieder, p.zustand) : undefined,
+          umschalten: () => umschalten(s.g.id, false),
+        },
+      };
+    });
+    const rahmen: Node[] = ansicht.offen.flatMap((g, i) => {
+      const r = ansicht.rahmen[i];
+      if (!r) return [];
+      return [
+        {
+          id: `rahmen:${g.id}`,
+          type: "rahmen",
+          position: { x: r.x, y: r.y },
+          width: r.breite,
+          height: r.hoehe,
+          zIndex: 0,
+          draggable: false,
+          connectable: false,
           selectable: false,
           focusable: false,
-          zIndex: art !== "gleich" || laeuft ? 2 : fern ? -1 : 0,
-        } as Edge;
-      }),
-    [p.edges, p.unterschied, p.zustand, anordnung.platz],
-  );
+          style: { width: r.breite, height: r.hoehe, background: "transparent", border: "none", boxShadow: "none" },
+          data: { label: g.label, umschalten: () => umschalten(g.id, true) },
+        },
+      ];
+    });
+    return [...rahmen, ...bloecke, ...supers];
+  }, [ansicht, p.bausteine, p.unterschied, p.zustand, p.gewaehlt, umschalten]);
 
-  const menge = p.schluessel + "|" + p.nodes.map((n) => n.id).join(",") + (p.zustand ? "|lauf" : "");
-  // Brennpunkt: geänderte Knoten samt ihren Nachbarn. Während eines Laufs zählt der ganze Graph.
+  const kanten: Edge[] = useMemo(() => {
+    const status = (id: string): NodeStatus | undefined => {
+      if (!p.zustand) return undefined;
+      const gruppe = id.startsWith("gruppe:") ? ansicht.supers.find((s) => s.id === id) : undefined;
+      if (gruppe) return gruppenZustand(gruppe.g.mitglieder, p.zustand);
+      return p.zustand[id] ?? "wartet";
+    };
+    return ansicht.sichtKanten.map((k) => {
+      const quelle = knotenVon(k.from);
+      const ziel = knotenVon(k.to);
+      const zq = status(quelle);
+      const zz = status(ziel);
+      const laeuft = zq === "fertig" && (zz === "laeuft" || zz === "rueckfrage");
+      const tot = !!p.zustand && (zq === "uebersprungen" || zz === "uebersprungen");
+      const fern = istFernKante({ from: k.from, to: k.to }, ansicht.platz);
+      return {
+        id: k.key,
+        source: quelle,
+        sourceHandle: portVon(k.from),
+        target: ziel,
+        targetHandle: portVon(k.to),
+        type: "smoothstep",
+        pathOptions: { borderRadius: 8 },
+        className: `wf-kante wf-kante-${k.art}${fern ? " wf-kante-fern" : ""}${laeuft ? " wf-kante-laeuft" : ""}${tot ? " wf-kante-tot" : ""}`,
+        selectable: false,
+        focusable: false,
+        zIndex: k.art !== "gleich" || laeuft ? 2 : fern ? -1 : 0,
+      } as Edge;
+    });
+  }, [ansicht, p.zustand]);
+
+  const falt = ansicht.gruppen.map((g) => `${g.id}:${ansicht.zuGruppe.has(g.mitglieder[0] ?? "") ? "zu" : "auf"}`).join(",");
+  const menge = p.schluessel + "|" + p.nodes.map((n) => n.id).join(",") + (p.zustand ? "|lauf" : "") + "|" + falt;
+  // Brennpunkt: geänderte Knoten samt ihren Nachbarn. Zugeklappt zählt der Supernode. Während eines Laufs der ganze Graph.
   const brennpunkt = useMemo(() => {
     if (!p.unterschied || p.zustand) return [];
-    const kern = new Set(Object.entries(p.unterschied.knoten).filter(([, a]) => a !== "gleich").map(([id]) => id));
+    const sichtbar = (id: string) => {
+      const g = ansicht.zuGruppe.get(id);
+      return g ? `gruppe:${g}` : id;
+    };
+    const kern = new Set<string>();
+    for (const [id, a] of Object.entries(p.unterschied.knoten)) if (a !== "gleich") kern.add(sichtbar(id));
     for (const [k, a] of Object.entries(p.unterschied.kanten)) {
       if (a === "gleich") continue;
       const [von, nach] = k.split("->");
-      kern.add(knotenVon(von));
-      kern.add(knotenVon(nach));
+      kern.add(sichtbar(knotenVon(von)));
+      kern.add(sichtbar(knotenVon(nach)));
     }
-    return !kern.size || kern.size > p.nodes.length * 0.7 ? [] : [...kern];
-  }, [p.unterschied, p.zustand, p.nodes, p.edges]);
+    const ids = [...kern].filter((id) => ansicht.platz[id]);
+    return !ids.length || ids.length > p.nodes.length * 0.7 ? [] : ids;
+  }, [p.unterschied, p.zustand, p.nodes, ansicht]);
   return (
     <ReactFlow
       nodes={knoten}
@@ -309,7 +546,11 @@ function Leinwand(p: GraphProps) {
       fitView
       fitViewOptions={{ padding: 0.08, minZoom: 0.82, maxZoom: 1.05 }}
       proOptions={{ hideAttribution: true }}
-      onNodeClick={(_, n) => p.beiWahl(n.id === p.gewaehlt ? null : n.id)}
+      onNodeClick={(e, n) => {
+        if ((e.target as HTMLElement | null)?.closest("button")) return;
+        if (n.type !== "baustein") return;
+        p.beiWahl(n.id === p.gewaehlt ? null : n.id);
+      }}
       onPaneClick={() => p.beiWahl(null)}
       aria-label="Graph des Workflows"
     >

@@ -428,6 +428,7 @@ export default function Workflows() {
                 schluessel={`${id}@${vorschlag ? "vorschau-" + vorschlag.id : gezeigtV}`}
                 nodes={bild.nodes}
                 edges={bild.edges}
+                groups={bild.nachher.groups}
                 bausteine={bausteine}
                 unterschied={bild.u}
                 zustand={lauf ? lauf.knoten : null}
