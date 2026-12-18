@@ -92,8 +92,8 @@ type RunMeta struct {
 	FileName   string
 	FileRef    string // the upload as "blob:<sha256>"
 	FileMime   string
-	DocID      string                                         // already created KB document id (for idempotent resume)
-	SaveDocID  func(ctx context.Context, docID string) error  // persists docID immediately after CreateDocument
+	DocID      string                                        // already created KB document id (for idempotent resume)
+	SaveDocID  func(ctx context.Context, docID string) error // persists docID immediately after CreateDocument
 }
 
 // Actor is the author string for everything the run writes.
@@ -200,7 +200,7 @@ type Outline struct {
 // TextData is the data of a value of type "text".
 type TextData struct {
 	Text     string `json:"text"`
-	Provider string `json:"provider"` // "liquid" | "pdf" | "keiner"
+	Provider string `json:"provider"` // "liquid" | "grok" | "pdf" | "keiner"
 	Note     string `json:"note,omitempty"`
 }
 

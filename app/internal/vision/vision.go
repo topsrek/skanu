@@ -1,5 +1,5 @@
 // Package vision bindet die Liquid-Modelle an (R6 Abschnitt 3):
-// d1.2-ultra für Rahmen, Typ, Qualitätsprüfung und Felder, lfm3-vl-2b für den Text.
+// d1.3-ultra für Rahmen, Typ, Qualitätsprüfung und Felder, lfm3-vl-2b für den Text.
 package vision
 
 import (
@@ -25,7 +25,7 @@ import (
 type Client struct {
 	BaseURL     string // Vorgabe https://api.liquid.ai
 	Key         string
-	VisionModel string       // Vorgabe d1.2-ultra
+	VisionModel string       // Vorgabe d1.3-ultra
 	OCRModel    string       // Vorgabe lfm3-vl-2b
 	HTTP        *http.Client // Vorgabe mit 60 s Zeitlimit
 	DumpDir     string       // wenn gesetzt: jede rohe Antwort (Anfrage ohne Bilddaten + Antwort) als JSON-Datei dorthin
@@ -203,7 +203,7 @@ func (c *Client) askD1(ctx context.Context, kind, state string, jpg []byte, qs m
 	}
 	model := c.VisionModel
 	if model == "" {
-		model = "d1.2-ultra"
+		model = "d1.3-ultra"
 	}
 	if strings.TrimSpace(state) == "" {
 		state = defaultState
@@ -295,17 +295,8 @@ func cleanLang(s string) string {
 	return ""
 }
 
-// OCR stellt Anfrage D und liefert den Text des Dokuments. Bei weniger als 20 Zeichen wird einmal
-// wiederholt; bleibt es dabei, kommt der kurze Text zusammen mit ErrNoText zurück.
-// lang: Sprachhinweis wie "de" oder "Deutsch", darf leer sein.
-func (c *Client) OCR(ctx context.Context, jpg []byte, lang string) (string, error) {
-	if strings.TrimSpace(c.Key) == "" {
-		return "", ErrNoKey
-	}
-	model := c.OCRModel
-	if model == "" {
-		model = "lfm3-vl-2b"
-	}
+// OCRPrompt liefert den deutschen OCR-Prompt für Liquid- und Grok-Texterkennung.
+func OCRPrompt(lang string) string {
 	prompt := "Gib den gesamten Text des Dokuments zeilenweise wieder, ohne Kommentar."
 	switch l := strings.ToLower(strings.TrimSpace(lang)); l {
 	case "":
@@ -318,6 +309,21 @@ func (c *Client) OCR(ctx context.Context, jpg []byte, lang string) (string, erro
 			prompt += " Sprache des Dokuments: " + cleanLang(lang) + "."
 		}
 	}
+	return prompt
+}
+
+// OCR stellt Anfrage D und liefert den Text des Dokuments. Bei weniger als 20 Zeichen wird einmal
+// wiederholt; bleibt es dabei, kommt der kurze Text zusammen mit ErrNoText zurück.
+// lang: Sprachhinweis wie "de" oder "Deutsch", darf leer sein.
+func (c *Client) OCR(ctx context.Context, jpg []byte, lang string) (string, error) {
+	if strings.TrimSpace(c.Key) == "" {
+		return "", ErrNoKey
+	}
+	model := c.OCRModel
+	if model == "" {
+		model = "lfm3-vl-2b"
+	}
+	prompt := OCRPrompt(lang)
 	build := func(url string) map[string]any {
 		return map[string]any{
 			"model": model,

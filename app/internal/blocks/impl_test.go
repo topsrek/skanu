@@ -16,6 +16,7 @@ import (
 
 	"skanu/app/internal/core"
 	"skanu/app/internal/imaging"
+	"skanu/app/internal/vision"
 )
 
 func TestTidyValueAndCurrency(t *testing.T) {
@@ -144,11 +145,15 @@ func (k *stubKB) GetDocument(_ context.Context, id string) (core.KBDocument, err
 	}
 	return d, nil
 }
-func (k *stubKB) ListDocuments(context.Context, string, int, int) ([]core.KBDocument, error) { return nil, nil }
+func (k *stubKB) ListDocuments(context.Context, string, int, int) ([]core.KBDocument, error) {
+	return nil, nil
+}
 func (k *stubKB) ListTypes(context.Context) ([]core.KBType, error) {
 	return []core.KBType{{ID: "rechnung", Label: "Rechnung"}, {ID: "sonstiges", Label: "Sonstiges"}}, nil
 }
-func (k *stubKB) CreateType(context.Context, string, string, []core.KBSchemaField, string) error { return nil }
+func (k *stubKB) CreateType(context.Context, string, string, []core.KBSchemaField, string) error {
+	return nil
+}
 func (k *stubKB) GetSchema(_ context.Context, typeID string, _ int) (core.KBSchema, error) {
 	switch typeID {
 	case "rechnung":
@@ -163,8 +168,10 @@ func (k *stubKB) GetSchema(_ context.Context, typeID string, _ int) (core.KBSche
 	}
 	return core.KBSchema{}, errors.New("unknown")
 }
-func (k *stubKB) PutSchema(context.Context, string, core.KBSchemaChange) (int, error)        { return 0, nil }
-func (k *stubKB) Search(context.Context, string, string, int) ([]core.KBSearchHit, error)    { return nil, nil }
+func (k *stubKB) PutSchema(context.Context, string, core.KBSchemaChange) (int, error) { return 0, nil }
+func (k *stubKB) Search(context.Context, string, string, int) ([]core.KBSearchHit, error) {
+	return nil, nil
+}
 
 func makeTestJPEG(t *testing.T) []byte {
 	t.Helper()
@@ -266,4 +273,175 @@ func TestRunAblegenIdempotent(t *testing.T) {
 	if out.DocID != "doc_1" || kb.creates != 1 || kb.renditions != 1 {
 		t.Fatalf("Doppelanlage beim Wiederanlauf: docID=%q creates=%d renditions=%d", out.DocID, kb.creates, kb.renditions)
 	}
+}
+
+func TestRunTextGrokOCR(t *testing.T) {
+	wantText := "RECHNUNG Nr. 2026-042\nTischlerei Holzmann GmbH\nGesamtbetrag 1.737,60 EUR"
+
+	var gotPath, gotAuth string
+	var gotReq map[string]any
+	grokSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+		body, _ := io.ReadAll(r.Body)
+		gotReq = nil
+		if err := json.Unmarshal(body, &gotReq); err != nil {
+			t.Errorf("Anfrage kein JSON: %v", err)
+		}
+		b, _ := json.Marshal(map[string]any{
+			"choices": []any{map[string]any{
+				"message": map[string]any{"role": "assistant", "content": wantText},
+			}},
+		})
+		w.Write(b)
+	}))
+	defer grokSrv.Close()
+
+	blobs := &memBlobs{}
+	ref, _ := blobs.Put(context.Background(), makeTestJPEG(t), "image/jpeg")
+
+	t.Run("provider grok mit Vorgabemodell", func(t *testing.T) {
+		env := &Env{Deps: core.Deps{
+			Blobs: blobs,
+			Settings: mapSettings{
+				core.SettingLLMBaseURL: grokSrv.URL + "/v1",
+				core.SettingLLMAPIKey:  "xai-test-key",
+				core.SettingOCRModel:   "lfm3-vl-2b", // kein grok-* -> Fallback auf grok-4.20-non-reasoning
+			},
+		}}
+		out, err := runText(context.Background(), env, RunInput{
+			Meta:   RunMeta{RunID: "run_grok_1", FileRef: ref},
+			Params: map[string]any{"provider": "grok", "sprache": "de"},
+			Inputs: map[string]Value{"bild": {Type: TBild, Ref: ref}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		td := readText(out.Outputs["text"])
+		if td.Provider != "grok" || td.Text != wantText {
+			t.Fatalf("TextData=%+v, erwartet provider=grok und Text %q", td, wantText)
+		}
+		if gotPath != "/v1/chat/completions" || gotAuth != "Bearer xai-test-key" {
+			t.Fatalf("path=%q auth=%q", gotPath, gotAuth)
+		}
+		if gotReq["model"] != vision.DefaultGrokOCRModel {
+			t.Errorf("model=%v, erwartet %q", gotReq["model"], vision.DefaultGrokOCRModel)
+		}
+		if gotReq["temperature"].(float64) != 0 || gotReq["max_tokens"].(float64) != 2048 {
+			t.Errorf("temperature=%v max_tokens=%v", gotReq["temperature"], gotReq["max_tokens"])
+		}
+		content := gotReq["messages"].([]any)[0].(map[string]any)["content"].([]any)
+		if content[0].(map[string]any)["text"].(string) != vision.OCRPrompt("de") {
+			t.Errorf("Prompt=%q, erwartet %q", content[0].(map[string]any)["text"], vision.OCRPrompt("de"))
+		}
+		imgURL := content[1].(map[string]any)["image_url"].(map[string]any)["url"].(string)
+		if !strings.HasPrefix(imgURL, "data:image/jpeg;base64,") {
+			t.Errorf("image_url ohne JPEG-Data-URL: %q", imgURL[:min(40, len(imgURL))])
+		}
+	})
+
+	t.Run("provider grok nutzt ocrModel wenn es mit grok- beginnt", func(t *testing.T) {
+		env := &Env{Deps: core.Deps{
+			Blobs: blobs,
+			Settings: mapSettings{
+				core.SettingLLMBaseURL: grokSrv.URL + "/v1",
+				core.SettingLLMAPIKey:  "xai-test-key",
+				core.SettingOCRModel:   "grok-4.20-vision",
+			},
+		}}
+		out, err := runText(context.Background(), env, RunInput{
+			Meta:   RunMeta{RunID: "run_grok_2", FileRef: ref},
+			Params: map[string]any{"provider": "grok", "sprache": "de"},
+			Inputs: map[string]Value{"bild": {Type: TBild, Ref: ref}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if readText(out.Outputs["text"]).Provider != "grok" || gotReq["model"] != "grok-4.20-vision" {
+			t.Fatalf("model=%v provider=%q", gotReq["model"], readText(out.Outputs["text"]).Provider)
+		}
+	})
+
+	t.Run("provider grok ohne Schlüssel", func(t *testing.T) {
+		env := &Env{Deps: core.Deps{Blobs: blobs, Settings: mapSettings{}}}
+		out, err := runText(context.Background(), env, RunInput{
+			Meta:   RunMeta{RunID: "run_grok_nokey", FileRef: ref},
+			Params: map[string]any{"provider": "grok"},
+			Inputs: map[string]Value{"bild": {Type: TBild, Ref: ref}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		td := readText(out.Outputs["text"])
+		if td.Provider != "keiner" || td.Text != "" {
+			t.Fatalf("erwartet provider=keiner ohne Schlüssel, bekam %+v", td)
+		}
+	})
+
+	t.Run("provider auto fällt auf grok zurück", func(t *testing.T) {
+		failLiquid := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusUnauthorized)
+			io.WriteString(w, `{"error":"bad key"}`)
+		}))
+		defer failLiquid.Close()
+
+		env := &Env{Deps: core.Deps{
+			Blobs: blobs,
+			Settings: mapSettings{
+				core.SettingLiquidBaseURL: failLiquid.URL,
+				core.SettingLiquidAPIKey:  "bad-liquid",
+				core.SettingLLMBaseURL:    grokSrv.URL + "/v1",
+				core.SettingLLMAPIKey:     "xai-test-key",
+			},
+		}}
+		out, err := runText(context.Background(), env, RunInput{
+			Meta:   RunMeta{RunID: "run_auto", FileRef: ref},
+			Params: map[string]any{"provider": "auto", "sprache": "de"},
+			Inputs: map[string]Value{"bild": {Type: TBild, Ref: ref}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		td := readText(out.Outputs["text"])
+		if td.Provider != "grok" || td.Text != wantText {
+			t.Fatalf("auto-Fallback auf grok fehlgeschlagen: %+v", td)
+		}
+	})
+
+	t.Run("provider liquid Standard bleibt intakt", func(t *testing.T) {
+		var liqModel, liqPath string
+		liqSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			liqPath = r.URL.Path
+			var req map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			liqModel, _ = req["model"].(string)
+			b, _ := json.Marshal(map[string]any{
+				"choices": []any{map[string]any{
+					"message": map[string]any{"role": "assistant", "content": wantText},
+				}},
+			})
+			w.Write(b)
+		}))
+		defer liqSrv.Close()
+
+		env := &Env{Deps: core.Deps{
+			Blobs: blobs,
+			Settings: mapSettings{
+				core.SettingLiquidBaseURL: liqSrv.URL,
+				core.SettingLiquidAPIKey:  "liq-key",
+			},
+		}}
+		out, err := runText(context.Background(), env, RunInput{
+			Meta:   RunMeta{RunID: "run_liq", FileRef: ref},
+			Params: map[string]any{"sprache": "de"},
+			Inputs: map[string]Value{"bild": {Type: TBild, Ref: ref}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		td := readText(out.Outputs["text"])
+		if td.Provider != "liquid" || td.Text != wantText || liqModel != "lfm3-vl-2b" || liqPath != "/openai/v1/chat/completions" {
+			t.Fatalf("liquid-Standard kaputt: td=%+v model=%q path=%q", td, liqModel, liqPath)
+		}
+	})
 }

@@ -23,7 +23,7 @@ var Specs = map[string]BlockSpec{
 	},
 	"segmentieren": {
 		Type: "segmentieren", Label: "Segmentieren",
-		Description: "Findet das Blatt im Bild und liefert seine vier Ecken. Mit Liquid-Schlüssel fragt der Baustein d1.2-ultra nach Rahmen und Bildqualität und schärft die Ecken klassisch nach, ohne Schlüssel sucht er die Ecken rein klassisch.",
+		Description: "Findet das Blatt im Bild und liefert seine vier Ecken. Mit Liquid-Schlüssel fragt der Baustein d1.3-ultra nach Rahmen und Bildqualität und schärft die Ecken klassisch nach, ohne Schlüssel sucht er die Ecken rein klassisch.",
 		Inputs:      []Port{{Name: "bild", Type: TBild, Required: true}},
 		Outputs:     []Port{{Name: "umriss", Type: TUmriss}},
 		Params: []ParamSpec{
@@ -66,12 +66,12 @@ var Specs = map[string]BlockSpec{
 	},
 	"text_erkennen": {
 		Type: "text_erkennen", Label: "Text erkennen",
-		Description: "Liest den Text des Dokuments mit lfm3-vl-2b. Ohne Liquid-Schlüssel liefert der Baustein leeren Text, damit die Rückfrage übernimmt.",
+		Description: "Liest den Text des Dokuments wahlweise mit Liquid (lfm3-vl-2b), Grok (grok-4.20-non-reasoning) oder automatisch. Ohne passenden Schlüssel liefert der Baustein leeren Text, damit die Rückfrage übernimmt.",
 		Inputs:      []Port{{Name: "bild", Type: TBild, Required: true}},
 		Outputs:     []Port{{Name: "text", Type: TText}},
 		Params: []ParamSpec{
 			{Name: "sprache", Label: "Sprache", Kind: "string", Default: "de"},
-			{Name: "provider", Label: "Anbieter", Kind: "enum", Default: "liquid", Enum: []string{"liquid"}},
+			{Name: "provider", Label: "Anbieter", Kind: "enum", Default: "liquid", Enum: []string{"liquid", "grok", "auto"}},
 		},
 	},
 	"typ_bestimmen": {
@@ -88,7 +88,7 @@ var Specs = map[string]BlockSpec{
 	},
 	"felder_auslesen": {
 		Type: "felder_auslesen", Label: "Felder auslesen",
-		Description: "Liest die Felder des Schemas mit d1.2-ultra aus und liefert je Feld eine Sicherheit. Liegt alles über der Schwelle, geht es über den Ausgang „sicher“ weiter, sonst über „unsicher“.",
+		Description: "Liest die Felder des Schemas mit d1.3-ultra aus und liefert je Feld eine Sicherheit. Liegt alles über der Schwelle, geht es über den Ausgang „sicher“ weiter, sonst über „unsicher“.",
 		Inputs: []Port{
 			{Name: "bild", Type: TBild, Required: true},
 			{Name: "text", Type: TText, Required: false},

@@ -42,8 +42,9 @@ func readFields(v Value) Fields {
 	return f
 }
 
-// text_erkennen: PDF text layer if there is one, else the Liquid text model.
-// Without a key the text stays empty and the question node takes over.
+// text_erkennen: PDF text layer if there is one, else Liquid (default), Grok,
+// or automatic selection with fallback. Without a key the text stays empty and
+// the question node takes over.
 func runText(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 	out := func(t TextData) (RunOutput, error) {
 		note := t.Note
@@ -57,23 +58,90 @@ func runText(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 			return out(TextData{Text: txt, Provider: "pdf"})
 		}
 	}
-	c := e.liquid()
-	if c == nil {
-		return out(TextData{Provider: "keiner", Note: "Kein Liquid-Schlüssel hinterlegt, kein Text erkannt."})
+	provider := strings.ToLower(strings.TrimSpace(str(in.Params, "provider", "liquid")))
+	lang := str(in.Params, "sprache", "de")
+
+	loadJPG := func() ([]byte, error) {
+		img, err := e.loadImage(ctx, in.Inputs["bild"].Ref)
+		if err != nil {
+			return nil, err
+		}
+		return modelJPEG(img)
 	}
-	img, err := e.loadImage(ctx, in.Inputs["bild"].Ref)
-	if err != nil {
-		return RunOutput{}, err
+
+	switch provider {
+	case "grok":
+		g := e.grokOCR()
+		if g == nil {
+			return out(TextData{Provider: "keiner", Note: "Kein LLM-Schlüssel hinterlegt, kein Text erkannt."})
+		}
+		jpg, err := loadJPG()
+		if err != nil {
+			return RunOutput{}, err
+		}
+		txt, err := g.OCR(ctx, jpg, lang)
+		if err != nil {
+			return out(TextData{Text: txt, Provider: "grok", Note: "Texterkennung ohne Ergebnis: " + err.Error()})
+		}
+		return out(TextData{Text: txt, Provider: "grok"})
+
+	case "auto":
+		liq := e.liquid()
+		grok := e.grokOCR()
+		if liq == nil && grok == nil {
+			return out(TextData{Provider: "keiner", Note: "Weder Liquid- noch LLM-Schlüssel hinterlegt, kein Text erkannt."})
+		}
+		jpg, err := loadJPG()
+		if err != nil {
+			return RunOutput{}, err
+		}
+		preferGrok := e.Deps.Settings != nil && strings.HasPrefix(strings.ToLower(strings.TrimSpace(e.Deps.Settings.Get(core.SettingOCRModel))), "grok-")
+		if preferGrok && grok != nil {
+			txt, err := grok.OCR(ctx, jpg, lang)
+			if err == nil {
+				return out(TextData{Text: txt, Provider: "grok"})
+			}
+			if liq != nil {
+				liq.OCRModel = ""
+				if ltxt, lerr := liq.OCR(ctx, jpg, lang); lerr == nil {
+					return out(TextData{Text: ltxt, Provider: "liquid"})
+				}
+			}
+			return out(TextData{Text: txt, Provider: "grok", Note: "Texterkennung ohne Ergebnis: " + err.Error()})
+		}
+		if liq != nil {
+			txt, err := liq.OCR(ctx, jpg, lang)
+			if err == nil {
+				return out(TextData{Text: txt, Provider: "liquid"})
+			}
+			if grok != nil {
+				if gtxt, gerr := grok.OCR(ctx, jpg, lang); gerr == nil {
+					return out(TextData{Text: gtxt, Provider: "grok"})
+				}
+			}
+			return out(TextData{Text: txt, Provider: "liquid", Note: "Texterkennung ohne Ergebnis: " + err.Error()})
+		}
+		txt, err := grok.OCR(ctx, jpg, lang)
+		if err != nil {
+			return out(TextData{Text: txt, Provider: "grok", Note: "Texterkennung ohne Ergebnis: " + err.Error()})
+		}
+		return out(TextData{Text: txt, Provider: "grok"})
+
+	default: // "liquid"
+		c := e.liquid()
+		if c == nil {
+			return out(TextData{Provider: "keiner", Note: "Kein Liquid-Schlüssel hinterlegt, kein Text erkannt."})
+		}
+		jpg, err := loadJPG()
+		if err != nil {
+			return RunOutput{}, err
+		}
+		txt, err := c.OCR(ctx, jpg, lang)
+		if err != nil {
+			return out(TextData{Text: txt, Provider: "liquid", Note: "Texterkennung ohne Ergebnis: " + err.Error()})
+		}
+		return out(TextData{Text: txt, Provider: "liquid"})
 	}
-	jpg, err := modelJPEG(img)
-	if err != nil {
-		return RunOutput{}, err
-	}
-	txt, err := c.OCR(ctx, jpg, str(in.Params, "sprache", "de"))
-	if err != nil {
-		return out(TextData{Text: txt, Provider: "liquid", Note: "Texterkennung ohne Ergebnis: " + err.Error()})
-	}
-	return out(TextData{Text: txt, Provider: "liquid"})
 }
 
 func (e *Env) typeList(ctx context.Context) ([]core.KBType, error) {

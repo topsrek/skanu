@@ -36,7 +36,7 @@
 | Variable | Bedeutung | Vorgabe |
 | --- | --- | --- |
 | `LIQUID_BASE_URL` | Basis-URL der Liquid-API | `https://api.liquid.ai` |
-| `SKANU_VISION_MODEL` | Vision-Modell für Dokumentenprüfung | `d1.2-ultra` |
+| `SKANU_VISION_MODEL` | Vision-Modell für Dokumentenprüfung | `d1.3-ultra` |
 | `SKANU_OCR_MODEL` | OCR-Modell | `lfm3-vl-2b` |
 | `SKANU_LLM_BASE_URL` | Basis-URL der OpenAI-kompatiblen LLM-API | `https://api.x.ai/v1` |
 

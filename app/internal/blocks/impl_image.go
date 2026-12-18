@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"image"
 	"os"
+	"strings"
 
 	"skanu/app/internal/core"
 	"skanu/app/internal/imaging"
@@ -37,6 +38,28 @@ func (e *Env) liquid() *vision.Client {
 		VisionModel: e.Deps.Settings.Get(core.SettingVisionModel),
 		OCRModel:    e.Deps.Settings.Get(core.SettingOCRModel),
 		DumpDir:     os.Getenv("SKANU_LIQUID_DUMP"),
+	}
+}
+
+// grokOCR returns the OpenAI-compatible OCR client using llmBaseUrl and llmApiKey,
+// nil without a key. Uses grok-4.20-non-reasoning unless ocrModel starts with "grok-".
+func (e *Env) grokOCR() *vision.GrokOCRClient {
+	if e.Deps.Settings == nil {
+		return nil
+	}
+	key := strings.TrimSpace(e.Deps.Settings.Get(core.SettingLLMAPIKey))
+	if key == "" {
+		return nil
+	}
+	model := vision.DefaultGrokOCRModel
+	if m := strings.TrimSpace(e.Deps.Settings.Get(core.SettingOCRModel)); strings.HasPrefix(strings.ToLower(m), "grok-") {
+		model = m
+	}
+	return &vision.GrokOCRClient{
+		BaseURL: e.Deps.Settings.Get(core.SettingLLMBaseURL),
+		Key:     key,
+		Model:   model,
+		DumpDir: os.Getenv("SKANU_LIQUID_DUMP"),
 	}
 }
 

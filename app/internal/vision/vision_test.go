@@ -102,7 +102,7 @@ func TestLocate(t *testing.T) {
 		l.IsDocument != 0.99 || l.Blurry != 0.07 || l.Complete != 0.94 {
 		t.Errorf("%+v %+v", l, l.Box)
 	}
-	if f.lastReq["model"] != "d1.2-ultra" || !strings.HasPrefix(f.lastReq["images"].([]any)[0].(string), "data:image/jpeg;base64,/9j/") {
+	if f.lastReq["model"] != "d1.3-ultra" || !strings.HasPrefix(f.lastReq["images"].([]any)[0].(string), "data:image/jpeg;base64,/9j/") {
 		t.Errorf("Anfrage: %v", f.lastReq)
 	}
 	files, _ := filepath.Glob(filepath.Join(c.DumpDir, "liquid_locate_*.json"))
@@ -267,5 +267,67 @@ func TestAbbruch(t *testing.T) {
 	defer cancel()
 	if _, err := c.Locate(ctx, jpg); err == nil || !strings.Contains(err.Error(), "abgebrochen") {
 		t.Errorf("%v", err)
+	}
+}
+
+func TestGrokOCR(t *testing.T) {
+	if _, err := (&GrokOCRClient{}).OCR(context.Background(), jpg, "de"); !errors.Is(err, ErrNoGrokKey) {
+		t.Fatalf("ohne Schlüssel: %v", err)
+	}
+
+	long := "RECHNUNG\nTischlerei Holzmann GmbH\nGesamtbetrag 1.737,60 EUR"
+	var calls atomic.Int32
+	var lastReq map[string]any
+	var lastPath, lastAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := calls.Add(1)
+		lastPath = r.URL.Path
+		lastAuth = r.Header.Get("Authorization")
+		body, _ := io.ReadAll(r.Body)
+		lastReq = nil
+		if err := json.Unmarshal(body, &lastReq); err != nil {
+			t.Errorf("Anfrage kein JSON: %v", err)
+		}
+		reply := long
+		if n == 1 {
+			reply = "<think>kurz</think> "
+		}
+		b, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"role": "assistant", "content": reply}}}})
+		w.Write(b)
+	}))
+	defer srv.Close()
+
+	c := &GrokOCRClient{
+		BaseURL:   srv.URL + "/v1",
+		Key:       "xai_test",
+		RetryWait: func(int) time.Duration { return time.Millisecond },
+	}
+	text, err := c.OCR(context.Background(), jpg, "de")
+	if err != nil || text != long || calls.Load() != 2 {
+		t.Fatalf("got %q err=%v calls=%d", text, err, calls.Load())
+	}
+	if lastPath != "/v1/chat/completions" || lastAuth != "Bearer xai_test" {
+		t.Errorf("path=%q auth=%q", lastPath, lastAuth)
+	}
+	msg := lastReq["messages"].([]any)[0].(map[string]any)["content"].([]any)
+	imgURL := msg[1].(map[string]any)["image_url"].(map[string]any)["url"].(string)
+	if lastReq["model"] != DefaultGrokOCRModel ||
+		lastReq["temperature"].(float64) != 0 ||
+		lastReq["max_tokens"].(float64) != 2048 ||
+		msg[0].(map[string]any)["text"].(string) != OCRPrompt("de") ||
+		!strings.HasPrefix(imgURL, "data:image/jpeg;base64,/9j/") {
+		t.Errorf("unerwartete Anfrage: %v", lastReq)
+	}
+
+	var calls401 atomic.Int32
+	srv401 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls401.Add(1)
+		w.WriteHeader(http.StatusUnauthorized)
+		io.WriteString(w, `{"error":"invalid key"}`)
+	}))
+	defer srv401.Close()
+	c401 := &GrokOCRClient{BaseURL: srv401.URL, Key: "bad", RetryWait: func(int) time.Duration { return time.Millisecond }}
+	if _, err := c401.OCR(context.Background(), jpg, "de"); err == nil || !strings.Contains(err.Error(), "Schlüssel") || calls401.Load() != 1 {
+		t.Errorf("401: err=%v calls=%d", err, calls401.Load())
 	}
 }

@@ -25,7 +25,7 @@ type Def struct {
 var Defs = []Def{
 	{Key: core.SettingLiquidAPIKey, Env: "LIQUID_API_KEY", Secret: true},
 	{Key: core.SettingLiquidBaseURL, Env: "LIQUID_BASE_URL", Default: "https://api.liquid.ai"},
-	{Key: core.SettingVisionModel, Env: "SKANU_VISION_MODEL", Default: "d1.2-ultra"},
+	{Key: core.SettingVisionModel, Env: "SKANU_VISION_MODEL", Default: "d1.3-ultra"},
 	{Key: core.SettingOCRModel, Env: "SKANU_OCR_MODEL", Default: "lfm3-vl-2b"},
 	{Key: core.SettingLLMBaseURL, Env: "SKANU_LLM_BASE_URL", Default: "https://api.x.ai/v1"},
 	{Key: core.SettingLLMAPIKey, Env: "SKANU_LLM_API_KEY", Secret: true},
