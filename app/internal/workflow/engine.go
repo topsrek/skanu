@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
 	"net/http"
 	"runtime/debug"
 	"strings"
@@ -40,6 +41,11 @@ const (
 	RFehler      = "fehler"
 	RAbgebrochen = "abgebrochen"
 )
+
+// defaultRunLimit bounds one run so a stuck decode or model call cannot leave it on "laeuft".
+const defaultRunLimit = 3 * time.Minute
+
+const runTimeoutMsg = "Der Lauf hat das Zeitlimit überschritten."
 
 // preNode is the node id of the type pre-stage (contract section 8).
 const preNode = "vorstufe"
@@ -93,10 +99,11 @@ func (e *engine) metaFor(r *Run) blocks.RunMeta {
 }
 
 type engine struct {
-	s     *Service
-	mu    sync.Mutex
-	locks map[string]*sync.Mutex
-	wg    sync.WaitGroup
+	s        *Service
+	mu       sync.Mutex
+	locks    map[string]*sync.Mutex
+	wg       sync.WaitGroup
+	runLimit time.Duration // tests set a short limit; zero means defaultRunLimit
 }
 
 func newEngine(s *Service) *engine { return &engine{s: s, locks: map[string]*sync.Mutex{}} }
@@ -123,6 +130,11 @@ func newID(prefix string) string {
 // ---------------------------------------------------------------------------
 
 func (e *engine) save(ctx context.Context, r *Run) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	// A cancelled run context must still be able to store its final status.
+	ctx = context.WithoutCancel(ctx)
 	state, err := json.Marshal(r)
 	if err != nil {
 		return err
@@ -181,6 +193,13 @@ func (e *engine) start(ctx context.Context, fileRef, mime, fileName, docType str
 	return r, nil
 }
 
+func (e *engine) limit() time.Duration {
+	if e.runLimit > 0 {
+		return e.runLimit
+	}
+	return defaultRunLimit
+}
+
 func (e *engine) background(runID string, fn func(ctx context.Context)) {
 	e.wg.Add(1)
 	go func() {
@@ -188,13 +207,51 @@ func (e *engine) background(runID string, fn func(ctx context.Context)) {
 		l := e.lock(runID)
 		l.Lock()
 		defer l.Unlock()
+		ctx, cancel := context.WithTimeout(context.Background(), e.limit())
+		defer cancel()
 		defer func() {
 			if p := recover(); p != nil {
 				e.crash(runID, fmt.Sprintf("interner Fehler: %v", p), string(debug.Stack()))
 			}
 		}()
-		fn(context.Background())
+		defer e.abandon(runID, ctx)
+		fn(ctx)
 	}()
+}
+
+// abandon closes a run that is still "laeuft" after the worker returned:
+// a missed save or a deadline must not leave it running forever.
+func (e *engine) abandon(runID string, ctx context.Context) {
+	bg := context.Background()
+	r, err := e.load(bg, runID)
+	if err != nil || r.Status != RLaeuft {
+		return
+	}
+	msg := "Der Lauf wurde unterbrochen, bevor er einen Endzustand erreicht hat."
+	if ctx.Err() != nil {
+		msg = runTimeoutMsg
+	}
+	e.finish(bg, r, RFehler, msg)
+}
+
+// decodeWithin stops waiting when the run context ends. A render that ignores
+// cancellation may continue in the background; the run itself does not.
+func decodeWithin(ctx context.Context, data []byte, mime string) (image.Image, error) {
+	type result struct {
+		img image.Image
+		err error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		img, err := imaging.Decode(data, mime)
+		ch <- result{img, err}
+	}()
+	select {
+	case <-ctx.Done():
+		return nil, errors.New("das Lesen der Datei hat das Zeitlimit überschritten")
+	case r := <-ch:
+		return r.img, r.err
+	}
 }
 
 func (e *engine) crash(runID, msg, stack string) {
@@ -226,7 +283,7 @@ func (e *engine) normalizeUpload(ctx context.Context, r *Run) error {
 	if err != nil {
 		return fmt.Errorf("Die hochgeladene Datei ließ sich nicht laden: %w", err)
 	}
-	img, err := imaging.Decode(data, mime)
+	img, err := decodeWithin(ctx, data, mime)
 	if err != nil {
 		return fmt.Errorf("Die Datei %s ließ sich nicht als Bild lesen (%v). Bitte als JPEG, PNG oder PDF hochladen.", r.FileName, err)
 	}
@@ -276,7 +333,11 @@ func (e *engine) begin(ctx context.Context, runID string) {
 	}
 	if r.WorkflowID == "" {
 		if err := e.normalizeUpload(ctx, r); err != nil {
-			e.finish(ctx, r, RFehler, err.Error())
+			msg := err.Error()
+			if ctx.Err() != nil {
+				msg = runTimeoutMsg
+			}
+			e.finish(ctx, r, RFehler, msg)
 			return
 		}
 		note := "Dokumententyp beim Hochladen angegeben."
@@ -284,6 +345,10 @@ func (e *engine) begin(ctx context.Context, runID string) {
 		if r.DocType == "" {
 			// Vorstufe: Typ bestimmen, bevor der Workflow gewählt wird.
 			typ, note = e.preStage(ctx, r)
+			if ctx.Err() != nil {
+				e.finish(ctx, r, RFehler, runTimeoutMsg)
+				return
+			}
 			if typ == nil {
 				e.askType(ctx, r, note)
 				return
@@ -421,6 +486,10 @@ func (e *engine) advance(ctx context.Context, r *Run) {
 	}
 	r.Status = RLaeuft
 	for {
+		if ctx.Err() != nil {
+			e.finish(ctx, r, RFehler, runTimeoutMsg)
+			return
+		}
 		var ready *Node
 		for _, id := range order {
 			if nodeReady(r, g, id, preds) {
@@ -564,6 +633,9 @@ func (e *engine) step(ctx context.Context, r *Run, g Workflow, n *Node) bool {
 		PreviousQuestion: st.Question,
 	})
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			err = errors.New(runTimeoutMsg)
+		}
 		return e.nodeFailed(ctx, r, n.ID, st, err)
 	}
 	return e.applyOutput(ctx, r, n.ID, st, out)

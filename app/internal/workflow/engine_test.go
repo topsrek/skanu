@@ -355,3 +355,40 @@ func TestUploadSkipsPassiveInputs(t *testing.T) {
 		t.Fatalf("segmentieren wurde blockiert oder übersprungen: %+v", seg)
 	}
 }
+
+// stallBlock waits until the run context ends, like a hung model call.
+type stallBlock struct{ spec blocks.BlockSpec }
+
+func (b stallBlock) Spec() blocks.BlockSpec { return b.spec }
+func (b stallBlock) Run(ctx context.Context, _ blocks.RunInput) (blocks.RunOutput, error) {
+	<-ctx.Done()
+	return blocks.RunOutput{}, ctx.Err()
+}
+
+func TestRunHitsTimeLimit(t *testing.T) {
+	e := newTestEnv(t)
+	e.svc.eng.runLimit = 300 * time.Millisecond
+	orig := e.svc.reg["eingang"]
+	e.svc.reg["eingang"] = stallBlock{spec: orig.Spec()}
+
+	st, body := uploadScan(t, e, "beleg.jpg", testJPEGBytes(t), "rechnung")
+	if st != 201 {
+		t.Fatalf("upload: %d %v", st, body)
+	}
+	runID := body["runs"].([]any)[0].(map[string]any)["id"].(string)
+	e.svc.eng.wg.Wait()
+
+	st, run := e.do("GET", "/api/runs/"+runID, nil)
+	if st != 200 || run["status"] != RFehler {
+		t.Fatalf("Zeitlimit muss den Lauf beenden: %d %v", st, run)
+	}
+	errMsg, _ := run["error"].(string)
+	if !strings.Contains(errMsg, "Zeitlimit") {
+		t.Fatalf("Fehlermeldung ohne Zeitlimit: %q", errMsg)
+	}
+	nodes, _ := run["nodes"].(map[string]any)
+	ein, _ := nodes["eingang"].(map[string]any)
+	if ein["status"] != string(NFehler) {
+		t.Fatalf("Knoten eingang: %v", ein)
+	}
+}
