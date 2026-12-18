@@ -94,7 +94,7 @@ func TestSeedAndTypes(t *testing.T) {
 		t.Fatalf("erwartet 4 Typen, bekommen %d", len(types))
 	}
 	sc := e.must(200, "GET", "/v1/types/rechnung/schema", "r", nil)
-	if len(sc["fields"].([]any)) != 9 || sc["version"].(float64) != 1 || sc["created_by"] != "system" {
+	if len(sc["fields"].([]any)) != 21 || sc["version"].(float64) != 1 || sc["created_by"] != "system" {
 		t.Fatalf("Schema rechnung falsch: %v", sc)
 	}
 	hints := map[string]string{}
@@ -121,6 +121,251 @@ func TestSeedAndTypes(t *testing.T) {
 	v := e.must(200, "GET", "/v1/audit/verify", "r", nil)
 	if v["ok"] != true || v["entries"].(float64) != 4 {
 		t.Fatalf("verify nach Start: %v", v)
+	}
+}
+
+func TestSeedExtendedFieldsAndIdempotent(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertSeedSchemas(t, s, 1)
+	head, err := s.AuditHead()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if head.Seq != 4 {
+		t.Fatalf("Protokolleinträge nach erstem Start: %d", head.Seq)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err = Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	assertSeedSchemas(t, s, 1)
+	head2, err := s.AuditHead()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if head2.Seq != head.Seq || head2.Hash != head.Hash {
+		t.Fatalf("zweiter Start hat geschrieben: vorher %d %s, nachher %d %s", head.Seq, head.Hash, head2.Seq, head2.Hash)
+	}
+	v, err := s.AuditVerify()
+	if err != nil || !v.OK || v.Entries != 4 {
+		t.Fatalf("verify nach zweitem Start: %v %v", err, v)
+	}
+}
+
+func TestSeedUpgradesMissingFields(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := []SchemaField{
+		sf("lieferant", "Lieferant", "text", true, "Aussteller/Firma im Briefkopf oder der Seitenleiste, nicht der Empfänger"),
+		sf("rechnungsnummer", "Rechnungsnummer", "text", false, "Rechnungsnummer, nicht die Kunden- oder Bestellnummer"),
+		sf("datum", "Datum", "datum", true, "Rechnungs- bzw. Belegdatum"),
+		sf("netto", "Netto", "betrag", false, "Nettobetrag ohne Steuer"),
+		sf("ust", "Umsatzsteuer", "betrag", false, "Umsatzsteuerbetrag"),
+		sf("brutto", "Brutto", "betrag", true, "Endbetrag brutto inkl. Steuer"),
+		sf("waehrung", "Währung", "text", false, "Währung des Endbetrags, zum Beispiel EUR"),
+		sf("uid", "UID-Nummer", "text", false, "UID oder USt-IdNr. des Ausstellers"),
+		sf("iban", "IBAN", "text", false, "IBAN des Ausstellers"),
+	}
+	raw, err := json.Marshal(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB().Exec(`UPDATE schema_versions SET fields = ? WHERE type_id = ? AND version = 1`, string(raw), "rechnung"); err != nil {
+		t.Fatal(err)
+	}
+	typ := "rechnung"
+	doc, err := s.CreateDocument(context.Background(), SystemActor, &typ, "Alte Rechnung", "a.jpg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.PutFields(context.Background(), SystemActor, doc.ID, FieldsWrite{
+		Data:    map[string]string{"lieferant": "Alt GmbH", "brutto": "10.00"},
+		OCRText: "Rechnung Alt",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err = Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc, err := s.GetSchema("rechnung", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sc.Version != 2 || sc.Reason != seedUpgradeReason || sc.CreatedBy != "system" {
+		t.Fatalf("Schema nach Upgrade: Version %d, Grund %q, Urheber %q", sc.Version, sc.Reason, sc.CreatedBy)
+	}
+	wantOrder := []string{
+		"lieferant", "rechnungsnummer", "datum", "netto", "ust", "brutto", "waehrung", "uid", "iban",
+		"lieferant_adresse", "empfaenger", "faellig_am", "leistungszeitraum", "steuersatz", "zahlungsart",
+		"skonto", "bic", "bestellnummer", "kundennummer", "kategorie", "positionen",
+	}
+	if len(sc.Fields) != len(wantOrder) {
+		t.Fatalf("Feldzahl nach Upgrade: %d", len(sc.Fields))
+	}
+	for i, key := range wantOrder {
+		f := sc.Fields[i]
+		if f.Key != key {
+			t.Fatalf("Feld %d: %q, erwartet %q", i, f.Key, key)
+		}
+		if f.Key == "lieferant" && (!f.Required || !strings.Contains(f.Hint, "Seitenleiste")) {
+			t.Fatalf("bestehendes Feld verändert: %+v", f)
+		}
+		if f.Key == "positionen" && (f.Required || f.Hint != "Alle einzelnen Rechnungspositionen, je eine pro Zeile: Menge x Bezeichnung = Betrag") {
+			t.Fatalf("positionen: %+v", f)
+		}
+	}
+	var steps []MigrationStep
+	if err := json.Unmarshal(sc.Migration, &steps); err != nil {
+		t.Fatal(err)
+	}
+	if len(steps) != len(wantOrder)-len(old) {
+		t.Fatalf("Migrationsschritte: %d", len(steps))
+	}
+	for i, st := range steps {
+		if st.Op != "add" || st.Key != wantOrder[len(old)+i] {
+			t.Fatalf("Schritt %d: %+v", i, st)
+		}
+	}
+	prev, err := s.GetSchema("rechnung", 1)
+	if err != nil || len(prev.Fields) != len(old) {
+		t.Fatalf("Fassung 1 bleibt die alte: %v %+v", err, prev.Fields)
+	}
+	for _, id := range []string{"kassenbon", "brief", "sonstiges"} {
+		other, err := s.GetSchema(id, 0)
+		if err != nil || other.Version != 1 {
+			t.Fatalf("%s sollte Fassung 1 bleiben: %v %+v", id, err, other.Version)
+		}
+	}
+	got, err := s.GetDocument(doc.ID)
+	if err != nil || got.Fields == nil {
+		t.Fatal(err)
+	}
+	if got.Fields.Version != 2 || got.Fields.SchemaVersion != 2 || got.Fields.OCRText != "Rechnung Alt" ||
+		got.Fields.Data["lieferant"] != "Alt GmbH" || got.Fields.Data["brutto"] != "10.00" {
+		t.Fatalf("Felder nach Migration: %+v", got.Fields)
+	}
+	if _, ok := got.Fields.Data["positionen"]; ok {
+		t.Fatalf("positionen wurde erfunden: %v", got.Fields.Data)
+	}
+	v, err := s.AuditVerify()
+	if err != nil || !v.OK {
+		t.Fatalf("verify nach Upgrade: %v %v", err, v)
+	}
+	head, err := s.AuditHead()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err = Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	sc, err = s.GetSchema("rechnung", 0)
+	if err != nil || sc.Version != 2 {
+		t.Fatalf("dritter Start hebt noch einmal an: %v %+v", err, sc.Version)
+	}
+	head2, err := s.AuditHead()
+	if err != nil || head2.Seq != head.Seq || head2.Hash != head.Hash {
+		t.Fatalf("dritter Start hat geschrieben: %v vorher %+v nachher %+v", err, head, head2)
+	}
+}
+
+func assertSeedSchemas(t *testing.T, s *Store, version int) {
+	t.Helper()
+	want := map[string]struct {
+		keys     []string
+		required map[string]bool
+		hints    map[string]string
+	}{
+		"rechnung": {
+			keys: []string{
+				"lieferant", "lieferant_adresse", "empfaenger", "rechnungsnummer", "datum", "faellig_am",
+				"leistungszeitraum", "netto", "ust", "steuersatz", "brutto", "waehrung", "zahlungsart", "skonto",
+				"iban", "bic", "uid", "bestellnummer", "kundennummer", "kategorie", "positionen",
+			},
+			required: map[string]bool{"lieferant": true, "datum": true, "brutto": true},
+			hints: map[string]string{
+				"positionen": "Alle einzelnen Rechnungspositionen, je eine pro Zeile: Menge x Bezeichnung = Betrag",
+				"kategorie":  "Material",
+				"steuersatz": "19 % / 7 %",
+			},
+		},
+		"kassenbon": {
+			keys: []string{
+				"haendler", "filiale_adresse", "datum", "uhrzeit", "netto", "ust", "steuersatz", "brutto",
+				"waehrung", "zahlungsart", "trinkgeld", "bon_nummer", "uid", "kategorie", "positionen",
+			},
+			required: map[string]bool{"haendler": true, "datum": true, "brutto": true},
+			hints: map[string]string{
+				"positionen": "Alle einzelnen Artikel/Positionen auf dem Kassenbon, je eine pro Zeile: Menge x Artikel = Preis",
+				"kategorie":  "Lebensmittel",
+			},
+		},
+		"brief": {
+			keys: []string{
+				"absender", "absender_adresse", "empfaenger", "datum", "betreff", "aktenzeichen",
+				"ansprechpartner", "kontakt", "frist", "zusammenfassung",
+			},
+			hints: map[string]string{"kontakt": "Telefonnummer oder E-Mail"},
+		},
+		"sonstiges": {
+			keys: []string{
+				"titel", "dokumentart", "aussteller", "empfaenger", "datum", "referenznummer",
+				"betrag", "waehrung", "zusammenfassung", "weitere_angaben",
+			},
+			hints: map[string]string{
+				"dokumentart":     "Angebot",
+				"weitere_angaben": "Alle weiteren wichtigen Kennzahlen, Nummern, Namen oder Bedingungen auf dem Dokument",
+				"zusammenfassung": "ein bis zwei Sätzen",
+			},
+		},
+	}
+	for id, w := range want {
+		sc, err := s.GetSchema(id, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sc.Version != version {
+			t.Fatalf("%s: Fassung %d, erwartet %d", id, sc.Version, version)
+		}
+		if len(sc.Fields) != len(w.keys) {
+			t.Fatalf("%s: %d Felder, erwartet %d", id, len(sc.Fields), len(w.keys))
+		}
+		for i, f := range sc.Fields {
+			if f.Key != w.keys[i] {
+				t.Fatalf("%s Feld %d: %q, erwartet %q", id, i, f.Key, w.keys[i])
+			}
+			if f.Required != w.required[f.Key] {
+				t.Fatalf("%s.%s Pflicht = %v", id, f.Key, f.Required)
+			}
+			if f.Hint == "" {
+				t.Fatalf("%s.%s ohne Hinweis", id, f.Key)
+			}
+			if part, ok := w.hints[f.Key]; ok && !strings.Contains(f.Hint, part) {
+				t.Fatalf("%s.%s Hinweis %q enthält nicht %q", id, f.Key, f.Hint, part)
+			}
+		}
 	}
 }
 
@@ -247,7 +492,7 @@ func TestSchemaChangeMigrates(t *testing.T) {
 		t.Fatalf("Migrationseintrag: %v", mig)
 	}
 	old := e.must(200, "GET", "/v1/types/brief/schema?version=1", "r", nil)
-	if len(old["fields"].([]any)) != 4 {
+	if len(old["fields"].([]any)) != 10 {
 		t.Fatalf("alte Schemafassung: %v", old)
 	}
 	types := e.must(200, "GET", "/v1/types", "r", nil)["types"].([]any)

@@ -364,38 +364,75 @@ func sf(key, label, datatype string, required bool, hint ...string) SchemaField 
 var seedTypes = []seedType{
 	{"rechnung", "Rechnung", []SchemaField{
 		sf("lieferant", "Lieferant", "text", true, "Aussteller/Firma im Briefkopf oder der Seitenleiste, nicht der Empfänger"),
+		sf("lieferant_adresse", "Lieferantenadresse", "text", false, "Anschrift des Ausstellers mit Straße, PLZ und Ort, nicht die des Empfängers"),
+		sf("empfaenger", "Empfänger", "text", false, "Name des Rechnungsempfängers, nicht der Aussteller"),
 		sf("rechnungsnummer", "Rechnungsnummer", "text", false, "Rechnungsnummer, nicht die Kunden- oder Bestellnummer"),
 		sf("datum", "Datum", "datum", true, "Rechnungs- bzw. Belegdatum"),
+		sf("faellig_am", "Fällig am", "datum", false, "Fälligkeitsdatum der Zahlung, nicht das Rechnungsdatum"),
+		sf("leistungszeitraum", "Leistungszeitraum", "text", false, "Leistungszeitraum oder Lieferdatum, wie auf der Rechnung angegeben"),
 		sf("netto", "Netto", "betrag", false, "Nettobetrag ohne Steuer"),
 		sf("ust", "Umsatzsteuer", "betrag", false, "Umsatzsteuerbetrag"),
+		sf("steuersatz", "Steuersatz", "text", false, "Steuersatz oder Sätze, zum Beispiel 20 % oder 19 % / 7 %"),
 		sf("brutto", "Brutto", "betrag", true, "Endbetrag brutto inkl. Steuer"),
 		sf("waehrung", "Währung", "text", false, "Währung des Endbetrags, zum Beispiel EUR"),
-		sf("uid", "UID-Nummer", "text", false, "UID oder USt-IdNr. des Ausstellers"),
+		sf("zahlungsart", "Zahlungsart", "text", false, "Zahlungsart, zum Beispiel Überweisung, Karte oder Bar"),
+		sf("skonto", "Skonto", "text", false, "Skonto, falls angegeben, zum Beispiel 2 % innerhalb von 10 Tagen"),
 		sf("iban", "IBAN", "text", false, "IBAN des Ausstellers"),
+		sf("bic", "BIC", "text", false, "BIC oder SWIFT des Ausstellers"),
+		sf("uid", "UID-Nummer", "text", false, "UID oder USt-IdNr. des Ausstellers"),
+		sf("bestellnummer", "Bestellnummer", "text", false, "Bestellnummer oder Auftragsnummer, nicht die Rechnungsnummer"),
+		sf("kundennummer", "Kundennummer", "text", false, "Kundennummer beim Aussteller, nicht die Rechnungsnummer"),
+		sf("kategorie", "Kategorie", "text", false, "Art der Rechnung, zum Beispiel Material, Dienstleistung, IT, Reise, Miete, Energie oder Büro"),
+		sf("positionen", "Positionen", "text", false, "Alle einzelnen Rechnungspositionen, je eine pro Zeile: Menge x Bezeichnung = Betrag"),
 	}},
 	{"kassenbon", "Kassenbon", []SchemaField{
 		sf("haendler", "Händler", "text", true, "Name des Geschäfts, nicht der Karteninhaber"),
-		sf("datum", "Datum", "datum", true, "Rechnungs- bzw. Belegdatum"),
+		sf("filiale_adresse", "Filialadresse", "text", false, "Adresse der Filiale oder des Geschäfts auf dem Bon"),
+		sf("datum", "Datum", "datum", true, "Datum auf dem Kassenbon"),
 		sf("uhrzeit", "Uhrzeit", "text", false, "Uhrzeit auf dem Bon"),
-		sf("brutto", "Brutto", "betrag", true, "Endbetrag brutto inkl. Steuer"),
+		sf("netto", "Netto", "betrag", false, "Nettobetrag ohne Steuer, falls ausgewiesen"),
+		sf("ust", "Umsatzsteuer", "betrag", false, "Ausgewiesener Steuerbetrag"),
+		sf("steuersatz", "Steuersatz", "text", false, "Steuersatz oder Sätze, zum Beispiel 20 % oder 10 % / 20 %"),
+		sf("brutto", "Brutto", "betrag", true, "Endbetrag brutto inkl. Steuer, Summe des Bons"),
 		sf("waehrung", "Währung", "text", false, "Währung des Endbetrags, zum Beispiel EUR"),
 		sf("zahlungsart", "Zahlungsart", "text", false, "Bar, Karte oder andere Zahlungsart"),
+		sf("trinkgeld", "Trinkgeld", "betrag", false, "Trinkgeld, falls auf dem Bon ausgewiesen"),
+		sf("bon_nummer", "Bonnummer", "text", false, "Bonnummer oder Belegnummer, nicht die Kartennummer"),
+		sf("uid", "UID-Nummer", "text", false, "UID oder USt-IdNr. des Händlers"),
+		sf("kategorie", "Kategorie", "text", false, "Art des Einkaufs, zum Beispiel Lebensmittel, Gastronomie, Tanken, Büro, Drogerie oder Transport"),
+		sf("positionen", "Positionen", "text", false, "Alle einzelnen Artikel/Positionen auf dem Kassenbon, je eine pro Zeile: Menge x Artikel = Preis"),
 	}},
 	{"brief", "Brief", []SchemaField{
 		sf("absender", "Absender", "text", false, "Absender des Schreibens, nicht der Empfänger"),
+		sf("absender_adresse", "Absenderadresse", "text", false, "Anschrift des Absenders"),
+		sf("empfaenger", "Empfänger", "text", false, "Name des Empfängers, nicht der Absender"),
 		sf("datum", "Datum", "datum", false, "Briefdatum"),
 		sf("betreff", "Betreff", "text", false, "Betreffzeile des Schreibens"),
+		sf("aktenzeichen", "Aktenzeichen", "text", false, "Aktenzeichen, Geschäftszeichen oder Referenz des Schreibens"),
+		sf("ansprechpartner", "Ansprechpartner", "text", false, "Genannter Ansprechpartner oder Sachbearbeiter"),
+		sf("kontakt", "Kontakt", "text", false, "Telefonnummer oder E-Mail-Adresse für Rückfragen"),
 		sf("frist", "Frist", "text", false, "Genannte Frist oder Termin, falls vorhanden"),
+		sf("zusammenfassung", "Zusammenfassung", "text", false, "Worum es in dem Schreiben geht, in ein bis zwei Sätzen"),
 	}},
 	{"sonstiges", "Sonstiges", []SchemaField{
 		sf("titel", "Titel", "text", false, "Titel oder Überschrift des Dokuments"),
+		sf("dokumentart", "Dokumentart", "text", false, "Art des Dokuments, zum Beispiel Angebot, Lieferschein, Vertrag, Formular, Ausweis oder Protokoll"),
+		sf("aussteller", "Aussteller", "text", false, "Aussteller oder Absender, nicht der Empfänger"),
+		sf("empfaenger", "Empfänger", "text", false, "Empfänger des Dokuments, falls genannt"),
 		sf("datum", "Datum", "datum", false, "Datum auf dem Dokument"),
+		sf("referenznummer", "Referenznummer", "text", false, "Wichtigste Referenz-, Vorgangs- oder Belegnummer"),
+		sf("betrag", "Betrag", "betrag", false, "Genannter Betrag, falls das Dokument einen hat"),
+		sf("waehrung", "Währung", "text", false, "Währung des Betrags, zum Beispiel EUR"),
 		sf("zusammenfassung", "Zusammenfassung", "text", false, "Kurze Zusammenfassung des Inhalts in ein bis zwei Sätzen"),
+		sf("weitere_angaben", "Weitere Angaben", "text", false, "Alle weiteren wichtigen Kennzahlen, Nummern, Namen oder Bedingungen auf dem Dokument"),
 	}},
 }
 
+// seedUpgradeReason steht an jeder Schemafassung, die fehlende Startfelder nachzieht.
+const seedUpgradeReason = "Schema um erweiterte Felder und Einzelpositionen ergänzt."
+
 func (s *Store) seed() error {
-	return s.write(context.Background(), func(tx *sql.Tx) error {
+	if err := s.write(context.Background(), func(tx *sql.Tx) error {
 		var n int
 		if err := tx.QueryRow(`SELECT COUNT(*) FROM doc_types`).Scan(&n); err != nil {
 			return err
@@ -409,5 +446,49 @@ func (s *Store) seed() error {
 			}
 		}
 		return nil
-	})
+	}); err != nil {
+		return err
+	}
+	return s.upgradeSeedSchemas()
+}
+
+// upgradeSeedSchemas hängt fehlende Startfelder an bestehende Typen an.
+// Ein zweiter Start, bei dem nichts fehlt, schreibt keine neue Fassung.
+func (s *Store) upgradeSeedSchemas() error {
+	for _, t := range seedTypes {
+		var n int
+		if err := s.db.QueryRow(`SELECT COUNT(*) FROM doc_types WHERE id = ?`, t.id).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
+			continue
+		}
+		sc, err := s.GetSchema(t.id, 0)
+		if err != nil {
+			return err
+		}
+		have := map[string]bool{}
+		for _, f := range sc.Fields {
+			have[f.Key] = true
+		}
+		var missing []SchemaField
+		for _, f := range t.fields {
+			if !have[f.Key] {
+				missing = append(missing, f)
+			}
+		}
+		if len(missing) == 0 {
+			continue
+		}
+		fields := append([]SchemaField{}, sc.Fields...)
+		migration := make([]MigrationStep, 0, len(missing))
+		for _, f := range missing {
+			fields = append(fields, f)
+			migration = append(migration, MigrationStep{Op: "add", Key: f.Key})
+		}
+		if _, err := s.ChangeSchema(context.Background(), SystemActor, t.id, fields, migration, seedUpgradeReason); err != nil {
+			return err
+		}
+	}
+	return nil
 }
