@@ -2,26 +2,34 @@
 
 Gepflegt vom Koordinator K0. Fragen an einen anderen Thread gehen direkt per `t3_thread_send` an dessen ID. Schnittstellenwünsche gehen an K0.
 
-| Kürzel | Aufgabe | Thread-ID | Stand |
+**Modellregel:** Leitungen laufen auf Claude Opus 5.5. Arbeiter laufen überwiegend auf Gemini 4 Neon, daneben auf Claude Sonnet 5.5, jeweils über die Anbieter `antigravity` und `antigravity_2`. Grok Build übernimmt Bauaufgaben, sobald es angemeldet ist. Kein Fable.
+
+## Aktiv
+
+| Kürzel | Aufgabe | Modell | Thread-ID | Stand |
+| --- | --- | --- | --- | --- |
+| K0 | Koordinator | Opus | `mcp:a60a754b-04c8-41da-acfd-ade196f9df20` | läuft |
+| B0 | Backend-Leitung: Wissensbasis `kb/`, App, Agenten, Export, Deployment-Dateien | Opus | `mcp:4d26e98d-d8d7-44ff-8dff-c165ae8ec6ad` | gestartet 13:14 |
+| W0 | Workflow-Leitung: Format, Engine, Bausteine, Bildverarbeitung, Liquid | Opus | `mcp:a5243ae9-91a0-438d-aa35-4688ca1ed89d` | gestartet 13:14 |
+| F0 | Frontend-Leitung: `web/` | Opus | `mcp:08d36724-80e0-4320-a2fb-ec2d58511347` | gestartet 13:14 |
+| O1 | Deployment | – | – | ab 15:30 |
+| P1 | Screenshots, Video, Kurzpräsentation | – | – | ab 16:15 |
+
+Arbeiter trägt jede Leitung hier selbst nach (Kürzel, Aufgabe, Modell, Stand).
+
+## Abgeschlossen
+
+| Kürzel | Aufgabe | Modell | Ergebnis |
 | --- | --- | --- | --- |
-| K0 | Koordinator | `mcp:a60a754b-04c8-41da-acfd-ade196f9df20` | läuft |
-| R1 | Markt- und Markenanalyse | `mcp:d3e82f89-595a-4648-8708-85b7a5639f94` | fertig |
-| R2 | Skill-Suche Design und Branding | `mcp:3a0f3589-e73e-4c33-9c7b-96a83d485c48` | fertig |
-| R3 | Workflow-Format und Bausteine | `mcp:d2dea0a6-719f-4621-89ed-9cfa16bbcf66` | fertig |
-| R4 | Speicher und Datenbank der Wissensbasis | `mcp:b862b435-77fb-45fd-b3f5-21229ed196fa` | fertig |
-| R5 | Agenten und Dokumenten-Chat | `mcp:5012d7ba-8077-4bdc-9ef9-85f411b0e461` | fertig |
-| R6 | Bildmodell und Bildverarbeitung | `mcp:04ecd921-0ece-4f3c-857e-3e73ac804593` | fertig |
-| D1 | Design und Branding | `mcp:5a1e7ae8-f9d2-44e1-9a5f-3ca4f18513c2` | gestartet 12:52 |
-| B0 | Backend-Leitung (Wissensbasis, App, Agenten) | `mcp:7d133da3-3ddc-444f-bc18-de842d05695f` | gestartet 12:58 |
-| W0 | Workflow-Leitung (Format, Engine, Bausteine, Bildverarbeitung) | `mcp:700a06e4-7fc0-4781-8b8b-f7eeb496d817` | gestartet 12:58 |
-| F0 | Frontend-Leitung | `mcp:3b22237b-385c-47cf-ab7a-e583118d98ec` | gestartet 12:58 |
-| O1 | Deployment | – | ab 15:30 |
-| P1 | Screenshots, Video, Kurzpräsentation | – | ab 16:15 |
-| B1 | Wissensbasis-Dienst `kb/` (REST, Hash-Kette, MCP, Dockerfile), unter B0 | `thread:delegated-task:command%3Amcp%3A3541b42a-dbe9-4c83-ad5a-14ab36ad9e0c%3Adelegate-task%3A165d75f7-e651-4baf-9ed5-cfd9b8a6240a` | gestartet 13:05 |
-| B2 | Agenten `app/internal/llm`, `app/internal/agent`, unter B0 | `thread:delegated-task:command%3Amcp%3A3541b42a-dbe9-4c83-ad5a-14ab36ad9e0c%3Adelegate-task%3Abea430ac-9cd3-4273-9686-a010e530364b` | gestartet 13:05 |
-| B3 | Export `app/internal/export`, unter B0 | `thread:delegated-task:command%3Amcp%3A3541b42a-dbe9-4c83-ad5a-14ab36ad9e0c%3Adelegate-task%3Acb2bcc35-3187-49a2-8622-bb1b5a1f6fa4` | gestartet 13:05 |
-| W1 | Bildverarbeitung (`app/internal/imaging`) und Liquid-Anbindung (`app/internal/vision`), Unter-Thread von W0 | `thread:delegated-task:command%3Amcp%3A775ca7ca-bced-4733-915c-4fab3c51b09f%3Adelegate-task%3A676e4155-5bae-4738-abe4-105471c84841` | gestartet 13:04 |
-| N1 | Gegenprüfung von Plan und Vertrag durch Gemini 4 Neon | delegiert von K0 | gestartet 13:01 |
-| F1 | Frontend: Seite Workflows (Graph, Änderungsverlauf, Vorschläge), `web/src/pages/workflows/` | `mcp:df595a58-6998-4bdc-8e87-e1d83343191f` | gestartet 13:10 von F0 |
-| F2 | Frontend: Wissensbasis, Datenbank, Export, `web/src/pages/{wissensbasis,datenbank,export}/` | `mcp:3d80e885-897a-448c-907d-ece54d473cc0` | gestartet 13:10 von F0 |
-| F3 | Frontend: Protokoll, Agenten, Chat, `web/src/pages/{protokoll,agenten,chat}/` | `mcp:9f6f229f-2437-4373-a4cf-86a245aa5b0a` | gestartet 13:10 von F0 |
+| R1 | Markt- und Markenanalyse | Fable | `docs/research/R1-markt-marke.md` |
+| R2 | Skill-Suche Design und Branding | Fable | `docs/research/R2-skills.md` |
+| R3 | Workflow-Format und Bausteine | Fable | `docs/research/R3-workflow-format.md` |
+| R4 | Speicher und Datenbank der Wissensbasis | Fable | `docs/research/R4-speicher.md` |
+| R5 | Agenten und Dokumenten-Chat | Fable | `docs/research/R5-agenten-chat.md` |
+| R6 | Bildmodell und Bildverarbeitung | Fable | `docs/research/R6-bildmodell.md` |
+| D1 | Design und Branding | Fable | `brand/`, `favicon.*` |
+| N1 | Gegenprüfung von Plan und Vertrag | Gemini 4 Neon | `docs/reviews/N1-vertrag.md` |
+
+## Angehalten um 13:12 (Modellwechsel)
+
+Die ersten Bau-Threads liefen auf Fable und wurden durch die Leitungen oben ersetzt. Ihr Stand ist im Repo: B0 alt (`mcp:7d133da3-3ddc-444f-bc18-de842d05695f`) mit B1 bis B3, W0 alt (`mcp:700a06e4-7fc0-4781-8b8b-f7eeb496d817`) mit W1, F0 alt (`mcp:3b22237b-385c-47cf-ab7a-e583118d98ec`) mit F1 bis F3. Nicht mehr anschreiben.
