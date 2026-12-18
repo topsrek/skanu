@@ -89,7 +89,11 @@ export default function Workflows() {
   const id = pfadId ?? liste.daten?.find((w) => w.id === "rechnung")?.id ?? liste.daten?.[0]?.id;
   const kurz = liste.daten?.find((w) => w.id === id);
 
-  const fassungen = useAbfrage(() => (id ? api.workflowFassungen(id) : null), [id]);
+  const fassungen = useAbfrage(
+    () => (id ? api.workflowFassungen(id).then((versions) => ({ workflowId: id, versions })) : null),
+    [id],
+  );
+  const fassungenListe = fassungen.daten && fassungen.daten.workflowId === id ? fassungen.daten.versions : undefined;
   const vorschlaege = useAbfrage(
     () => api.vorschlaege({ status: "offen", kind: "workflow" }).catch(() => [] as Proposal[]), // fehlt der Endpunkt noch, bleibt die Liste leer
     [],
@@ -115,9 +119,9 @@ export default function Workflows() {
     setFrisch(null);
   }, [id]);
 
-  const aktuell = fassungen.daten?.[0]?.version ?? kurz?.version;
+  const aktuell = fassungenListe?.[0]?.version ?? kurz?.version;
   const gezeigtV = gezeigt ?? aktuell;
-  const gezeigteFassung = fassungen.daten?.find((f) => f.version === gezeigtV);
+  const gezeigteFassung = fassungenListe?.find((f) => f.version === gezeigtV);
   const vergleichV: number | null = useMemo(() => {
     if (vergleich === "keine" || gezeigtV === undefined) return null;
     if (typeof vergleich === "number") return vergleich === gezeigtV ? null : vergleich;
@@ -339,7 +343,7 @@ export default function Workflows() {
 
   const gewaehlterKnoten = gewaehlt ? bild?.nodes.find((n) => n.id === gewaehlt) : undefined;
   const istAktuell = gezeigtV === aktuell;
-  const andereFassungen = (fassungen.daten ?? []).filter((f) => f.version !== gezeigtV);
+  const andereFassungen = (fassungenListe ?? []).filter((f) => f.version !== gezeigtV);
 
   return (
     <Seite titel="Workflows" text="Jede Fassung ist nachlesbar: wer sie geändert hat, warum, und was sich im Graphen unterscheidet." fest>
@@ -504,9 +508,9 @@ export default function Workflows() {
           <section className="wf-abschnitt">
             <h2 className="wf-abschnitt-titel">Änderungsverlauf</h2>
             {fassungen.fehler ? <Fehler text={fassungen.fehler} /> : null}
-            {!fassungen.daten && fassungen.laedt ? <Laedt text="Verlauf wird geladen" /> : null}
+            {!fassungenListe && fassungen.laedt ? <Laedt text="Verlauf wird geladen" /> : null}
             <ol className="wf-verlauf">
-              {(fassungen.daten ?? []).map((f) => (
+              {(fassungenListe ?? []).map((f) => (
                 <Fassung
                   key={f.version}
                   f={f}

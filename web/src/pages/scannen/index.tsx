@@ -7,12 +7,13 @@ import { Seite } from "@/components/Layout";
 import { Fehler, Laedt, Passermarken, Sicherheit, StatusMarke, Zeit } from "@/components/bausteine";
 import { useAbfrage, meldung } from "@/lib/abfrage";
 import { frageFelder } from "@/lib/felder";
-import { GRUND_NAMEN, bausteinName, dauer, doktyp, feldName, feldwert, feldwertRoh, prozent } from "@/lib/format";
+import { GRUND_NAMEN, bausteinName, dauer, doktyp, feldName, feldwert, feldwertEingabe, feldwertRoh, prozent } from "@/lib/format";
 import { bilderAus, knotenFolge, offeneFrage, useLaeufe, type LaufBild } from "./laeufe";
 import "./scannen.css";
 
 const ERLAUBT = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
 const ENDUNGEN = /\.(jpe?g|png|webp|pdf)$/i;
+const QUALITAET_GRUENDE = new Set(["unscharf", "abgeschnitten", "kein_dokument"]);
 
 export default function Scannen() {
   const { laeufe, laedt, fehler, anlegen, beantwortet } = useLaeufe();
@@ -33,10 +34,25 @@ export default function Scannen() {
         if (alle.length) setMeld("Angenommen werden JPEG, PNG, WebP und PDF.");
         return;
       }
-      setMeld(alle.length > dateien.length ? `${alle.length - dateien.length} Datei(en) übersprungen: nur JPEG, PNG, WebP und PDF.` : undefined);
+      const hinweise: string[] = [];
+      if (alle.length > dateien.length) {
+        hinweise.push(`${alle.length - dateien.length} Datei(en) übersprungen: nur JPEG, PNG, WebP und PDF.`);
+      }
+      setMeld(hinweise.length ? hinweise.join(" ") : undefined);
       setSendet(true);
       try {
-        anlegen(await api.scan(dateien, typVorgabe || undefined));
+        const ergebnis = await api.scan(dateien, typVorgabe || undefined);
+        const gestartet = ergebnis.filter((r) => !!r.id);
+        const fehlgeschlagen = ergebnis.filter((r) => !r.id || r.error);
+        if (gestartet.length) anlegen(gestartet);
+        if (fehlgeschlagen.length) {
+          hinweise.push(
+            fehlgeschlagen
+              .map((r) => `${r.fileName || "Datei"}: ${r.error || "Hochladen fehlgeschlagen."}`)
+              .join(" · "),
+          );
+          setMeld(hinweise.join(" "));
+        }
       } catch (f) {
         setMeld(`Hochladen fehlgeschlagen: ${meldung(f)}`);
       } finally {
@@ -55,7 +71,9 @@ export default function Scannen() {
       setZieht(true);
     },
     onDragOver: (e: DragEvent) => {
-      if (e.dataTransfer.types.includes("Files")) e.preventDefault();
+      if (!e.dataTransfer.types.includes("Files")) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
     },
     onDragLeave: () => {
       tiefe.current = Math.max(0, tiefe.current - 1);
@@ -291,13 +309,15 @@ function schemaLaden(typ: string) {
 
 function Rueckfrage(p: { erste: boolean; lauf: Run; nodeId: string; typen: KbTyp[]; beiAntwort: () => void; beiBild: (b: { url: string; titel: string }) => void }) {
   const frage = p.lauf.nodes[p.nodeId].question!;
-  const felder = useMemo(() => frageFelder(frage.fields), [frage.fields]);
+  const qualitaetsFrage = !!frage.reason && QUALITAET_GRUENDE.has(frage.reason);
+  const felder = useMemo(() => (qualitaetsFrage ? [] : frageFelder(frage.fields)), [frage.fields, qualitaetsFrage]);
   const typFrage = frage.reason === "typ_unbekannt" || p.nodeId === "vorstufe";
   const [typ, setTyp] = useState(p.lauf.docType ?? "");
   const [schema, setSchema] = useState<KbSchema>();
   const [werte, setWerte] = useState<Record<string, string>>({});
   const [notiz, setNotiz] = useState("");
   const [sendet, setSendet] = useState(false);
+  const sendetRef = useRef(false);
   const [fehler, setFehler] = useState<string>();
 
   const schemaTyp = typ || p.lauf.docType;
@@ -312,16 +332,18 @@ function Rueckfrage(p: { erste: boolean; lauf: Run; nodeId: string; typen: KbTyp
 
   const beschreibung = (key: string) => schema?.fields.find((f) => f.key === key);
   useEffect(() => {
-    // Vorbelegung in deutscher Schreibweise, sobald das Schema den Datentyp kennt.
+    // Vorbelegung in deutscher Schreibweise ohne Tausendertrenner, sobald das Schema den Datentyp kennt.
     setWerte((alt) => {
       const neu: Record<string, string> = {};
-      for (const f of felder) neu[f.key] = alt[f.key] ?? (f.value ? feldwert(f.value, f.datatype ?? beschreibung(f.key)?.datatype) : "");
+      for (const f of felder) neu[f.key] = alt[f.key] ?? (f.value ? feldwertEingabe(f.value, f.datatype ?? beschreibung(f.key)?.datatype) : "");
       return neu;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [felder, schema]);
 
   async function senden(aktion: "weiter" | "verwerfen") {
+    if (sendet || sendetRef.current) return;
+    sendetRef.current = true;
     setSendet(true);
     setFehler(undefined);
     const antwort: Answer = { action: aktion };
@@ -335,6 +357,7 @@ function Rueckfrage(p: { erste: boolean; lauf: Run; nodeId: string; typen: KbTyp
       p.beiAntwort();
     } catch (f) {
       setFehler(meldung(f));
+      sendetRef.current = false;
       setSendet(false);
     }
   }
@@ -346,7 +369,7 @@ function Rueckfrage(p: { erste: boolean; lauf: Run; nodeId: string; typen: KbTyp
       className="sc-frage"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!fehltTyp) void senden("weiter");
+        if (!fehltTyp && !sendet && !sendetRef.current) void senden("weiter");
       }}
     >
       {bild ? (
@@ -378,8 +401,10 @@ function Rueckfrage(p: { erste: boolean; lauf: Run; nodeId: string; typen: KbTyp
 
         {felder.length ? (
           <div className="sc-felder">
-            {felder.map((f, i) => {
+            {felder.map((f) => {
               const b = beschreibung(f.key);
+              const gelesen = f.value ? feldwert(f.value, f.datatype ?? b?.datatype) : "";
+              const sicherheit = typeof f.confidence === "number" ? ` · Sicherheit ${prozent(f.confidence)}` : "";
               return (
                 <label key={f.key} className="sc-feld">
                   <span className="feldname">
@@ -392,11 +417,13 @@ function Rueckfrage(p: { erste: boolean; lauf: Run; nodeId: string; typen: KbTyp
                     onChange={(e) => setWerte((w) => ({ ...w, [f.key]: e.target.value }))}
                     placeholder={(f.datatype ?? b?.datatype) === "datum" ? "TT.MM.JJJJ" : (f.datatype ?? b?.datatype) === "betrag" ? "0,00" : ""}
                   />
-                  <span className="sc-feld-gelesen winzig schwach">
+                  <span className="sc-feld-gelesen winzig schwach" title={f.value ? `gelesen: ${gelesen}${sicherheit}` : undefined}>
                     {f.value ? (
                       <>
-                        gelesen: <span className="daten">{feldwert(f.value, f.datatype ?? b?.datatype)}</span>
-                        {typeof f.confidence === "number" ? ` · Sicherheit ${prozent(f.confidence)}` : ""}
+                        <span className="sc-feld-gelesen-wert">
+                          gelesen: <span className="daten">{gelesen}</span>
+                        </span>
+                        {sicherheit ? <span className="sc-feld-gelesen-sicher">{sicherheit}</span> : null}
                       </>
                     ) : (
                       "nicht gefunden"

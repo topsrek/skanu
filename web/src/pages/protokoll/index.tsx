@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { AlertTriangle, ChevronDown, ChevronRight, Link2, LoaderCircle, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { api } from "@/api/client";
-import type { LogEntry, LogVerify } from "@/api/types";
+import type { LogEntry, LogKetteStand, LogVerify } from "@/api/types";
 import { Seite } from "@/components/Layout";
 import { Fehler, Laedt, Leer, UrheberMarke, VorherNachherListe, Zeit } from "@/components/bausteine";
 import { meldung } from "@/lib/abfrage";
@@ -65,7 +65,7 @@ function Kette() {
   }, []);
   useEffect(pruefen, [pruefen]);
 
-  const zeile = (name: string, k: { ok: boolean; entries: number; head?: string }, zusatz?: string) => (
+  const zeile = (name: string, k: LogKetteStand, zusatz?: string) => (
     <div className={`pr-kette-zeile${k.ok ? "" : " pr-kette-bruch"}`} role={k.ok ? undefined : "alert"}>
       {k.ok ? <ShieldCheck aria-hidden="true" /> : <AlertTriangle aria-hidden="true" />}
       <span>
@@ -80,6 +80,15 @@ function Kette() {
       </span>
     </div>
   );
+
+  const kbFehlerText = stand?.error
+    ? typeof stand.error === "string"
+      ? stand.error
+      : stand.error.message || "Die Wissensbasis ist nicht erreichbar."
+    : undefined;
+  const kbStand: LogKetteStand | undefined = stand && !stand.error ? (stand.kb ?? stand) : undefined;
+  const kbBadSeq = kbStand ? (kbStand.first_bad_seq ?? kbStand.firstBadSeq ?? stand?.first_bad_seq ?? stand?.firstBadSeq) : undefined;
+  const appBadSeq = stand?.app ? (stand.app.first_bad_seq ?? stand.app.firstBadSeq) : undefined;
 
   return (
     <section className="pr-kette" aria-label="Hash-Kette">
@@ -98,12 +107,35 @@ function Kette() {
           </div>
         ) : (
           <>
-            {zeile(
-              "Kette der Wissensbasis",
-              stand,
-              [stand.firstBadSeq ? `Erster Bruch bei Eintrag ${stand.firstBadSeq}.` : "", stand.message ?? ""].filter(Boolean).join(" "),
-            )}
-            {stand.app ? zeile("Kette der App", stand.app) : null}
+            {kbFehlerText ? (
+              <div className="pr-kette-zeile pr-kette-bruch" role="alert">
+                <AlertTriangle aria-hidden="true" />
+                <span>
+                  <strong>Wissensbasis nicht prüfbar:</strong> {kbFehlerText}
+                </span>
+              </div>
+            ) : kbStand ? (
+              zeile(
+                "Kette der Wissensbasis",
+                kbStand,
+                [kbBadSeq ? `Erster Bruch bei Eintrag ${kbBadSeq}.` : "", kbStand.message ?? stand.message ?? ""].filter(Boolean).join(" "),
+              )
+            ) : null}
+            {stand.notedHead && !stand.notedHead.ok ? (
+              <div className="pr-kette-zeile pr-kette-bruch" role="alert">
+                <AlertTriangle aria-hidden="true" />
+                <span>
+                  <strong>Fehler: Gemerkter Kopf-Hash der Wissensbasis fehlt.</strong> Eintrag {stand.notedHead.seq} ({hashKurz(stand.notedHead.hash)}) stimmt nicht mehr mit dem zuletzt von der App gemerkten Stand überein.
+                </span>
+              </div>
+            ) : null}
+            {stand.app
+              ? zeile(
+                  "Kette der App",
+                  stand.app,
+                  [appBadSeq ? `Erster Bruch bei Eintrag ${appBadSeq}.` : "", stand.app.message ?? ""].filter(Boolean).join(" "),
+                )
+              : null}
           </>
         )}
         <p className="pr-kette-text">
@@ -260,6 +292,7 @@ export default function Protokoll() {
   const [laedt, setLaedt] = useState(true);
   const [laedtMehr, setLaedtMehr] = useState(false);
   const [fehler, setFehler] = useState<string | undefined>();
+  const [warnung, setWarnung] = useState<string | undefined>();
   const [mehr, setMehr] = useState(false);
   const [offen, setOffen] = useState<Set<string>>(() => new Set(zielId ? [zielId] : []));
   const [neue, setNeue] = useState<Set<string>>(new Set());
@@ -274,7 +307,7 @@ export default function Protokoll() {
   const holen = useCallback(
     (before?: string) =>
       api
-        .protokoll({
+        .protokollSeite({
           source: quelle,
           actor: urheberVorsilbe ? undefined : wer || undefined,
           action: aktion || undefined,
@@ -283,7 +316,11 @@ export default function Protokoll() {
           before,
           limit: SEITENGROESSE,
         })
-        .then((liste) => ({ liste: urheberVorsilbe ? liste.filter((e) => (e.actor ?? "").startsWith(wer)) : liste, voll: liste.length >= SEITENGROESSE })),
+        .then((seite) => ({
+          liste: urheberVorsilbe ? seite.entries.filter((e) => (e.actor ?? "").startsWith(wer)) : seite.entries,
+          voll: seite.entries.length >= SEITENGROESSE,
+          warning: seite.warning,
+        })),
     [quelle, wer, aktion, gegenstand, suche, urheberVorsilbe],
   );
 
@@ -292,11 +329,12 @@ export default function Protokoll() {
     let aktuell = true;
     setLaedt(true);
     holen().then(
-      ({ liste, voll }) => {
+      ({ liste, voll, warning }) => {
         if (!aktuell) return;
         bekannt.current = new Set(liste.map((e) => e.id));
         setEintraege(liste);
         setMehr(voll);
+        setWarnung(warning);
         setFehler(undefined);
         setLaedt(false);
       },
@@ -316,8 +354,9 @@ export default function Protokoll() {
   const nachladen = useCallback(() => {
     const schluessel = schluesselRef.current;
     holen().then(
-      ({ liste }) => {
+      ({ liste, warning }) => {
         if (schluessel !== schluesselRef.current) return;
+        setWarnung(warning);
         const frisch = liste.filter((e) => !bekannt.current.has(e.id));
         if (!frisch.length) return;
         frisch.forEach((e) => bekannt.current.add(e.id));
@@ -488,6 +527,12 @@ export default function Protokoll() {
         </form>
 
         {fehler ? <Fehler text={`Das Protokoll ließ sich nicht laden. ${fehler}`} /> : null}
+        {warnung ? (
+          <div className="hinweis hinweis-warnung" role="status">
+            <AlertTriangle aria-hidden="true" />
+            <div>{warnung}</div>
+          </div>
+        ) : null}
         {gesucht === "fehlt" ? (
           <Fehler>
             Der Eintrag <code>{zielId}</code> wurde nicht gefunden.

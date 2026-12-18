@@ -23,6 +23,13 @@ function einFeld(key: string, v: any): FrageFeld {
   };
 }
 
+function istFeldWert(v: unknown): boolean {
+  if (v === null || v === undefined || typeof v !== "object") return true;
+  if (Array.isArray(v)) return false;
+  const obj = v as Record<string, unknown>;
+  return "value" in obj || "datatype" in obj || "required" in obj;
+}
+
 /**
  * Angenommen werden: Liste von Schlüsseln, Liste von {key,value,…}, {fields:{…}} (R3 `felder`-Wert),
  * Abbildung Schlüssel → Wert oder Schlüssel → {value, confidence}.
@@ -41,7 +48,7 @@ export function frageFelder(roh: unknown): FrageFeld[] {
     const o = roh as Record<string, any>;
     if (o.fields && typeof o.fields === "object") return frageFelder(o.fields);
     return Object.entries(o)
-      .filter(([k]) => k !== "confidence" && !k.startsWith("_"))
+      .filter(([k, v]) => k !== "confidence" && !k.startsWith("_") && istFeldWert(v))
       .map(([k, v]) => einFeld(k, v));
   }
   return [];

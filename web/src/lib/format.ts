@@ -1,18 +1,28 @@
 // Deutsche Schreibweise: Dezimalkomma, TT.MM.JJJJ. Werte kommen maschinenlesbar ("148.80", "2026-12-11").
 
 const zahl2 = new Intl.NumberFormat("de-AT", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const zahl2OhneGruppe = new Intl.NumberFormat("de-AT", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
 const zahlFrei = new Intl.NumberFormat("de-AT", { maximumFractionDigits: 3 });
+const zahlFreiOhneGruppe = new Intl.NumberFormat("de-AT", { maximumFractionDigits: 3, useGrouping: false });
+
+function zahlParsen(wert: string | number): number {
+  if (typeof wert === "number") return wert;
+  const s = String(wert).trim();
+  if (!s) return Number.NaN;
+  if (s.includes(",")) return Number(s.replace(/[\s\u00A0\u202F.]/g, "").replace(",", "."));
+  return Number(s.replace(/[\s\u00A0\u202F]/g, ""));
+}
 
 export function betrag(wert: string | number | null | undefined, waehrung?: string): string {
   if (wert === null || wert === undefined || wert === "") return "–";
-  const n = typeof wert === "number" ? wert : Number(String(wert).replace(",", "."));
+  const n = zahlParsen(wert);
   if (!Number.isFinite(n)) return String(wert);
   return zahl2.format(n) + (waehrung ? ` ${waehrung === "EUR" ? "€" : waehrung}` : "");
 }
 
 export function zahl(wert: number | string | null | undefined): string {
   if (wert === null || wert === undefined || wert === "") return "–";
-  const n = typeof wert === "number" ? wert : Number(wert);
+  const n = zahlParsen(wert);
   return Number.isFinite(n) ? zahlFrei.format(n) : String(wert);
 }
 
@@ -75,13 +85,38 @@ export function feldwert(wert: unknown, datentyp?: string): string {
   return s;
 }
 
-/** Eingabe des Nutzers ("118,40", "11.12.2026") zurück in die maschinenlesbare Form. */
+/** Feldwert zum Vorbelegen von Eingabefeldern: deutsches Format ohne Tausendertrenner. */
+export function feldwertEingabe(wert: unknown, datentyp?: string): string {
+  if (wert === null || wert === undefined || wert === "") return "";
+  const s = typeof wert === "string" ? wert : typeof wert === "number" ? String(wert) : JSON.stringify(wert);
+  if (datentyp === "betrag") {
+    const n = zahlParsen(s);
+    return Number.isFinite(n) ? zahl2OhneGruppe.format(n) : s;
+  }
+  if (datentyp === "zahl") {
+    const n = zahlParsen(s);
+    return Number.isFinite(n) ? zahlFreiOhneGruppe.format(n) : s;
+  }
+  if (datentyp === "datum" || /^\d{4}-\d{2}-\d{2}$/.test(s)) return datum(s);
+  if (!datentyp && /^-?\d+\.\d{2}$/.test(s)) {
+    const n = Number(s);
+    return Number.isFinite(n) ? zahl2OhneGruppe.format(n) : s;
+  }
+  return s;
+}
+
+/** Eingabe des Nutzers ("118,40", "1 234,56", "11.12.2026") zurück in die maschinenlesbare Form. */
 export function feldwertRoh(eingabe: string, datentyp?: string): string {
   const s = eingabe.trim();
   const d = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(s);
   if (d && datentyp !== "text") return `${d[3]}-${d[2].padStart(2, "0")}-${d[1].padStart(2, "0")}`;
-  if ((datentyp === "betrag" || datentyp === "zahl") && /^-?[\d.]*,\d+$/.test(s)) return s.replace(/\./g, "").replace(",", ".");
-  if (!datentyp && /^-?\d{1,3}(\.\d{3})*,\d{2}$/.test(s)) return s.replace(/\./g, "").replace(",", ".");
+  if (datentyp === "betrag" || datentyp === "zahl") {
+    if (/^-?[\d\s\u00A0\u202F.]*,\d+$/.test(s)) return s.replace(/[\s\u00A0\u202F.]/g, "").replace(",", ".");
+    if (/^-?\d{1,3}([\s\u00A0\u202F]\d{3})+$/.test(s)) return s.replace(/[\s\u00A0\u202F]/g, "");
+  }
+  if (!datentyp && /^-?(\d+|\d{1,3}([\s\u00A0\u202F.]\d{3})*),\d{2}$/.test(s)) {
+    return s.replace(/[\s\u00A0\u202F.]/g, "").replace(",", ".");
+  }
   return s;
 }
 
@@ -152,6 +187,8 @@ export const STATUS_NAMEN: Record<string, string> = {
   abgebrochen: "verworfen",
   offen: "offen",
   angenommen: "angenommen",
+  angewendet: "angewendet",
+  wartet_auf_bestaetigung: "wartet auf Bestätigung",
   abgelehnt: "abgelehnt",
   beantwortet: "beantwortet",
   entwurf: "Entwurf",

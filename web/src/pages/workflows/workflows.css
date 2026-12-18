@@ -151,18 +151,24 @@
   background: var(--farbe-flaeche-erhoben);
   pointer-events: none;
 }
-.wf-leinwand .react-flow__handle-right {
+.wf-leinwand .react-flow__handle-bottom {
   background: var(--farbe-text);
 }
 
 /* Kanten */
 .wf-leinwand .react-flow__edge.wf-kante .react-flow__edge-path {
   stroke: var(--farbe-linie-stark);
-  stroke-width: 1.25;
+  stroke-width: 1.5;
+}
+.wf-leinwand .react-flow__edge.wf-kante-fern .react-flow__edge-path {
+  stroke: var(--farbe-linie);
+  stroke-width: 1;
+  opacity: 0.65;
 }
 .wf-leinwand .react-flow__edge.wf-kante-neu .react-flow__edge-path {
   stroke: var(--farbe-signal);
   stroke-width: 2;
+  opacity: 1;
 }
 .wf-leinwand .react-flow__edge.wf-kante-entfernt .react-flow__edge-path {
   stroke: var(--farbe-text-schwach);
@@ -170,9 +176,10 @@
   opacity: 0.7;
 }
 .wf-leinwand .react-flow__edge.wf-kante-laeuft .react-flow__edge-path {
-  stroke: var(--farbe-text);
-  stroke-width: 1.75;
+  stroke: var(--farbe-signal);
+  stroke-width: 2;
   stroke-dasharray: 6 4;
+  opacity: 1;
   animation: wf-fliessen 0.6s linear infinite;
 }
 .wf-leinwand .react-flow__edge.wf-kante-tot .react-flow__edge-path {
@@ -187,7 +194,9 @@
 /* ---------- Knoten ---------- */
 .wf-knoten {
   position: relative;
-  width: 216px;
+  display: flex;
+  flex-direction: column;
+  width: 232px;
   height: 100%;
   border: var(--linie-fein) solid var(--farbe-linie-stark);
   border-radius: var(--radius-2);
@@ -204,10 +213,8 @@
   display: flex;
   align-items: center;
   gap: var(--abstand-2);
-  height: 48px;
+  height: 44px;
   padding: 0 var(--abstand-2) 0 var(--abstand-3);
-  border-bottom: var(--linie-fein) solid var(--farbe-linie);
-  border-radius: var(--radius-2) var(--radius-2) 0 0;
 }
 .wf-knoten-kopf > svg {
   width: 17px;
@@ -252,18 +259,30 @@
   background: var(--farbe-aktion);
   color: var(--farbe-aktion-text);
 }
-.wf-ports {
-  padding: 0 var(--abstand-3);
-}
-.wf-port-zeile {
+.wf-ports-band {
   display: flex;
-  justify-content: space-between;
+  justify-content: space-evenly;
   align-items: center;
-  gap: var(--abstand-2);
+  gap: var(--abstand-1);
   height: 22px;
+  padding: 0 var(--abstand-2);
   font-family: var(--schrift-daten);
   font-size: var(--schrift-groesse-xs);
-  color: var(--farbe-text-gedaempft);
+  color: var(--farbe-text-schwach);
+}
+.wf-ports-band > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+}
+.wf-ports-ein {
+  border-bottom: var(--linie-fein) solid var(--farbe-linie);
+}
+.wf-ports-aus {
+  border-top: var(--linie-fein) solid var(--farbe-linie);
+  margin-top: auto;
 }
 .wf-params {
   padding: 4px var(--abstand-3);
@@ -274,7 +293,7 @@
   justify-content: space-between;
   align-items: center;
   gap: var(--abstand-2);
-  height: 22px;
+  height: 20px;
   font-family: var(--schrift-daten);
   font-size: var(--schrift-groesse-xs);
 }
@@ -305,17 +324,17 @@
 .wf-zustand {
   display: flex;
   align-items: center;
-  height: 30px;
+  height: 28px;
   padding: 0 var(--abstand-3);
   border-top: var(--linie-fein) solid var(--farbe-linie);
 }
 
 /* Form je Bausteinart: Rand, Kopf und Linie statt Farbe */
 .wf-form-anfang {
-  border-left: 5px solid var(--farbe-text);
+  border-top: 4px solid var(--farbe-text);
 }
 .wf-form-ende {
-  border-right: 5px solid var(--farbe-text);
+  border-bottom: 4px solid var(--farbe-text);
 }
 .wf-form-modell .wf-knoten-kopf {
   background: var(--farbe-flaeche-vertieft);
@@ -368,20 +387,49 @@
 }
 
 /* Laufzustand */
+.wf-z-wartet {
+  border-color: var(--farbe-linie);
+  opacity: 0.78;
+}
+.wf-z-fertig {
+  border-color: var(--farbe-erfolg);
+}
+.wf-z-fertig .wf-zustand {
+  background: var(--farbe-erfolg-flaeche);
+}
 .wf-z-laeuft {
-  border-color: var(--farbe-text);
-  outline: var(--linie-fein) solid var(--farbe-text);
+  border-color: var(--farbe-signal);
+  outline: var(--linie-fein) solid var(--farbe-signal);
+  animation: wf-puls 1.8s var(--kurve-aus) infinite;
+}
+.wf-z-laeuft .wf-zustand {
+  background: var(--farbe-signal-flaeche);
+}
+@keyframes wf-puls {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 var(--farbe-signal-linie);
+  }
+  50% {
+    box-shadow: 0 0 0 6px var(--farbe-signal-flaeche);
+  }
 }
 .wf-z-uebersprungen {
-  opacity: 0.5;
+  opacity: 0.45;
 }
 .wf-z-rueckfrage {
   border-color: var(--farbe-signal);
-  outline: var(--linie-fein) solid var(--farbe-signal);
+  outline: var(--linie-stark) solid var(--farbe-signal);
+}
+.wf-z-rueckfrage .wf-zustand {
+  background: var(--farbe-signal-flaeche);
 }
 .wf-z-fehler {
   border-color: var(--farbe-fehler);
   outline: var(--linie-fein) solid var(--farbe-fehler);
+}
+.wf-z-fehler .wf-zustand {
+  background: var(--farbe-fehler-flaeche);
 }
 .wf-gewaehlt {
   outline: var(--linie-stark) solid var(--farbe-text);
@@ -676,7 +724,8 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .wf-leinwand .react-flow__edge.wf-kante-laeuft .react-flow__edge-path {
+  .wf-leinwand .react-flow__edge.wf-kante-laeuft .react-flow__edge-path,
+  .wf-z-laeuft {
     animation: none;
   }
 }

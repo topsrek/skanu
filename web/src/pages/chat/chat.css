@@ -1,0 +1,211 @@
+/* Dokumenten-Chat: fester Kopf, rollender Verlauf, Eingabe am Fuß. */
+.ch-seite {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+.ch-verlauf {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--abstand-6);
+}
+.ch-verlauf-innen {
+  max-width: 56rem;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-5);
+}
+
+/* ---------- Leerer Start ---------- */
+.ch-start {
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-4);
+  padding: var(--abstand-6);
+  max-width: 44rem;
+}
+.ch-start h2 {
+  font-size: var(--schrift-groesse-lg);
+}
+.ch-start p {
+  color: var(--farbe-text-gedaempft);
+  font-size: var(--schrift-groesse-sm);
+  max-width: 60ch;
+}
+.ch-beispiele {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--abstand-2);
+}
+.ch-beispiel {
+  padding: var(--abstand-2) var(--abstand-3);
+  border: var(--linie-fein) solid var(--farbe-linie-stark);
+  border-radius: var(--radius-2);
+  background: var(--farbe-flaeche-erhoben);
+  color: var(--farbe-text);
+  font-size: var(--schrift-groesse-sm);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--dauer-schnell) var(--kurve-aus), background var(--dauer-schnell) var(--kurve-aus);
+}
+.ch-beispiel:hover {
+  border-color: var(--farbe-text);
+  background: var(--farbe-flaeche-vertieft);
+}
+
+/* ---------- Nachrichten ---------- */
+.ch-nachricht {
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-2);
+}
+.ch-nachricht-kopf {
+  display: flex;
+  align-items: center;
+  gap: var(--abstand-2);
+  font-size: var(--schrift-groesse-xs);
+  color: var(--farbe-text-gedaempft);
+}
+.ch-nachricht-kopf svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.ch-nachricht-wer {
+  font-weight: var(--schrift-staerke-mittel);
+  color: var(--farbe-text);
+}
+.ch-nutzer {
+  padding: var(--abstand-3) var(--abstand-4);
+  border: var(--linie-fein) solid var(--farbe-linie);
+  border-left: var(--linie-stark) solid var(--farbe-linie-stark);
+  border-radius: var(--radius-2);
+  background: var(--farbe-flaeche-vertieft);
+}
+.ch-nutzer-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--schrift-groesse-basis);
+  line-height: 1.55;
+  max-width: 72ch;
+}
+.ch-assistent {
+  padding: var(--abstand-4);
+  border: var(--linie-fein) solid var(--farbe-linie);
+  border-left: var(--linie-stark) solid var(--farbe-signal);
+  border-radius: var(--radius-2);
+  background: var(--farbe-flaeche-erhoben);
+}
+
+/* ---------- Werkzeugaufrufe (zusammenklappbare Zeile) ---------- */
+.ch-werkzeuge {
+  border: var(--linie-fein) solid var(--farbe-linie);
+  border-radius: var(--radius-2);
+  background: var(--farbe-flaeche);
+  overflow: hidden;
+}
+.ch-werkzeuge-kopf {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--abstand-2);
+  padding: var(--abstand-2) var(--abstand-3);
+  border: 0;
+  background: none;
+  color: var(--farbe-text-gedaempft);
+  font-size: var(--schrift-groesse-xs);
+  text-align: left;
+  cursor: pointer;
+}
+.ch-werkzeuge-kopf:hover {
+  background: var(--farbe-flaeche-vertieft);
+  color: var(--farbe-text);
+}
+.ch-werkzeuge-kopf svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.ch-werkzeuge-titel {
+  font-weight: var(--schrift-staerke-mittel);
+  color: var(--farbe-text);
+  white-space: nowrap;
+}
+.ch-werkzeuge-namen {
+  font-family: var(--schrift-daten);
+  color: var(--farbe-text-schwach);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.ch-werkzeuge-dauer {
+  font-family: var(--schrift-daten);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  margin-left: auto;
+}
+.ch-werkzeuge-inhalt {
+  padding: var(--abstand-2) var(--abstand-3) var(--abstand-3);
+  border-top: var(--linie-fein) solid var(--farbe-linie);
+}
+.ch-arbeitet {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--abstand-2);
+  font-size: var(--schrift-groesse-xs);
+  color: var(--farbe-signal-text);
+  padding-top: var(--abstand-1);
+}
+
+/* ---------- Eingabe am Fuß ---------- */
+.ch-fuss {
+  flex: none;
+  border-top: var(--linie-fein) solid var(--farbe-linie);
+  background: var(--farbe-flaeche-vertieft);
+  padding: var(--abstand-3) var(--abstand-6) var(--abstand-4);
+}
+.ch-form {
+  max-width: 56rem;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-2);
+}
+.ch-eingabe-zeile {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--abstand-2);
+}
+.ch-eingabe {
+  flex: 1 1 auto;
+  min-height: 2.75rem;
+  max-height: 10rem;
+  resize: vertical;
+}
+.ch-hinweis-zeile {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--abstand-3);
+  font-size: var(--schrift-groesse-xs);
+  color: var(--farbe-text-schwach);
+  flex-wrap: wrap;
+}
+.ch-verlauf-wahl {
+  max-width: 16rem;
+}
+
+@media (max-width: 860px) {
+  .ch-verlauf {
+    padding: var(--abstand-4);
+  }
+  .ch-fuss {
+    padding: var(--abstand-3) var(--abstand-4);
+  }
+}

@@ -6,6 +6,8 @@ export interface LiveLauf extends AgentRun {
   live?: boolean;
   retryable?: boolean;
   citations?: Citation[];
+  input?: string;
+  conversationId?: string;
 }
 
 export function leererLauf(id: string, at?: string): LiveLauf {
@@ -87,7 +89,9 @@ const AUSLOESER: Record<string, string> = {
   knopf: "Knopf",
   button: "Knopf",
   manuell: "Knopf",
+  "auf Knopfdruck": "Knopf",
   chat: "Nachricht im Chat",
+  nutzer_nachricht: "Nachricht im Chat",
   ereignis: "Ereignis",
   zeitplan: "Zeitplan",
 };

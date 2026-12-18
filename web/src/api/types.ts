@@ -138,6 +138,7 @@ export interface RunSummary {
   endedAt?: string;
   docId?: string;
   confidence?: number;
+  error?: string;
 }
 export interface Run extends RunSummary {
   nodes: Record<string, NodeState>;
@@ -370,14 +371,34 @@ export interface LogFilter {
   before?: string;
   limit?: number;
 }
-export interface LogVerify {
+export interface LogSeite {
+  entries: LogEntry[];
+  nextBefore?: string;
+  warning?: string;
+}
+export interface LogKetteStand {
   ok: boolean;
   entries: number;
   head?: string;
-  /** Auch das Protokoll der App ist per Hash verkettet. */
-  app?: { ok: boolean; entries: number; head?: string };
   firstBadSeq?: number;
+  first_bad_seq?: number;
   message?: string;
+}
+export interface LogNotedHead {
+  seq: number;
+  hash: string;
+  notedAt?: string;
+  ok: boolean;
+}
+export interface LogVerify extends LogKetteStand {
+  /** Auch das Protokoll der App ist per Hash verkettet. */
+  app?: LogKetteStand;
+  /** Getrenntes Ergebnis der Wissensbasis-Kette. */
+  kb?: LogKetteStand;
+  /** Vergleich mit dem zuletzt von der App gemerkten Kopf-Hash. */
+  notedHead?: LogNotedHead;
+  /** Fehler, z. B. wenn die Wissensbasis nicht erreichbar ist. */
+  error?: ApiFehlerInhalt | string;
 }
 
 // ---------- Export ----------

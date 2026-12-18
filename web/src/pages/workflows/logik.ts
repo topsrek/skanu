@@ -154,7 +154,7 @@ export function diffAnwenden(g: Workflow, d: WfDiff): Workflow {
 }
 
 // ---------- Knotenmaße und Anordnung ----------
-export const MASS = { breite: 216, kopf: 48, port: 22, param: 22, rand: 8, zustand: 30, paramHoechstens: 3 };
+export const MASS = { breite: 232, kopf: 44, port: 22, param: 20, rand: 8, zustand: 28, paramHoechstens: 3 };
 
 export interface KnotenPorts {
   ein: string[];
@@ -178,8 +178,9 @@ export function paramZeilen(n: WfNode, aenderungen: ParamAenderung[] | undefined
 }
 
 export function knotenHoehe(ports: KnotenPorts, zeilen: number, mitZustand: boolean): number {
-  const p = Math.max(ports.ein.length, ports.aus.length, 1);
-  return MASS.kopf + p * MASS.port + MASS.rand + (zeilen ? zeilen * MASS.param + MASS.rand : 0) + (mitZustand ? MASS.zustand : 0);
+  const ein = ports.ein.length ? MASS.port : 0;
+  const aus = ports.aus.length ? MASS.port : 0;
+  return ein + MASS.kopf + (zeilen ? zeilen * MASS.param + MASS.rand : 0) + (mitZustand ? MASS.zustand : 0) + aus;
 }
 
 export interface Platz {
@@ -188,17 +189,35 @@ export interface Platz {
   breite: number;
   hoehe: number;
 }
-/** Anordnung von links nach rechts. Positionen stehen nicht im Format, also rechnet sie die Oberfläche. */
+
+/** Neben- und Archivkanten (z. B. Bilddurchreichung bis zur Ablage) geringer gewichten. */
+function istNebenKante(k: WfEdge): boolean {
+  const ziel = knotenVon(k.to);
+  const zielPort = portVon(k.to);
+  if (ziel === "ablegen" && zielPort && zielPort !== "felder") return true;
+  if (knotenVon(k.from) === "eingang" && ziel !== "segmentieren") return true;
+  return false;
+}
+
+/** Kante überspringt mindestens eine Ebene im Layout (Fernkante). */
+export function istFernKante(k: WfEdge, platz: Record<string, Platz>): boolean {
+  const a = platz[knotenVon(k.from)];
+  const b = platz[knotenVon(k.to)];
+  if (!a || !b) return false;
+  return b.y - (a.y + a.hoehe) > 110;
+}
+
+/** Anordnung von oben nach unten. Positionen stehen nicht im Format, also rechnet sie die Oberfläche. */
 export function anordnen(nodes: { id: string; hoehe: number }[], edges: WfEdge[]): Record<string, Platz> {
   const g = new dagre.graphlib.Graph({ multigraph: true });
-  g.setGraph({ rankdir: "LR", nodesep: 24, ranksep: 56, marginx: 24, marginy: 24 });
+  g.setGraph({ rankdir: "TB", nodesep: 32, ranksep: 40, marginx: 24, marginy: 24 });
   g.setDefaultEdgeLabel(() => ({}));
   for (const n of nodes) g.setNode(n.id, { width: MASS.breite, height: n.hoehe });
   const ids = new Set(nodes.map((n) => n.id));
   edges.forEach((k, i) => {
     const a = knotenVon(k.from);
     const b = knotenVon(k.to);
-    if (ids.has(a) && ids.has(b) && a !== b) g.setEdge(a, b, {}, `k${i}`);
+    if (ids.has(a) && ids.has(b) && a !== b) g.setEdge(a, b, { weight: istNebenKante(k) ? 1 : 3 }, `k${i}`);
   });
   dagre.layout(g);
   const platz: Record<string, Platz> = {};
@@ -257,14 +276,19 @@ export function befehlZeilen(ops: Op[] | undefined, diff?: WfDiff | null): Befeh
         }
         break;
       case "restore":
-        zeilen.push({ art: "satz", text: "Ältere Fassung wiederhergestellt." });
+        zeilen.push(
+          o.id
+            ? { art: "satz", text: "Fassung {0} wiederhergestellt.", daten: [o.id] }
+            : { art: "satz", text: "Ältere Fassung wiederhergestellt." },
+        );
         break;
       default:
         zeilen.push({ art: "satz", text: `Befehl {0} ausgeführt.`, daten: [String(o.op)] });
     }
   }
-  if (!zeilen.length && diff) {
-    // Ohne Befehle (z. B. Wiederherstellen): den Unterschied in Worten.
+  const nurRestore = !!ops?.length && ops.every((o) => (o.op as string) === "restore");
+  if ((!zeilen.length || nurRestore) && diff) {
+    // Ohne Befehle oder beim Wiederherstellen: den Unterschied in Worten ergänzen.
     for (const id of diff.addedNodes ?? []) zeilen.push({ art: "satz", text: "Knoten {0} wieder aufgenommen.", daten: [id] });
     for (const id of diff.removedNodes ?? []) zeilen.push({ art: "satz", text: "Knoten {0} entfernt.", daten: [id] });
     for (const c of diff.changedParams ?? []) zeilen.push({ art: "param", knoten: c.node, param: c.param, vorher: c.before, nachher: c.after });

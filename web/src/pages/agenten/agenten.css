@@ -1,0 +1,373 @@
+/* Agenten: vier Karten oben, darunter alle Läufe mit Live-Schritten. */
+.ag-seite {
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-6);
+  max-width: 96rem;
+}
+
+/* ---------- Agenten-Karten ---------- */
+.ag-karten {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--abstand-4);
+}
+.ag-karte {
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-3);
+  padding: var(--abstand-4);
+  border-left: var(--linie-stark) solid var(--farbe-linie);
+  transition: border-color var(--dauer-normal) var(--kurve-aus);
+}
+.ag-karte-laeuft {
+  border-left-color: var(--farbe-signal);
+}
+.ag-karte-kopf {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--abstand-3);
+}
+.ag-karte-titel {
+  display: flex;
+  align-items: center;
+  gap: var(--abstand-2);
+  min-width: 0;
+}
+.ag-karte-titel svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  color: var(--farbe-text-gedaempft);
+}
+.ag-karte-laeuft .ag-karte-titel svg {
+  color: var(--farbe-signal-text);
+}
+.ag-karte-titel h2 {
+  font-size: var(--schrift-groesse-md);
+}
+.ag-karte-text {
+  font-size: var(--schrift-groesse-sm);
+  color: var(--farbe-text-gedaempft);
+  line-height: 1.5;
+}
+.ag-karte-meta {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  gap: var(--abstand-2) var(--abstand-3);
+  margin: 0;
+  font-size: var(--schrift-groesse-xs);
+}
+.ag-karte-meta dt {
+  color: var(--farbe-text-schwach);
+  font-weight: var(--schrift-staerke-mittel);
+  padding-top: 2px;
+}
+.ag-karte-meta dd {
+  margin: 0;
+  min-width: 0;
+}
+.ag-werkzeuge {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--abstand-1);
+}
+.ag-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px var(--abstand-2);
+  border: var(--linie-fein) solid var(--farbe-linie);
+  border-radius: var(--radius-1);
+  background: var(--farbe-flaeche-vertieft);
+  color: var(--farbe-text);
+  font-family: var(--schrift-daten);
+  font-size: var(--schrift-groesse-xs);
+}
+.ag-tool-schreibt {
+  border-color: var(--farbe-signal-linie);
+  background: var(--farbe-signal-flaeche);
+  color: var(--farbe-signal-text);
+}
+.ag-tool svg {
+  width: 10px;
+  height: 10px;
+  flex: none;
+}
+.ag-ausloeser {
+  color: var(--farbe-text-gedaempft);
+  line-height: 1.45;
+}
+.ag-letzter-lauf {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--abstand-2);
+}
+.ag-karte-fuss {
+  margin-top: auto;
+  padding-top: var(--abstand-3);
+  border-top: var(--linie-fein) solid var(--farbe-linie);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--abstand-3);
+  flex-wrap: wrap;
+}
+.ag-start-gruppe {
+  display: flex;
+  align-items: center;
+  gap: var(--abstand-2);
+  flex-wrap: wrap;
+}
+.ag-start-gruppe .auswahl {
+  min-width: 8.5rem;
+}
+
+/* ---------- Abschnitt Läufe ---------- */
+.ag-abschnitt {
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-3);
+}
+.ag-abschnitt-kopf {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--abstand-4);
+  flex-wrap: wrap;
+}
+.ag-filter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--abstand-1);
+}
+.ag-filter button {
+  height: 1.75rem;
+  padding: 0 var(--abstand-3);
+  border: var(--linie-fein) solid var(--farbe-linie);
+  border-radius: var(--radius-1);
+  background: var(--farbe-flaeche-erhoben);
+  color: var(--farbe-text-gedaempft);
+  font-size: var(--schrift-groesse-xs);
+  font-weight: var(--schrift-staerke-mittel);
+  cursor: pointer;
+  transition: border-color var(--dauer-schnell) var(--kurve-aus), color var(--dauer-schnell) var(--kurve-aus);
+}
+.ag-filter button:hover {
+  border-color: var(--farbe-text);
+  color: var(--farbe-text);
+}
+.ag-filter button[aria-pressed="true"] {
+  border-color: var(--farbe-text);
+  background: var(--farbe-flaeche-vertieft);
+  color: var(--farbe-text);
+}
+
+/* ---------- Läufe-Liste ---------- */
+.ag-laeufe {
+  overflow: hidden;
+}
+.ag-laeufe-kopf,
+.ag-lauf-zeile {
+  display: grid;
+  grid-template-columns: 1.25rem 8.5rem minmax(11rem, 1.3fr) minmax(8rem, 1fr) 6rem 6.5rem 5rem;
+  column-gap: var(--abstand-3);
+  align-items: center;
+  padding: var(--abstand-2) var(--abstand-3);
+}
+.ag-laeufe-kopf {
+  background: var(--farbe-flaeche-vertieft);
+  border-bottom: var(--linie-fein) solid var(--farbe-linie);
+  color: var(--farbe-text-gedaempft);
+  font-size: var(--schrift-groesse-xs);
+  font-weight: var(--schrift-staerke-mittel);
+}
+.ag-lauf {
+  border-bottom: var(--linie-fein) solid var(--farbe-linie);
+  border-left: var(--linie-stark) solid transparent;
+}
+.ag-lauf:last-child {
+  border-bottom: 0;
+}
+.ag-lauf-aktiv {
+  border-left-color: var(--farbe-signal);
+}
+.ag-lauf-fehler {
+  border-left-color: var(--farbe-fehler);
+}
+.ag-lauf-zeile {
+  cursor: pointer;
+  font-size: var(--schrift-groesse-sm);
+  min-height: 2.625rem;
+}
+.ag-lauf-zeile:hover,
+.ag-lauf-offen > .ag-lauf-zeile {
+  background: var(--farbe-flaeche-vertieft);
+}
+.ag-lauf-aktiv > .ag-lauf-zeile {
+  background: var(--farbe-signal-flaeche);
+}
+.ag-lauf-zeile:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--farbe-fokus);
+  border-radius: 0;
+}
+.ag-pfeil {
+  display: flex;
+  color: var(--farbe-text-schwach);
+}
+.ag-pfeil svg {
+  width: 14px;
+  height: 14px;
+}
+.ag-zeit {
+  white-space: nowrap;
+  color: var(--farbe-text-gedaempft);
+  font-variant-numeric: tabular-nums;
+}
+.ag-agent-zelle {
+  display: flex;
+  align-items: center;
+  gap: var(--abstand-2);
+  min-width: 0;
+  overflow: hidden;
+}
+.ag-ausloeser-zelle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--farbe-text-gedaempft);
+}
+.ag-schritte-zahl {
+  font-family: var(--schrift-daten);
+  font-size: var(--schrift-groesse-xs);
+  color: var(--farbe-text-gedaempft);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ag-dauer-zelle {
+  font-family: var(--schrift-daten);
+  font-size: var(--schrift-groesse-xs);
+  color: var(--farbe-text-gedaempft);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ---------- Aufgeklappter Lauf ---------- */
+.ag-lauf-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-4);
+  padding: var(--abstand-4) var(--abstand-4) var(--abstand-5) calc(1.25rem + var(--abstand-3) * 2);
+  border-top: var(--linie-fein) solid var(--farbe-linie);
+  background: var(--farbe-flaeche);
+}
+.ag-detail-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-2);
+  min-width: 0;
+}
+.ag-detail-kopf {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--abstand-3);
+  flex-wrap: wrap;
+}
+.ag-detail-block h3 {
+  font-size: var(--schrift-groesse-xs);
+  font-weight: var(--schrift-staerke-mittel);
+  color: var(--farbe-text-gedaempft);
+  font-family: var(--schrift-text);
+  letter-spacing: 0;
+}
+.ag-auftrag {
+  font-size: var(--schrift-groesse-sm);
+  color: var(--farbe-text);
+  max-width: 78ch;
+}
+.ag-ergebnis-text {
+  padding: var(--abstand-3) var(--abstand-4);
+  border: var(--linie-fein) solid var(--farbe-linie);
+  border-radius: var(--radius-2);
+  background: var(--farbe-flaeche-erhoben);
+  font-size: var(--schrift-groesse-sm);
+}
+.ag-arbeitet {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--abstand-2);
+  padding: var(--abstand-2) var(--abstand-3);
+  border: var(--linie-fein) dashed var(--farbe-signal-linie);
+  border-radius: var(--radius-2);
+  background: var(--farbe-signal-flaeche);
+  color: var(--farbe-signal-text);
+  font-size: var(--schrift-groesse-xs);
+  font-weight: var(--schrift-staerke-mittel);
+  align-self: flex-start;
+}
+.ag-vorschlaege {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--abstand-2);
+}
+.ag-vorschlag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--abstand-2);
+  padding: var(--abstand-1) var(--abstand-3);
+  border: var(--linie-fein) solid var(--farbe-linie);
+  border-radius: var(--radius-2);
+  background: var(--farbe-flaeche-erhoben);
+  font-size: var(--schrift-groesse-xs);
+}
+.ag-kenndaten {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--abstand-1) var(--abstand-2);
+  margin: 0;
+  padding-top: var(--abstand-3);
+  border-top: var(--linie-fein) dashed var(--farbe-linie);
+  align-items: baseline;
+}
+.ag-kenndaten dt {
+  font-size: var(--schrift-groesse-xs);
+  font-weight: var(--schrift-staerke-mittel);
+  color: var(--farbe-text-gedaempft);
+}
+.ag-kenndaten dd {
+  margin: 0 var(--abstand-4) 0 0;
+  font-family: var(--schrift-daten);
+  font-size: var(--schrift-groesse-xs);
+}
+
+@media (max-width: 1100px) {
+  .ag-karten {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ag-laeufe-kopf {
+    display: none;
+  }
+  .ag-lauf-zeile {
+    grid-template-columns: 1.25rem 8.5rem minmax(0, 1fr) auto;
+    row-gap: var(--abstand-1);
+  }
+  .ag-ausloeser-zelle {
+    grid-column: 3 / 4;
+  }
+  .ag-schritte-zahl {
+    grid-column: 4 / 5;
+    text-align: right;
+  }
+  .ag-lauf-detail {
+    padding-left: var(--abstand-4);
+  }
+}

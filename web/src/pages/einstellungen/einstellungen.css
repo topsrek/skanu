@@ -1,0 +1,193 @@
+/* Einstellungen: nüchterne Formularblöcke und Anbindungszustand. Alle Werte aus tokens.css. */
+.ei-seite {
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-6);
+  max-width: 56rem;
+}
+
+.ei-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-5);
+}
+
+.ei-gruppe {
+  overflow: hidden;
+}
+
+.ei-gruppe-kopf {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--abstand-3);
+  padding: var(--abstand-3) var(--abstand-4);
+  background: var(--farbe-flaeche-vertieft);
+  border-bottom: var(--linie-fein) solid var(--farbe-linie);
+}
+
+.ei-gruppe-kopf h2 {
+  font-size: var(--schrift-groesse-md);
+}
+
+.ei-felder {
+  display: flex;
+  flex-direction: column;
+}
+
+.ei-feld {
+  display: grid;
+  grid-template-columns: minmax(12rem, 15rem) minmax(0, 1fr);
+  gap: var(--abstand-2) var(--abstand-5);
+  align-items: start;
+  padding: var(--abstand-4);
+  border-bottom: var(--linie-fein) solid var(--farbe-linie);
+}
+
+.ei-feld:last-child {
+  border-bottom: 0;
+}
+
+.ei-feld-geaendert {
+  background: var(--farbe-signal-flaeche);
+}
+
+.ei-feld-meta {
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-1);
+  min-width: 0;
+}
+
+.ei-feld-titel {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--abstand-2);
+}
+
+.ei-feld-titel label {
+  font-size: var(--schrift-groesse-sm);
+  font-weight: var(--schrift-staerke-mittel);
+  color: var(--farbe-text);
+}
+
+.ei-feld-schluessel {
+  font-family: var(--schrift-daten);
+  font-size: var(--schrift-groesse-xs);
+  color: var(--farbe-text-schwach);
+}
+
+.ei-feld-eingabe {
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-2);
+  min-width: 0;
+}
+
+.ei-eingabe-zeile {
+  display: flex;
+  align-items: center;
+  gap: var(--abstand-2);
+}
+
+.ei-eingabe-zeile .eingabe {
+  flex: 1 1 auto;
+  width: 100%;
+}
+
+.ei-maskiert {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--abstand-2);
+  font-size: var(--schrift-groesse-xs);
+  color: var(--farbe-text-gedaempft);
+}
+
+.ei-warnung {
+  font-size: var(--schrift-groesse-xs);
+  color: var(--farbe-warnung);
+  background: var(--farbe-warnung-flaeche);
+  padding: var(--abstand-1) var(--abstand-2);
+  border-radius: var(--radius-1);
+}
+
+.ei-fuss {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--abstand-3);
+}
+
+/* ---------- Zustand der Anbindungen ---------- */
+.ei-zustand-liste {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.ei-dienst {
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-2);
+  padding: var(--abstand-4);
+  border-right: var(--linie-fein) solid var(--farbe-linie);
+}
+
+.ei-dienst:last-child {
+  border-right: 0;
+}
+
+.ei-dienst-kopf {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--abstand-2);
+}
+
+.ei-dienst-name {
+  font-size: var(--schrift-groesse-sm);
+  font-weight: var(--schrift-staerke-mittel);
+}
+
+.ei-punkt-zeile {
+  display: flex;
+  align-items: center;
+  gap: var(--abstand-2);
+  font-size: var(--schrift-groesse-sm);
+}
+
+.ei-punkt-ok {
+  color: var(--farbe-erfolg);
+}
+
+.ei-punkt-fehlt {
+  color: var(--farbe-warnung);
+}
+
+.ei-punkt-fehler {
+  color: var(--farbe-fehler);
+}
+
+.ei-punkt-unbekannt {
+  color: var(--farbe-text-schwach);
+}
+
+@media (max-width: 820px) {
+  .ei-feld {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ei-zustand-liste {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ei-dienst {
+    border-bottom: var(--linie-fein) solid var(--farbe-linie);
+  }
+  .ei-dienst:nth-child(2n) {
+    border-right: 0;
+  }
+  .ei-dienst:nth-last-child(-n + 2) {
+    border-bottom: 0;
+  }
+}

@@ -288,13 +288,22 @@ function exportDatei(a: T.ExportAuftrag): { blob: Blob; name: string } {
 }
 
 // ---------- Verteiler ----------
-export async function anfrage(methode: string, pfadMitAbfrage: string, body?: any): Promise<unknown> {
+export async function anfrage(methode: string, pfadMitAbfrage: string, body?: any, headers?: Record<string, string>): Promise<unknown> {
   await warte(120);
   const [pfad, abfrageText] = pfadMitAbfrage.split("?");
   const q = new URLSearchParams(abfrageText ?? "");
   const t = pfad.replace(/^\/api\//, "").split("/").map(decodeURIComponent);
   const M = methode.toUpperCase();
   const limit = Number(q.get("limit") ?? 200);
+  const grundAusHeader = (() => {
+    const roh = headers?.["X-Skanu-Reason"];
+    if (!roh) return undefined;
+    try {
+      return decodeURIComponent(roh);
+    } catch {
+      return roh;
+    }
+  })();
 
   if (t[0] === "health") return { app: "ok", kb: "ok", liquid: "ok", llm: "ok" };
   if (t[0] === "scans" && M === "POST") return scanStarten(body as FormData);
@@ -407,7 +416,7 @@ export async function anfrage(methode: string, pfadMitAbfrage: string, body?: an
           liste.push(neu);
           doc.fields = neu; doc.field_versions = liste.map((x) => x.version); doc.updated_at = neu.created_at;
           const geaendert = Object.keys(neu.data).filter((k) => neu.data[k] !== alt.data[k]);
-          protokoll({ source: "kb", actor: "user:peter", action: "fields.write", entityType: "fields", entityId: doc.id, reason: body.reason ?? "Korrektur in der Wissensbasis", before: Object.fromEntries(geaendert.map((k) => [k, alt.data[k]])), after: Object.fromEntries(geaendert.map((k) => [k, neu.data[k]])) });
+          protokoll({ source: "kb", actor: "user:peter", action: "fields.write", entityType: "fields", entityId: doc.id, reason: grundAusHeader ?? body.reason ?? "Korrektur in der Wissensbasis", before: Object.fromEntries(geaendert.map((k) => [k, alt.data[k]])), after: Object.fromEntries(geaendert.map((k) => [k, neu.data[k]])) });
           senden("document.corrected", { data: { docId: doc.id, docType: doc.type, changed: geaendert.map((k) => ({ field: k, before: alt.data[k], after: neu.data[k] })) } });
           return D.kopie(neu);
         }
@@ -418,7 +427,7 @@ export async function anfrage(methode: string, pfadMitAbfrage: string, body?: an
         const vorher = { title: doc.title, type: doc.type };
         if (body.title !== undefined) doc.title = body.title;
         if (body.type !== undefined) doc.type = body.type;
-        protokoll({ source: "kb", actor: "user:peter", action: "document.update", entityType: "document", entityId: doc.id, before: vorher, after: { title: doc.title, type: doc.type } });
+        protokoll({ source: "kb", actor: "user:peter", action: "document.update", entityType: "document", entityId: doc.id, reason: grundAusHeader ?? body.reason, before: vorher, after: { title: doc.title, type: doc.type } });
       }
       return D.kopie(doc);
     }

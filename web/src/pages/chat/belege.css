@@ -1,9 +1,28 @@
 /* Antworttext und Belege */
 .ch-text {
-  white-space: pre-wrap;
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-2);
   overflow-wrap: anywhere;
   line-height: 1.6;
   max-width: 72ch;
+}
+.ch-text p {
+  margin: 0;
+}
+.ch-liste {
+  margin: 0;
+  padding-left: var(--abstand-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-1);
+}
+.ch-code {
+  padding: 0 var(--abstand-1);
+  border: var(--linie-fein) solid var(--farbe-linie);
+  border-radius: var(--radius-1);
+  background: var(--farbe-flaeche-vertieft);
+  font-size: var(--schrift-groesse-xs);
 }
 .ch-beleg {
   display: inline-flex;

@@ -15,37 +15,24 @@ export class ApiFehler extends Error {
 
 // ---------- Betriebsart ----------
 let schein = import.meta.env.VITE_MOCK === "1";
-let scheinHandler: null | ((methode: string, pfad: string, body?: unknown) => Promise<unknown>) = null;
+let scheinHandler:
+  | null
+  | ((methode: string, pfad: string, body?: unknown, headers?: Record<string, string>) => Promise<unknown>) = null;
 
 export function istScheinbetrieb(): boolean {
   return schein;
 }
 
-/** Vor dem ersten Rendern: echtes Backend, sobald /api/health antwortet, sonst Scheinbetrieb. */
+/** Scheinbetrieb nur bei explizitem VITE_MOCK=1; im Normal-/Produktionsbetrieb niemals still umschalten. */
 export async function betriebsartBestimmen(): Promise<"echt" | "schein"> {
-  const wunsch = import.meta.env.VITE_MOCK;
-  if (wunsch !== "1") {
-    try {
-      const strg = new AbortController();
-      const uhr = setTimeout(() => strg.abort(), 1500);
-      const r = await fetch("/api/health", { signal: strg.signal });
-      clearTimeout(uhr);
-      if (r.ok && (r.headers.get("content-type") ?? "").includes("json")) {
-        schein = false;
-        return "echt";
-      }
-    } catch {
-      /* Backend nicht erreichbar */
-    }
-    if (wunsch === "0") {
-      schein = false;
-      return "echt";
-    }
+  if (import.meta.env.VITE_MOCK === "1") {
+    schein = true;
+    const mock = await import("./mock");
+    scheinHandler = mock.anfrage;
+    return "schein";
   }
-  schein = true;
-  const mock = await import("./mock");
-  scheinHandler = mock.anfrage;
-  return "schein";
+  schein = false;
+  return "echt";
 }
 
 // ---------- Grundfunktion ----------
@@ -59,12 +46,21 @@ function mitAbfrage(pfad: string, abfrage?: Record<string, unknown>): string {
   return s ? `${pfad}?${s}` : pfad;
 }
 
-export async function anfrage<A = unknown>(methode: string, pfad: string, body?: unknown): Promise<A> {
-  if (schein && scheinHandler) return (await scheinHandler(methode, pfad, body)) as A;
+export async function anfrage<A = unknown>(
+  methode: string,
+  pfad: string,
+  body?: unknown,
+  extraHeaders?: Record<string, string>,
+): Promise<A> {
+  if (schein && scheinHandler) return (await scheinHandler(methode, pfad, body, extraHeaders)) as A;
   const istForm = typeof FormData !== "undefined" && body instanceof FormData;
+  const headers: Record<string, string> = { ...(extraHeaders ?? {}) };
+  if (body !== undefined && !istForm && !headers["Content-Type"]) {
+    headers["Content-Type"] = "application/json";
+  }
   const antwort = await fetch(pfad, {
     method: methode,
-    headers: body !== undefined && !istForm ? { "Content-Type": "application/json" } : undefined,
+    headers: Object.keys(headers).length ? headers : undefined,
     body: body === undefined ? undefined : istForm ? (body as FormData) : JSON.stringify(body),
   });
   const text = await antwort.text();
@@ -200,9 +196,16 @@ export const api = {
     felderSchreiben: (
       id: string,
       inhalt: { schema_version: number; data: Record<string, string>; details?: unknown; ocr_text?: string; reason?: string },
-    ) => anfrage<any>("PUT", `/api/kb/documents/${encodeURIComponent(id)}/fields`, inhalt),
-    dokumentAendern: (id: string, inhalt: { title?: string; type?: string; reason?: string }) =>
-      anfrage<any>("PATCH", `/api/kb/documents/${encodeURIComponent(id)}`, inhalt),
+    ) => {
+      const { reason, ...rest } = inhalt;
+      const headers = reason?.trim() ? { "X-Skanu-Reason": encodeURIComponent(reason.trim()) } : undefined;
+      return anfrage<any>("PUT", `/api/kb/documents/${encodeURIComponent(id)}/fields`, rest, headers);
+    },
+    dokumentAendern: (id: string, inhalt: { title?: string; type?: string; reason?: string }) => {
+      const { reason, ...rest } = inhalt;
+      const headers = reason?.trim() ? { "X-Skanu-Reason": encodeURIComponent(reason.trim()) } : undefined;
+      return anfrage<any>("PATCH", `/api/kb/documents/${encodeURIComponent(id)}`, rest, headers);
+    },
     suche: (q: string, type?: string, limit = 30) =>
       anfrage("GET", mitAbfrage("/api/kb/search", { q, type, limit })).then((a) => alsListe<T.KbTreffer>(a, "hits")),
     rohTabellen: () =>
@@ -214,6 +217,12 @@ export const api = {
   },
 
   // Protokoll
+  protokollSeite: (f?: T.LogFilter): Promise<T.LogSeite> =>
+    anfrage<any>("GET", mitAbfrage("/api/log", f as Record<string, unknown>)).then((a) => ({
+      entries: alsListe<T.LogEntry>(a, "entries"),
+      nextBefore: typeof a?.nextBefore === "string" ? a.nextBefore : undefined,
+      warning: typeof a?.warning === "string" ? a.warning : undefined,
+    })),
   protokoll: (f?: T.LogFilter) =>
     anfrage("GET", mitAbfrage("/api/log", f as Record<string, unknown>)).then((a) => alsListe<T.LogEntry>(a, "entries")),
   protokollPruefen: () => anfrage<T.LogVerify>("GET", "/api/log/verify"),

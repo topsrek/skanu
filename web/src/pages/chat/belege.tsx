@@ -1,4 +1,5 @@
 // Antworttext mit Belegen: Marker [[doc:ID]] und [[doc:ID#feld]] werden zu nummerierten Chips.
+// Einfaches, sicheres Markdown (Absätze, Listen, **fett**, `Code`) ohne dangerouslySetInnerHTML.
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { Citation } from "@/api/types";
@@ -26,39 +27,32 @@ export function belegWert(wert?: string): string {
   return feldwert(wert);
 }
 
-/** Ordnet jedem Marker im Text eine Nummer zu: aus der Citation, sonst fortlaufend. */
-export function belegeOrdnen(text: string, citations: Citation[] = []): { teile: (string | Beleg)[]; belege: Beleg[] } {
-  const teile: (string | Beleg)[] = [];
-  const belege = new Map<string, Beleg>();
+/** Sammelt alle Belege in der Reihenfolge ihres Auftretens und vergibt stabile Nummern. */
+export function belegeSammeln(text: string, citations: Citation[] = []): { karte: Map<string, Beleg>; belege: Beleg[] } {
+  const karte = new Map<string, Beleg>();
   const vergeben = new Set<number>(citations.map((c) => c.nr));
   let naechste = 1;
-  let pos = 0;
   for (const m of text.matchAll(MARKER)) {
-    if (m.index > pos) teile.push(text.slice(pos, m.index));
-    pos = m.index + m[0].length;
     const docId = m[1];
     const field = m[2] || undefined;
     const schluessel = `${docId}#${field ?? ""}`;
-    let b = belege.get(schluessel);
-    if (!b) {
-      const c = citations.find((x) => x.docId === docId && (x.field ?? "") === (field ?? "")) ?? (field ? undefined : citations.find((x) => x.docId === docId));
+    if (!karte.has(schluessel)) {
+      const c =
+        citations.find((x) => x.docId === docId && (x.field ?? "") === (field ?? "")) ??
+        (field ? undefined : citations.find((x) => x.docId === docId));
       let nr = c?.nr;
-      if (nr === undefined || [...belege.values()].some((x) => x.nr === nr)) {
-        while (vergeben.has(naechste) || [...belege.values()].some((x) => x.nr === naechste)) naechste++;
+      if (nr === undefined || [...karte.values()].some((x) => x.nr === nr)) {
+        while (vergeben.has(naechste) || [...karte.values()].some((x) => x.nr === naechste)) naechste++;
         nr = naechste;
       }
-      b = { nr, docId, field, title: c?.title, value: c?.value };
-      belege.set(schluessel, b);
+      karte.set(schluessel, { nr, docId, field, title: c?.title, value: c?.value });
     }
-    teile.push(b);
   }
-  if (pos < text.length) teile.push(text.slice(pos));
-  // Belege, die der Server gemeldet hat, die aber (noch) nicht im Text stehen
   for (const c of citations) {
     const schluessel = `${c.docId}#${c.field ?? ""}`;
-    if (!belege.has(schluessel) && ![...belege.values()].some((x) => x.nr === c.nr)) belege.set(schluessel, { ...c });
+    if (!karte.has(schluessel) && ![...karte.values()].some((x) => x.nr === c.nr)) karte.set(schluessel, { ...c });
   }
-  return { teile, belege: [...belege.values()].sort((a, b) => a.nr - b.nr) };
+  return { karte, belege: [...karte.values()].sort((a, b) => a.nr - b.nr) };
 }
 
 /** Schneidet einen angefangenen Marker am Ende des Stroms ab, damit er nicht roh erscheint. */
@@ -66,11 +60,73 @@ export function ohneOffenenMarker(text: string): string {
   return text.replace(/\[(\[[^\]]*\]?)?$/, "");
 }
 
-function fett(text: string, schluessel: string): ReactNode[] {
-  // Das Modell hebt gelegentlich mit **…** hervor.
-  return text.split(/(\*\*[^*\n]+\*\*)/g).map((t, i) =>
-    t.startsWith("**") && t.endsWith("**") && t.length > 4 ? <strong key={`${schluessel}-${i}`}>{t.slice(2, -2)}</strong> : t,
-  );
+function inlineFormat(text: string, schluessel: string): ReactNode[] {
+  // Unterstützt **fett** und `code` sicher als React-Knoten.
+  return text.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/g).map((t, i) => {
+    if (t.startsWith("**") && t.endsWith("**") && t.length > 4) {
+      return <strong key={`${schluessel}-b-${i}`}>{t.slice(2, -2)}</strong>;
+    }
+    if (t.startsWith("`") && t.endsWith("`") && t.length > 2) {
+      return (
+        <code key={`${schluessel}-c-${i}`} className="ch-code">
+          {t.slice(1, -1)}
+        </code>
+      );
+    }
+    return t;
+  });
+}
+
+function zeileMitBelegen(zeile: string, karte: Map<string, Beleg>, schluessel: string): ReactNode[] {
+  const knoten: ReactNode[] = [];
+  let pos = 0;
+  let idx = 0;
+  for (const m of zeile.matchAll(MARKER)) {
+    const start = m.index ?? 0;
+    if (start > pos) knoten.push(...inlineFormat(zeile.slice(pos, start), `${schluessel}-${idx++}`));
+    pos = start + m[0].length;
+    const docId = m[1];
+    const field = m[2] || undefined;
+    const b = karte.get(`${docId}#${field ?? ""}`);
+    if (b) knoten.push(<BelegChip key={`${schluessel}-m-${idx++}`} b={b} />);
+  }
+  if (pos < zeile.length) knoten.push(...inlineFormat(zeile.slice(pos), `${schluessel}-${idx++}`));
+  return knoten;
+}
+
+type Block =
+  | { art: "p"; zeilen: string[] }
+  | { art: "ul"; punkte: string[] }
+  | { art: "ol"; punkte: string[] };
+
+function bloeckeTeilen(text: string): Block[] {
+  const zeilen = text.replace(/\r\n/g, "\n").split("\n");
+  const bloecke: Block[] = [];
+  for (const z of zeilen) {
+    const ul = /^\s*[-*•]\s+(.+)$/.exec(z);
+    const ol = /^\s*\d+\.\s+(.+)$/.exec(z);
+    const leer = z.trim() === "";
+    const letzter = bloecke[bloecke.length - 1];
+    if (leer) {
+      if (letzter && letzter.art === "p" && letzter.zeilen.length) {
+        bloecke.push({ art: "p", zeilen: [] });
+      }
+      continue;
+    }
+    if (ul) {
+      if (letzter && letzter.art === "ul") letzter.punkte.push(ul[1]);
+      else bloecke.push({ art: "ul", punkte: [ul[1]] });
+      continue;
+    }
+    if (ol) {
+      if (letzter && letzter.art === "ol") letzter.punkte.push(ol[1]);
+      else bloecke.push({ art: "ol", punkte: [ol[1]] });
+      continue;
+    }
+    if (letzter && letzter.art === "p") letzter.zeilen.push(z);
+    else bloecke.push({ art: "p", zeilen: [z] });
+  }
+  return bloecke.filter((b) => (b.art === "p" ? b.zeilen.length > 0 : b.punkte.length > 0));
 }
 
 export function BelegChip({ b }: { b: Beleg }) {
@@ -86,12 +142,52 @@ export function BelegChip({ b }: { b: Beleg }) {
 
 export function BelegText({ text, citations, laeuft }: { text: string; citations?: Citation[]; laeuft?: boolean }) {
   const sauber = laeuft ? ohneOffenenMarker(text) : text;
-  const { teile, belege } = belegeOrdnen(sauber, citations);
+  const { karte, belege } = belegeSammeln(sauber, citations);
+  const bloecke = bloeckeTeilen(sauber);
+  const marke = laeuft ? <span className="ch-schreibmarke" aria-hidden="true" /> : null;
+
   return (
     <>
       <div className="ch-text">
-        {teile.map((t, i) => (typeof t === "string" ? fett(t, String(i)) : <BelegChip key={i} b={t} />))}
-        {laeuft ? <span className="ch-schreibmarke" aria-hidden="true" /> : null}
+        {!bloecke.length && marke}
+        {bloecke.map((b, bi) => {
+          const istLetzter = bi === bloecke.length - 1;
+          if (b.art === "ul") {
+            return (
+              <ul key={bi} className="ch-liste">
+                {b.punkte.map((p, pi) => (
+                  <li key={pi}>
+                    {zeileMitBelegen(p, karte, `ul-${bi}-${pi}`)}
+                    {istLetzter && pi === b.punkte.length - 1 ? marke : null}
+                  </li>
+                ))}
+              </ul>
+            );
+          }
+          if (b.art === "ol") {
+            return (
+              <ol key={bi} className="ch-liste">
+                {b.punkte.map((p, pi) => (
+                  <li key={pi}>
+                    {zeileMitBelegen(p, karte, `ol-${bi}-${pi}`)}
+                    {istLetzter && pi === b.punkte.length - 1 ? marke : null}
+                  </li>
+                ))}
+              </ol>
+            );
+          }
+          return (
+            <p key={bi}>
+              {b.zeilen.map((z, zi) => (
+                <span key={zi}>
+                  {zi > 0 ? <br /> : null}
+                  {zeileMitBelegen(z, karte, `p-${bi}-${zi}`)}
+                </span>
+              ))}
+              {istLetzter ? marke : null}
+            </p>
+          );
+        })}
       </div>
       {belege.length && !laeuft ? (
         <ol className="ch-belegliste" aria-label="Belege">

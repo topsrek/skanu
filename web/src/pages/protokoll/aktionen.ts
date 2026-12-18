@@ -30,6 +30,8 @@ export const AKTIONEN: Record<string, string> = {
   "type.create": "Dokumententyp angelegt",
   "export.run": "Export erzeugt",
   "export.template": "Exportvorlage gespeichert",
+  "export.template_save": "Exportvorlage gespeichert",
+  "export.template_delete": "Exportvorlage gelöscht",
   "settings.update": "Einstellungen geändert",
   "kb.head": "Kopf-Hash der Wissensbasis gemerkt",
 };

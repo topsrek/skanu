@@ -1,0 +1,330 @@
+/* Export: Dokumententyp, Vorlagen, Export-Berater, Spalteneditor und Vorschau. Alle Werte aus tokens.css. */
+.ex-seite {
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-5);
+  max-width: 92rem;
+}
+
+/* ---------- Kopfzeile: Typwahl + Zeitraum + Download ---------- */
+.ex-leiste {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--abstand-4);
+  padding: var(--abstand-4);
+}
+
+.ex-leiste-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--abstand-3);
+}
+
+.ex-leiste-links label {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ex-leiste-rechts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--abstand-2);
+}
+
+/* ---------- Vorschläge des Export-Beraters ---------- */
+.ex-berater {
+  border-left: var(--linie-stark) solid var(--farbe-signal);
+  overflow: hidden;
+}
+
+.ex-berater-kopf {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--abstand-3);
+  padding: var(--abstand-3) var(--abstand-4);
+  background: var(--farbe-flaeche-vertieft);
+  border-bottom: var(--linie-fein) solid var(--farbe-linie);
+}
+
+.ex-berater-titel {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--abstand-2);
+}
+
+.ex-berater-titel h2 {
+  font-size: var(--schrift-groesse-md);
+}
+
+.ex-vorschlag-liste {
+  display: flex;
+  flex-direction: column;
+}
+
+.ex-vorschlag {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--abstand-4);
+  padding: var(--abstand-4);
+  border-bottom: var(--linie-fein) solid var(--farbe-linie);
+  background: var(--farbe-signal-flaeche);
+}
+
+.ex-vorschlag:last-child {
+  border-bottom: 0;
+}
+
+.ex-vorschlag-inhalt {
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-2);
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.ex-vorschlag-kopf {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--abstand-2);
+}
+
+.ex-vorschlag-grund {
+  font-size: var(--schrift-groesse-sm);
+  color: var(--farbe-text);
+  max-width: 72ch;
+}
+
+.ex-vorschlag-spalten {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--abstand-1);
+}
+
+.ex-vorschlag-aktionen {
+  display: flex;
+  align-items: center;
+  gap: var(--abstand-2);
+  flex: none;
+}
+
+/* ---------- Zweispaltiger Bereich: Vorlagen & Spalten ---------- */
+.ex-arbeitsbereich {
+  display: grid;
+  grid-template-columns: minmax(15rem, 19rem) minmax(0, 1fr);
+  gap: var(--abstand-5);
+  align-items: start;
+}
+
+.ex-vorlagen {
+  overflow: hidden;
+}
+
+.ex-vorlagen-liste {
+  display: flex;
+  flex-direction: column;
+}
+
+.ex-vorlage-zeile {
+  display: flex;
+  align-items: center;
+  gap: var(--abstand-2);
+  padding: var(--abstand-2) var(--abstand-3);
+  border-bottom: var(--linie-fein) solid var(--farbe-linie);
+}
+
+.ex-vorlage-zeile:last-child {
+  border-bottom: 0;
+}
+
+.ex-vorlage-zeile.aktiv {
+  background: var(--farbe-flaeche-vertieft);
+  box-shadow: inset 2px 0 0 var(--farbe-text);
+}
+
+.ex-vorlage-knopf {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--abstand-1) 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ex-vorlage-name {
+  font-size: var(--schrift-groesse-sm);
+  font-weight: var(--schrift-staerke-mittel);
+  color: var(--farbe-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ex-vorlage-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--abstand-2);
+  font-size: var(--schrift-groesse-xs);
+  color: var(--farbe-text-gedaempft);
+}
+
+/* ---------- Spalten-Editor ---------- */
+.ex-editor {
+  overflow: hidden;
+}
+
+.ex-editor-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-4);
+  padding: var(--abstand-4);
+}
+
+.ex-editor-kopfzeile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--abstand-3);
+}
+
+.ex-editor-kopfzeile label {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.ex-feldwahl {
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-2);
+}
+
+.ex-feldchips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--abstand-2);
+}
+
+.ex-feldchip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--abstand-1);
+  height: 1.75rem;
+  padding: 0 var(--abstand-2);
+  border: var(--linie-fein) solid var(--farbe-linie-stark);
+  border-radius: var(--radius-1);
+  background: var(--farbe-flaeche-erhoben);
+  font-size: var(--schrift-groesse-xs);
+  cursor: pointer;
+  color: var(--farbe-text);
+}
+
+.ex-feldchip:hover {
+  border-color: var(--farbe-text);
+}
+
+.ex-feldchip.gewaehlt {
+  background: var(--farbe-flaeche-vertieft);
+  border-color: var(--farbe-text);
+  font-weight: var(--schrift-staerke-mittel);
+}
+
+.ex-spalten-liste {
+  border: var(--linie-fein) solid var(--farbe-linie);
+  border-radius: var(--radius-2);
+  overflow: hidden;
+}
+
+.ex-spalte-kopf,
+.ex-spalte-zeile {
+  display: grid;
+  grid-template-columns: 2rem minmax(7rem, 10rem) minmax(9rem, 1fr) 7.5rem auto;
+  gap: var(--abstand-2);
+  align-items: center;
+  padding: var(--abstand-2) var(--abstand-3);
+}
+
+.ex-spalte-kopf {
+  background: var(--farbe-flaeche-vertieft);
+  border-bottom: var(--linie-fein) solid var(--farbe-linie);
+  font-size: var(--schrift-groesse-xs);
+  font-weight: var(--schrift-staerke-mittel);
+  color: var(--farbe-text-gedaempft);
+}
+
+.ex-spalte-zeile {
+  border-bottom: var(--linie-fein) solid var(--farbe-linie);
+  background: var(--farbe-flaeche-erhoben);
+}
+
+.ex-spalte-zeile:last-child {
+  border-bottom: 0;
+}
+
+.ex-spalte-zeile .eingabe,
+.ex-spalte-zeile .auswahl {
+  height: 1.875rem;
+  width: 100%;
+}
+
+.ex-spalte-aktionen {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.ex-spalte-aktionen .knopf {
+  padding: 0 var(--abstand-1);
+  min-width: 1.625rem;
+}
+
+/* ---------- Vorschau-Tabelle ---------- */
+.ex-vorschau {
+  overflow: hidden;
+}
+
+.ex-vorschau-rahmen {
+  overflow: auto;
+  max-height: 28rem;
+}
+
+.ex-vorschau-tabelle {
+  width: max-content;
+  min-width: 100%;
+}
+
+.ex-vorschau-tabelle td {
+  white-space: nowrap;
+  max-width: 24rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 960px) {
+  .ex-arbeitsbereich {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ex-vorschlag {
+    flex-direction: column;
+  }
+  .ex-spalte-kopf {
+    display: none;
+  }
+  .ex-spalte-zeile {
+    grid-template-columns: 1.5rem minmax(0, 1fr) auto;
+  }
+}

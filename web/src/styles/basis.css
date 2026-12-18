@@ -401,6 +401,11 @@ textarea.eingabe {
   background: var(--farbe-fehler-flaeche);
   color: var(--farbe-fehler);
 }
+.hinweis-warnung {
+  border-color: var(--farbe-warnung);
+  background: var(--farbe-warnung-flaeche);
+  color: var(--farbe-warnung);
+}
 .hinweis-erfolg {
   border-color: var(--farbe-erfolg);
   background: var(--farbe-erfolg-flaeche);

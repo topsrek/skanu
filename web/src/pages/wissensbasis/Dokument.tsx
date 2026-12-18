@@ -5,7 +5,7 @@ import type { KbDokument, KbFelder, KbFeldSchema, KbSchema, KbTyp, RenditionArt 
 import { Fehler, Laedt, Passermarken, Sicherheit, UrheberMarke, VorherNachher, Zeit } from "@/components/bausteine";
 import { meldung, useAbfrage } from "@/lib/abfrage";
 import { feldSicherheit, sicherheitStufe } from "@/lib/felder";
-import { doktyp, feldName, feldwert, feldwertRoh } from "@/lib/format";
+import { doktyp, feldName, feldwert, feldwertEingabe, feldwertRoh } from "@/lib/format";
 
 const ARTEN: { art: RenditionArt; name: string }[] = [
   { art: "original", name: "Original" },
@@ -17,9 +17,34 @@ interface Zeile extends KbFeldSchema {
   fremd?: boolean; // Wert liegt in den Feldern, steht aber nicht im Schema
 }
 
-function rahmenVon(details: Record<string, any> | undefined, key: string | undefined): [number, number, number, number] | undefined {
-  const b = key ? details?.[key]?.bbox : undefined;
-  return Array.isArray(b) && b.length === 4 && b.every((n) => typeof n === "number") ? (b as any) : undefined;
+type Rahmen =
+  | { art: "anteil"; left: number; top: number; width: number; height: number }
+  | { art: "pixel"; x: number; y: number; w: number; h: number };
+
+function rahmenVon(details: Record<string, any> | undefined, key: string | undefined): Rahmen | undefined {
+  if (!key || !details) return undefined;
+  const f = details._rahmen?.[key];
+  if (
+    f &&
+    typeof f === "object" &&
+    typeof f.left === "number" &&
+    typeof f.top === "number" &&
+    typeof f.right === "number" &&
+    typeof f.bottom === "number"
+  ) {
+    const left = Math.max(0, Math.min(1, f.left));
+    const top = Math.max(0, Math.min(1, f.top));
+    const right = Math.max(left, Math.min(1, f.right));
+    const bottom = Math.max(top, Math.min(1, f.bottom));
+    if (right > left && bottom > top) {
+      return { art: "anteil", left: left * 100, top: top * 100, width: (right - left) * 100, height: (bottom - top) * 100 };
+    }
+  }
+  const b = details[key]?.bbox;
+  if (Array.isArray(b) && b.length === 4 && b.every((n) => typeof n === "number")) {
+    return { art: "pixel", x: b[0], y: b[1], w: b[2], h: b[3] };
+  }
+  return undefined;
 }
 
 export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: number; beiAenderung: () => void }) {
@@ -94,7 +119,7 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
   const bearbeiten = (z: Zeile) => {
     if (fassung) return;
     const roh = entwurf[z.key] ?? daten[z.key] ?? "";
-    setText(roh ? feldwert(roh, z.datatype || undefined) : "");
+    setText(roh ? feldwertEingabe(roh, z.datatype || undefined) : "");
     setInArbeit(z.key);
     setGespeichert(false);
   };
@@ -116,12 +141,16 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
       // Immer der vollständige Schnappschuss: alle Felder, nicht nur die geänderten.
       const alle: Record<string, string> = { ...daten };
       const details: Record<string, any> = { ...(aktuell?.details ?? {}) };
+      const sicherheit: Record<string, number> =
+        details._sicherheit && typeof details._sicherheit === "object" ? { ...details._sicherheit } : {};
       for (const k of geaendert) {
         if (entwurf[k] === "") delete alle[k];
         else alle[k] = entwurf[k];
         // Vom Menschen bestätigt: Der Wert gilt als sicher, der Rahmen bleibt.
         details[k] = { ...(typeof details[k] === "object" ? details[k] : {}), confidence: 1 };
+        sicherheit[k] = 1;
       }
+      details._sicherheit = sicherheit;
       await api.kb.felderSchreiben(d.id, {
         schema_version: aktuell?.schema_version ?? schemaFassung ?? 1,
         data: alle,
@@ -147,10 +176,11 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
   const [typ, setTyp] = useState("");
   const kopfSpeichern = async () => {
     if (!d) return;
-    const inhalt: { title?: string; type?: string } = {};
+    const inhalt: { title?: string; type?: string; reason?: string } = {};
     if (titel.trim() && titel.trim() !== d.title) inhalt.title = titel.trim();
     if (typ && typ !== d.type) inhalt.type = typ;
     if (!inhalt.title && !inhalt.type) return setKopfOffen(false);
+    inhalt.reason = inhalt.title && inhalt.type ? "Titel und Typ geändert" : inhalt.title ? "Titel geändert" : "Dokumententyp geändert";
     setSpeichert(true);
     setFehler(undefined);
     try {
@@ -294,16 +324,25 @@ export function Dokument(p: { id: string; feld?: string; typen: KbTyp[]; stand: 
                   onLoad={(e) => setNatur({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
                   onError={() => setBildFehler(true)}
                 />
-                {rahmen && bw && bh ? (
+                {rahmen && (rahmen.art === "anteil" || (bw && bh)) ? (
                   <span
                     className="kb-rahmen"
                     aria-hidden="true"
-                    style={{
-                      left: `${(rahmen[0] / bw) * 100}%`,
-                      top: `${(rahmen[1] / bh) * 100}%`,
-                      width: `${(rahmen[2] / bw) * 100}%`,
-                      height: `${(rahmen[3] / bh) * 100}%`,
-                    }}
+                    style={
+                      rahmen.art === "anteil"
+                        ? {
+                            left: `${rahmen.left}%`,
+                            top: `${rahmen.top}%`,
+                            width: `${rahmen.width}%`,
+                            height: `${rahmen.height}%`,
+                          }
+                        : {
+                            left: `${(rahmen.x / bw!) * 100}%`,
+                            top: `${(rahmen.y / bh!) * 100}%`,
+                            width: `${(rahmen.w / bw!) * 100}%`,
+                            height: `${(rahmen.h / bh!) * 100}%`,
+                          }
+                    }
                   />
                 ) : null}
                 <Passermarken />

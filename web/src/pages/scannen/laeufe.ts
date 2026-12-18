@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/api/client";
 import { useEreignisse } from "@/lib/events";
-import type { Ereignis, NodeState, NodeStatus, Question, Run } from "@/api/types";
+import type { Ereignis, NodeState, NodeStatus, Question, Run, RunStatus } from "@/api/types";
 
 export interface LaufBild {
   knoten: string;
@@ -61,24 +61,83 @@ const STATUS_AUS_EREIGNIS: Record<string, NodeStatus> = {
   "node.waiting": "rueckfrage",
 };
 
+const ENDSTATUS = new Set<RunStatus>(["fertig", "fehler", "abgebrochen"]);
+const KNOTEN_RANG: Record<NodeStatus, number> = {
+  wartet: 0,
+  laeuft: 1,
+  rueckfrage: 2,
+  fertig: 3,
+  uebersprungen: 3,
+  fehler: 3,
+};
+
+function laufZusammenfuehren(bisher: Run, server: Run, sseNeuer: boolean): Run {
+  if (ENDSTATUS.has(bisher.status) && !ENDSTATUS.has(server.status)) {
+    return {
+      ...bisher,
+      workflow: bisher.workflow ?? server.workflow,
+      docType: bisher.docType ?? server.docType,
+      workflowId: bisher.workflowId ?? server.workflowId,
+      version: bisher.version ?? server.version,
+      docId: bisher.docId ?? server.docId,
+      confidence: bisher.confidence ?? server.confidence,
+    };
+  }
+  if (bisher.status === "wartet_auf_antwort" && server.status === "laeuft") {
+    const offen = offeneFrage(bisher);
+    if (offen) {
+      const sk = server.nodes?.[offen.nodeId];
+      const beantwortet = sk && (sk.answer || sk.status === "fertig" || sk.status === "uebersprungen" || sk.status === "fehler");
+      if (!beantwortet) {
+        return {
+          ...bisher,
+          workflow: server.workflow ?? bisher.workflow,
+          docType: server.docType ?? bisher.docType,
+          workflowId: server.workflowId ?? bisher.workflowId,
+          version: server.version ?? bisher.version,
+        };
+      }
+    }
+  }
+  if (!sseNeuer) return server;
+  const nodes: Record<string, NodeState> = { ...server.nodes };
+  for (const [k, bk] of Object.entries(bisher.nodes ?? {})) {
+    const sk = nodes[k];
+    if (!sk || (KNOTEN_RANG[bk.status] ?? 0) > (KNOTEN_RANG[sk.status] ?? 0)) {
+      nodes[k] = bk;
+    }
+  }
+  const status = ENDSTATUS.has(server.status)
+    ? server.status
+    : ENDSTATUS.has(bisher.status)
+      ? bisher.status
+      : bisher.status === "wartet_auf_antwort" && server.status === "laeuft"
+        ? bisher.status
+        : server.status;
+  return { ...bisher, ...server, status, nodes };
+}
+
 export function useLaeufe(anzahl = 12) {
   const [laeufe, setLaeufe] = useState<Run[]>([]);
   const [laedt, setLaedt] = useState(true);
   const [fehler, setFehler] = useState<string>();
   const unterwegs = useRef(new Set<string>());
+  const sseStand = useRef(new Map<string, number>());
 
   const einenLaden = useCallback((id: string) => {
-    if (unterwegs.current.has(id)) return;
+    if (!id || unterwegs.current.has(id)) return;
     unterwegs.current.add(id);
+    const startStand = sseStand.current.get(id) ?? 0;
     api
       .run(id)
       .then((lauf) => {
         if (!lauf.nodes) lauf.nodes = {};
+        const sseNeuer = (sseStand.current.get(id) ?? 0) > startStand;
         setLaeufe((alt) => {
           const i = alt.findIndex((l) => l.id === id);
           if (i < 0) return [lauf, ...alt];
           const neu = alt.slice();
-          neu[i] = lauf;
+          neu[i] = laufZusammenfuehren(alt[i], lauf, sseNeuer);
           return neu;
         });
       })
@@ -112,6 +171,7 @@ export function useLaeufe(anzahl = 12) {
     (e: Ereignis) => {
       const id = e.runId;
       if (!id) return;
+      sseStand.current.set(id, (sseStand.current.get(id) ?? 0) + 1);
       if (e.type === "run.finished" || e.type === "question.answered") {
         // Endstand vom Server holen: docId, Sicherheit, alle Ausgänge.
         setTimeout(() => einenLaden(id), e.type === "run.finished" ? 150 : 400);
@@ -162,12 +222,16 @@ export function useLaeufe(anzahl = 12) {
   /** Frisch hochgeladene Läufe sofort zeigen, noch bevor das erste Ereignis kommt. */
   const anlegen = useCallback(
     (neue: { id: string; fileName: string; status: string }[]) => {
+      const gueltig = neue.filter((n) => !!n.id);
+      if (!gueltig.length) return;
       setLaeufe((alt) => {
         const bekannt = new Set(alt.map((l) => l.id));
-        const dazu = neue.filter((n) => !bekannt.has(n.id)).map((n) => ({ id: n.id, fileName: n.fileName, status: (n.status as Run["status"]) ?? "laeuft", startedAt: new Date().toISOString(), nodes: {} }) as Run);
+        const dazu = gueltig
+          .filter((n) => !bekannt.has(n.id))
+          .map((n) => ({ id: n.id, fileName: n.fileName, status: (n.status as Run["status"]) ?? "laeuft", startedAt: new Date().toISOString(), nodes: {} }) as Run);
         return [...dazu.reverse(), ...alt];
       });
-      neue.forEach((n) => setTimeout(() => einenLaden(n.id), 250));
+      gueltig.forEach((n) => setTimeout(() => einenLaden(n.id), 250));
     },
     [einenLaden],
   );

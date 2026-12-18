@@ -13,7 +13,7 @@ import type { BlockSpec, NodeStatus, WfEdge, WfNode } from "@/api/types";
 import { bausteinName } from "@/lib/format";
 import { StatusMarke } from "@/components/bausteine";
 import {
-  MASS, anordnen, kantenSchluessel, knotenHoehe, knotenVon, paramZeilen, portVon, portsVon, wertText,
+  MASS, anordnen, istFernKante, kantenSchluessel, knotenHoehe, knotenVon, paramZeilen, portVon, portsVon, wertText,
   type KnotenArt, type KnotenPorts, type ParamAenderung, type Unterschied,
 } from "./logik";
 
@@ -73,13 +73,21 @@ const Baustein = memo(function Baustein({ data }: NodeProps<WfKnoten>) {
   const uebrige = Object.entries(knoten.params ?? {})
     .filter(([k]) => !geaendert.has(k))
     .slice(0, Math.max(0, MASS.paramHoechstens - geaendert.size));
-  const portZeilen = Math.max(ports.ein.length, ports.aus.length, 1);
-  const portOben = (i: number) => MASS.kopf + i * MASS.port + MASS.port / 2;
+  const portLinks = (i: number, anzahl: number) => `${((i + 1) / (anzahl + 1)) * 100}%`;
   return (
     <div
       className={`wf-knoten wf-form-${formVon(knoten.type)} wf-art-${art}${zustand ? ` wf-z-${zustand}` : ""}${gewaehlt ? " wf-gewaehlt" : ""}`}
       title={FORM_NAMEN[formVon(knoten.type)]}
     >
+      {ports.ein.length ? (
+        <div className="wf-ports-band wf-ports-ein">
+          {ports.ein.map((p) => (
+            <span key={p} title={`Eingang: ${p}`}>
+              {p}
+            </span>
+          ))}
+        </div>
+      ) : null}
       <div className="wf-knoten-kopf">
         <Zeichen aria-hidden="true" />
         <div className="wf-knoten-titel">
@@ -89,14 +97,6 @@ const Baustein = memo(function Baustein({ data }: NodeProps<WfKnoten>) {
         {art === "neu" ? <span className="wf-stempel wf-stempel-neu">neu</span> : null}
         {art === "entfernt" ? <span className="wf-stempel">entfernt</span> : null}
         {art === "geaendert" ? <span className="wf-stempel wf-stempel-neu">geändert</span> : null}
-      </div>
-      <div className="wf-ports" style={{ height: portZeilen * MASS.port + MASS.rand }}>
-        {Array.from({ length: portZeilen }, (_, i) => (
-          <div className="wf-port-zeile" key={i}>
-            <span>{ports.ein[i] ?? ""}</span>
-            <span>{ports.aus[i] ?? ""}</span>
-          </div>
-        ))}
       </div>
       {aenderungen?.length || uebrige.length ? (
         <div className="wf-params">
@@ -122,11 +122,20 @@ const Baustein = memo(function Baustein({ data }: NodeProps<WfKnoten>) {
           <StatusMarke status={zustand} />
         </div>
       ) : null}
+      {ports.aus.length ? (
+        <div className="wf-ports-band wf-ports-aus">
+          {ports.aus.map((p) => (
+            <span key={p} title={`Ausgang: ${p}`}>
+              {p}
+            </span>
+          ))}
+        </div>
+      ) : null}
       {ports.ein.map((p, i) => (
-        <Handle key={`e-${p}`} type="target" id={p} position={Position.Left} style={{ top: portOben(i) }} isConnectable={false} />
+        <Handle key={`e-${p}`} type="target" id={p} position={Position.Top} style={{ left: portLinks(i, ports.ein.length) }} isConnectable={false} />
       ))}
       {ports.aus.map((p, i) => (
-        <Handle key={`a-${p}`} type="source" id={p} position={Position.Right} style={{ top: portOben(i) }} isConnectable={false} />
+        <Handle key={`a-${p}`} type="source" id={p} position={Position.Bottom} style={{ left: portLinks(i, ports.aus.length) }} isConnectable={false} />
       ))}
     </div>
   );
@@ -140,13 +149,41 @@ function Zoomknoepfe({ schluessel, brennpunkt }: { schluessel: string; brennpunk
   ziel.current = brennpunkt;
   // In einer verdeckten Registerkarte laufen keine Animationen, dort ohne Übergang einpassen.
   const dauer = () => (document.hidden ? 0 : 320);
-  const allesZeigen = () => void rf.fitView({ padding: 0.06, duration: dauer(), maxZoom: 1.1 });
+
+  /** Passt den Graphen lesbar ein (mind. ~185 px Knotenbreite) und richtet hohe Graphen oben am Eingang aus. */
+  const obenEinpassen = (minZoom = 0.82) => {
+    const knoten = rf.getNodes();
+    const flaeche = document.querySelector(".wf-leinwand .react-flow");
+    if (!knoten.length || !flaeche) {
+      void rf.fitView({ padding: 0.08, duration: dauer(), minZoom, maxZoom: 1.05 });
+      return;
+    }
+    const { width: vw, height: vh } = flaeche.getBoundingClientRect();
+    const bounds = rf.getNodesBounds(knoten);
+    if (!vw || !vh || !bounds.width || !bounds.height) {
+      void rf.fitView({ padding: 0.08, duration: dauer(), minZoom, maxZoom: 1.05 });
+      return;
+    }
+    const fitW = (vw - 48) / bounds.width;
+    const fitH = (vh - 48) / bounds.height;
+    let zoom = Math.min(1.0, Math.max(minZoom, Math.min(fitW, fitH)));
+    if (bounds.width * zoom > vw - 24) zoom = Math.max(0.6, (vw - 24) / bounds.width);
+    const x = Math.round((vw - bounds.width * zoom) / 2 - bounds.x * zoom);
+    const y =
+      bounds.height * zoom > vh - 48
+        ? Math.round(24 - bounds.y * zoom)
+        : Math.round((vh - bounds.height * zoom) / 2 - bounds.y * zoom);
+    void rf.setViewport({ x, y, zoom }, { duration: dauer() });
+  };
+
+  const allesZeigen = () => void rf.fitView({ padding: 0.06, duration: dauer(), minZoom: 0.6, maxZoom: 1.05 });
+
   // Neu einpassen, wenn sich die Menge der Knoten ändert. Gibt es einen Unterschied, rückt er in die Mitte.
   useEffect(() => {
     const uhr = setTimeout(() => {
       const b = ziel.current;
-      if (b.length) void rf.fitView({ nodes: b.map((id) => ({ id })), padding: 0.3, duration: dauer(), maxZoom: 0.9, minZoom: 0.5 });
-      else void rf.fitView({ padding: 0.06, duration: dauer(), maxZoom: 1.1 });
+      if (b.length) void rf.fitView({ nodes: b.map((id) => ({ id })), padding: 0.25, duration: dauer(), maxZoom: 1.0, minZoom: 0.8 });
+      else obenEinpassen(0.82);
     }, 80);
     return () => clearTimeout(uhr);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -224,6 +261,7 @@ function Leinwand(p: GraphProps) {
         const zz = p.zustand?.[knotenVon(k.to)];
         const laeuft = zq === "fertig" && (zz === "laeuft" || zz === "rueckfrage");
         const tot = !!p.zustand && (zq === "uebersprungen" || zz === "uebersprungen");
+        const fern = istFernKante(k, anordnung.platz);
         return {
           id: kantenSchluessel(k),
           source: quelle,
@@ -231,14 +269,14 @@ function Leinwand(p: GraphProps) {
           target: knotenVon(k.to),
           targetHandle: portVon(k.to),
           type: "smoothstep",
-          pathOptions: { borderRadius: 6 },
-          className: `wf-kante wf-kante-${art}${laeuft ? " wf-kante-laeuft" : ""}${tot ? " wf-kante-tot" : ""}`,
+          pathOptions: { borderRadius: 8 },
+          className: `wf-kante wf-kante-${art}${fern ? " wf-kante-fern" : ""}${laeuft ? " wf-kante-laeuft" : ""}${tot ? " wf-kante-tot" : ""}`,
           selectable: false,
           focusable: false,
-          zIndex: art === "gleich" ? 0 : 1,
+          zIndex: art !== "gleich" || laeuft ? 2 : fern ? -1 : 0,
         } as Edge;
       }),
-    [p.edges, p.unterschied, p.zustand],
+    [p.edges, p.unterschied, p.zustand, anordnung.platz],
   );
 
   const menge = p.schluessel + "|" + p.nodes.map((n) => n.id).join(",") + (p.zustand ? "|lauf" : "");
@@ -265,10 +303,11 @@ function Leinwand(p: GraphProps) {
       nodesFocusable={false}
       edgesFocusable={false}
       zoomOnDoubleClick={false}
-      minZoom={0.2}
+      panOnScroll
+      minZoom={0.4}
       maxZoom={1.75}
       fitView
-      fitViewOptions={{ padding: 0.08, maxZoom: 1.1 }}
+      fitViewOptions={{ padding: 0.08, minZoom: 0.82, maxZoom: 1.05 }}
       proOptions={{ hideAttribution: true }}
       onNodeClick={(_, n) => p.beiWahl(n.id === p.gewaehlt ? null : n.id)}
       onPaneClick={() => p.beiWahl(null)}
