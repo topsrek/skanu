@@ -1,20 +1,55 @@
-import { Component, lazy, Suspense, type ReactNode } from "react";
+import { Component, lazy, Suspense, type ComponentType, type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { Layout } from "./components/Layout";
 import { Fehler, Laedt } from "./components/bausteine";
 
-// Jede Seite wird für sich geladen: Ein Fehler in einer Seite reißt die anderen nicht mit.
-const Scannen = lazy(() => import("./pages/scannen"));
-const Workflows = lazy(() => import("./pages/workflows"));
-const Agenten = lazy(() => import("./pages/agenten"));
-const Wissensbasis = lazy(() => import("./pages/wissensbasis"));
-const Datenbank = lazy(() => import("./pages/datenbank"));
-const Protokoll = lazy(() => import("./pages/protokoll"));
-const Chat = lazy(() => import("./pages/chat"));
-const Export = lazy(() => import("./pages/export"));
-const Einstellungen = lazy(() => import("./pages/einstellungen"));
-const NeuErfassen = lazy(() => import("./pages/neuerfassung"));
-const Mobil = lazy(() => import("./pages/mobil"));
+const CHUNK_RELOAD_KEY = "skanu_chunk_reload_at";
+
+function istChunkFehler(err: unknown): boolean {
+  const text = err instanceof Error ? err.message : String(err ?? "");
+  return /dynamically imported module|importing a module script|loading chunk|failed to fetch/i.test(text);
+}
+
+/** Lädt Seiten-Chunks fehlertolerant: nach einem Neubau mit neuen Hashes lädt der Browser einmal frisch nach. */
+function lazySeite<T extends ComponentType<unknown>>(laden: () => Promise<{ default: T }>) {
+  return lazy(() =>
+    laden().catch((err) => {
+      if (typeof window !== "undefined" && istChunkFehler(err)) {
+        const zuletzt = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) ?? "0");
+        if (Date.now() - zuletzt > 15_000) {
+          sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()));
+          window.location.reload();
+          return new Promise<{ default: T }>(() => {});
+        }
+      }
+      throw err;
+    }),
+  );
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("vite:preloadError", (ev) => {
+    ev.preventDefault();
+    const zuletzt = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) ?? "0");
+    if (Date.now() - zuletzt > 15_000) {
+      sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()));
+      window.location.reload();
+    }
+  });
+}
+
+// Jede Seite wird für sich im rechten Bereich geladen; die Seitenleiste bleibt stehen.
+const Scannen = lazySeite(() => import("./pages/scannen"));
+const Workflows = lazySeite(() => import("./pages/workflows"));
+const Agenten = lazySeite(() => import("./pages/agenten"));
+const Wissensbasis = lazySeite(() => import("./pages/wissensbasis"));
+const Datenbank = lazySeite(() => import("./pages/datenbank"));
+const Protokoll = lazySeite(() => import("./pages/protokoll"));
+const Chat = lazySeite(() => import("./pages/chat"));
+const Export = lazySeite(() => import("./pages/export"));
+const Einstellungen = lazySeite(() => import("./pages/einstellungen"));
+const NeuErfassen = lazySeite(() => import("./pages/neuerfassung"));
+const Mobil = lazySeite(() => import("./pages/mobil"));
 
 class Auffang extends Component<{ children: ReactNode }, { fehler?: Error }> {
   state: { fehler?: Error } = {};

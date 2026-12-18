@@ -6,7 +6,7 @@ import {
 import { api, istScheinbetrieb } from "@/api/client";
 import { Initialen } from "@/components/bausteine";
 import { useEreignisse, useLiveVerbunden } from "@/lib/events";
-import { SPRACHEN, useLang } from "@/lib/i18n";
+import { useLang } from "@/lib/i18n";
 import { NUTZER_PRESETS, kuerzelGueltig, setzeAktivenNutzer, useAktiverNutzer } from "@/lib/nutzer";
 import mark from "@/assets/mark.svg";
 import "./Layout.css";
@@ -132,22 +132,6 @@ function NutzerWechsler() {
   );
 }
 
-function SprachUmschalter() {
-  const { lang, setLang, t } = useLang();
-  return (
-    <div className="leiste-sprache" role="group" aria-label={t("Sprache", "Language")}>
-      {SPRACHEN.map((s, idx) => (
-        <span key={s.id} className="leiste-sprache-punkt">
-          {idx > 0 ? <span aria-hidden="true">·</span> : null}
-          <button type="button" className={lang === s.id ? "aktiv" : ""} aria-pressed={lang === s.id} title={s.name} onClick={() => setLang(s.id)}>
-            {s.kurz}
-          </button>
-        </span>
-      ))}
-    </div>
-  );
-}
-
 export function Layout() {
   const { t } = useLang();
   const [thema, themaWechseln] = useThema();
@@ -181,7 +165,6 @@ export function Layout() {
           })}
         </nav>
         <div className="leiste-fuss">
-          <SprachUmschalter />
           <NutzerWechsler />
           <NavLink to="/mobile" className="punkt-nav" title={t("Handy-Scanner", "Mobile Scanner")}>
             <Smartphone aria-hidden="true" />

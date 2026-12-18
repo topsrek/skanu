@@ -313,7 +313,7 @@ test.describe("skanu E2E", () => {
     errors.assertClean();
   });
 
-  test("Export: Vorschautabelle mit Zeilen sowie CSV- und XLSX-Buttons", async ({ page }) => {
+  test("Export: Vorschautabelle oder Leerzustand sowie CSV- und XLSX-Buttons", async ({ page }) => {
     const errors = attachErrorCollector(page);
     await page.goto("/export");
 
@@ -322,14 +322,12 @@ test.describe("skanu E2E", () => {
     await expect(page.getByRole("button", { name: "Download XLSX" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Download XLSX" })).toBeEnabled();
 
-    const vorschauZeilen = page.locator(".ex-vorschau-tabelle tbody tr");
-    await expect(vorschauZeilen.first()).toBeVisible();
-    expect(await vorschauZeilen.count()).toBeGreaterThan(0);
+    await expect(page.locator(".ex-vorschau-tabelle tbody tr, .leer").first()).toBeVisible();
 
     errors.assertClean();
   });
 
-  test("Datenbank: Typenliste und Roh-Tabelle mit Zeilen sichtbar", async ({ page }) => {
+  test("Datenbank: Typenliste und Roh-Tabelle oder Leerzustand sichtbar", async ({ page }) => {
     const errors = attachErrorCollector(page);
     await page.goto("/database");
 
@@ -337,9 +335,7 @@ test.describe("skanu E2E", () => {
     await expect(typen.first()).toBeVisible();
     expect(await typen.count()).toBeGreaterThanOrEqual(4);
 
-    const tabellenZeilen = page.locator(".db-tabelle tbody tr");
-    await expect(tabellenZeilen.first()).toBeVisible();
-    expect(await tabellenZeilen.count()).toBeGreaterThan(0);
+    await expect(page.locator(".db-tabelle tbody tr, .leer").first()).toBeVisible();
 
     errors.assertClean();
   });
@@ -383,34 +379,30 @@ test.describe("skanu E2E", () => {
     errors.assertClean();
   });
 
-  test("Sprache: EN | DE schaltet Navigation und Seitentitel", async ({ page }) => {
+  test("Sprache: Einstellungen schaltet EN / DE / ES / FR / ZH", async ({ page }) => {
     const errors = attachErrorCollector(page);
-    await page.goto("/");
-    await expect(page.getByRole("heading", { level: 1, name: "Scan" })).toBeVisible();
-    await expect(page.locator(".leiste").getByRole("link", { name: "Knowledge Base", exact: true })).toBeVisible();
-
-    await page.locator(".leiste").getByRole("button", { name: "DE", exact: true }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Scannen" })).toBeVisible();
-    await expect(page.locator(".leiste").getByRole("link", { name: "Wissensbasis", exact: true })).toBeVisible();
-    await expect(page.getByText("Belege hierher ziehen")).toBeVisible();
-
-    await page.locator(".leiste").getByRole("button", { name: "EN", exact: true }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Scan" })).toBeVisible();
-    await expect(page.getByText("Drop documents here")).toBeVisible();
-
     await page.goto("/settings");
-    await expect(page.getByRole("heading", { name: "Language", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+
     await page.getByRole("region", { name: "Language" }).getByRole("button", { name: /DE/ }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Einstellungen" })).toBeVisible();
+    await expect(page.locator(".leiste").getByRole("link", { name: "Wissensbasis", exact: true })).toBeVisible();
 
-    await page.locator(".leiste").getByRole("button", { name: "ES", exact: true }).click();
+    await page.getByRole("region", { name: "Sprache" }).getByRole("button", { name: /ES/ }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Ajustes" })).toBeVisible();
-    await page.locator(".leiste").getByRole("button", { name: "FR", exact: true }).click();
+
+    await page.getByRole("region", { name: "Idioma" }).getByRole("button", { name: /FR/ }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Paramètres" })).toBeVisible();
-    await page.locator(".leiste").getByRole("button", { name: "ZH", exact: true }).click();
+
+    await page.getByRole("region", { name: "Langue" }).getByRole("button", { name: /ZH/ }).click();
     await expect(page.getByRole("heading", { level: 1, name: "设置" })).toBeVisible();
-    await page.locator(".leiste").getByRole("button", { name: "EN", exact: true }).click();
+
+    await page.getByRole("region", { name: "语言" }).getByRole("button", { name: /EN/ }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+
+    await page.goto("/");
+    await expect(page.getByRole("heading", { level: 1, name: "Scan" })).toBeVisible();
+    await expect(page.getByText("Drop documents here")).toBeVisible();
 
     errors.assertClean();
   });

@@ -1,162 +1,199 @@
-/* Neu erfassen: Kennzahlen, manueller Lauf, Zeitplan. Werte nur aus tokens.css. */
+/* Pläne & Aufgaben: kompakte Statusleiste, 4 Aufgabenkarten im 2×2-Raster, ein gemeinsamer Zeitplan-Editor. */
 
 .ne-seite {
   display: flex;
   flex-direction: column;
-  gap: var(--abstand-5);
-  max-width: 56rem;
+  gap: var(--abstand-4);
+  max-width: 68rem;
 }
 
-.ne-version {
+.ne-leiste {
   display: flex;
-  align-items: baseline;
-  gap: var(--abstand-3);
-  margin: 0;
-}
-
-.ne-wort {
-  font-size: var(--schrift-groesse-lg);
-  font-weight: var(--schrift-staerke-fett);
-  letter-spacing: var(--laufweite-titel);
-}
-
-.ne-nr {
-  font-size: var(--schrift-groesse-lg);
-  color: var(--farbe-text-gedaempft);
-}
-
-.ne-kennzahlen {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--abstand-3);
-}
-
-.ne-zahlkarte {
-  display: flex;
-  flex-direction: column;
-  gap: var(--abstand-1);
-  padding: var(--abstand-4);
-}
-
-.ne-zahlkarte span {
-  color: var(--farbe-text-gedaempft);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--abstand-2) var(--abstand-4);
+  padding: var(--abstand-2) var(--abstand-4);
+  border: var(--linie-fein) solid var(--farbe-linie);
+  border-radius: var(--radius-2);
+  background: var(--farbe-flaeche);
   font-size: var(--schrift-groesse-sm);
 }
 
-.ne-zahl {
-  font-family: var(--schrift-daten);
-  font-size: var(--schrift-groesse-2xl);
-  font-variant-numeric: tabular-nums;
-  line-height: 1.1;
+.ne-leiste-ver {
+  margin-right: var(--abstand-2);
 }
 
-.ne-zahl-alt {
-  color: var(--farbe-signal-text);
-}
-
-.ne-typen {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--schrift-groesse-sm);
-}
-
-.ne-typen th,
-.ne-typen td {
-  padding: var(--abstand-2) var(--abstand-3);
-  border-bottom: var(--linie-fein) solid var(--farbe-linie);
-  text-align: left;
-}
-
-.ne-typen th {
+.ne-leiste-stat {
   color: var(--farbe-text-gedaempft);
+}
+
+.ne-leiste-stat strong {
+  color: var(--farbe-text);
   font-weight: var(--schrift-staerke-mittel);
 }
 
-.ne-typen td.rechts,
-.ne-typen th.rechts {
-  text-align: right;
-  font-family: var(--schrift-daten);
-  font-variant-numeric: tabular-nums;
+.ne-leiste-typen {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--abstand-1);
+  margin-left: auto;
 }
 
-.ne-karte {
+.ne-zahl-alt {
+  color: var(--farbe-signal-text) !important;
+}
+
+.ne-aufgaben-raster {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--abstand-3);
+}
+
+.ne-aufgabe-karte {
   display: flex;
   flex-direction: column;
-  gap: var(--abstand-4);
+  gap: var(--abstand-2);
+  padding: var(--abstand-4);
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.ne-aufgabe-karte:hover {
+  border-color: var(--farbe-linie-stark);
+}
+
+.ne-aufgabe-karte.aktiv {
+  border-color: var(--farbe-signal);
+  box-shadow: inset 0 0 0 1px var(--farbe-signal);
+}
+
+.ne-aufgabe-karte-kopf {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--abstand-2);
+}
+
+.ne-aufgabe-titel {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--abstand-2);
+  min-width: 0;
+}
+
+.ne-aufgabe-titel svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--farbe-signal-text);
+}
+
+.ne-aufgabe-titel h2 {
+  margin: 0;
+  font-size: var(--schrift-groesse-md);
+}
+
+.ne-aufgabe-text {
+  margin: 0;
+  color: var(--farbe-text-gedaempft);
+  font-size: var(--schrift-groesse-sm);
+  line-height: 1.45;
+  flex: 1 1 auto;
+}
+
+.ne-aufgabe-fuss {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--abstand-2);
+  padding-top: var(--abstand-2);
+  border-top: var(--linie-fein) solid var(--farbe-linie);
+}
+
+.ne-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-3);
   padding: var(--abstand-4);
 }
 
-.ne-karte h2 {
-  margin: 0;
+.ne-editor-kopf {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--abstand-4);
+  padding-bottom: var(--abstand-3);
+  border-bottom: var(--linie-fein) solid var(--farbe-linie);
+}
+
+.ne-editor-kopf h2 {
+  margin: 0 0 2px;
   font-size: var(--schrift-groesse-md);
+}
+
+.ne-editor-kopf p {
+  margin: 0;
+}
+
+.ne-editor-raster {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  gap: var(--abstand-4);
+  align-items: start;
+}
+
+.ne-editor-spalte {
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-3);
+}
+
+.ne-editor-zeitplan {
+  padding-left: var(--abstand-4);
+  border-left: var(--linie-fein) solid var(--farbe-linie);
 }
 
 .ne-form {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: var(--abstand-4);
+  gap: var(--abstand-3);
 }
 
 .ne-feld {
   display: flex;
   flex-direction: column;
   gap: var(--abstand-1);
-  min-width: 10rem;
+  min-width: 9rem;
+}
+
+.ne-feld-schmal {
+  min-width: 6.5rem;
 }
 
 .ne-check {
-  display: flex;
-  align-items: flex-start;
+  display: inline-flex;
+  align-items: center;
   gap: var(--abstand-2);
-  max-width: 28rem;
-  padding-bottom: var(--abstand-1);
+  padding-bottom: 0.45rem;
   font-size: var(--schrift-groesse-sm);
-}
-
-.ne-check input {
-  margin-top: 0.2rem;
-}
-
-.ne-laeufe {
-  display: flex;
-  flex-direction: column;
-  gap: var(--abstand-2);
-}
-
-.ne-laeufe a {
-  color: inherit;
-  font-weight: var(--schrift-staerke-mittel);
-}
-
-.ne-laeufe ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--abstand-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.ne-laeufe li {
-  font-family: var(--schrift-daten);
-  font-size: var(--schrift-groesse-xs);
 }
 
 .ne-rhythmus {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--abstand-2);
+  gap: var(--abstand-1);
 }
 
 .ne-rhythmus label {
   display: inline-flex;
   align-items: center;
-  gap: var(--abstand-2);
-  padding: var(--abstand-2) var(--abstand-3);
+  gap: var(--abstand-1);
+  padding: 0.35rem 0.65rem;
   border: var(--linie-fein) solid var(--farbe-linie);
   border-radius: var(--radius-2);
   background: var(--farbe-flaeche);
+  font-size: var(--schrift-groesse-sm);
   cursor: pointer;
 }
 
@@ -167,8 +204,9 @@
 .ne-schalter {
   display: inline-flex;
   align-items: center;
-  gap: var(--abstand-3);
+  gap: var(--abstand-2);
   cursor: pointer;
+  flex: none;
 }
 
 .ne-schalter input {
@@ -207,18 +245,13 @@
   left: calc(100% - 1rem - 2px);
 }
 
-.ne-schalter input:focus-visible + .ne-schalter-knopf {
-  outline: 2px solid var(--farbe-fokus, var(--farbe-signal));
-  outline-offset: 2px;
-}
-
 .ne-plan-meta {
   display: flex;
   flex-wrap: wrap;
   gap: var(--abstand-4);
   margin: 0;
   color: var(--farbe-text-gedaempft);
-  font-size: var(--schrift-groesse-sm);
+  font-size: var(--schrift-groesse-xs);
 }
 
 .ne-plan-meta strong {
@@ -226,48 +259,20 @@
   font-weight: var(--schrift-staerke-mittel);
 }
 
-.ne-aufgabe-kopf {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--abstand-3);
-}
-
-.ne-aufgabe-kopf h2 {
-  margin: 0;
-}
-
-.ne-plaene {
-  display: flex;
-  flex-direction: column;
-}
-
-.ne-plan {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--abstand-3);
-  padding: var(--abstand-2) 0;
-  border-bottom: var(--linie-fein) solid var(--farbe-linie);
-}
-
-.ne-plan:last-child {
-  border-bottom: 0;
-  padding-bottom: 0;
-}
-
-.ne-plan-name {
+.ne-laeufe a {
+  color: inherit;
   font-weight: var(--schrift-staerke-mittel);
 }
 
-.ne-plan-rhythmus {
-  color: var(--farbe-text-gedaempft);
-  font-size: var(--schrift-groesse-sm);
-}
-
-@media (max-width: 720px) {
-  .ne-kennzahlen {
+@media (max-width: 860px) {
+  .ne-aufgaben-raster,
+  .ne-editor-raster {
     grid-template-columns: 1fr;
+  }
+  .ne-editor-zeitplan {
+    padding-left: 0;
+    padding-top: var(--abstand-3);
+    border-left: 0;
+    border-top: var(--linie-fein) solid var(--farbe-linie);
   }
 }
