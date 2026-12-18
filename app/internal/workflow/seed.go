@@ -33,8 +33,22 @@ func startGraph(id, name string, kontrast, schwelle float64, mitTyp bool, frage 
 		Node{ID: "felder", Type: "felder_auslesen", Params: map[string]any{"schema": schema, "schwelle": schwelle, "provider": "liquid"}},
 		Node{ID: "rueckfrage", Type: "rueckfrage", Params: map[string]any{"frage": frage}},
 		Node{ID: "pruefen", Type: "schema_pruefen", Params: map[string]any{"schema": schema}},
-		Node{ID: "ablegen", Type: "ablegen", Params: map[string]any{}},
 	)
+	// Wegstehende Prüf-Äste: sie hängen parallel an pruefen und münden nur
+	// über ok in ablegen.hinweise. Eine große Abweichung pausiert im Ast
+	// selbst, damit der Graph keinen Kreis über rueckfrage bekommt.
+	if id == "rechnung" {
+		w.Nodes = append(w.Nodes, Node{ID: "betrag_pruefen", Type: "betrag_pruefen", Params: map[string]any{
+			"blockieren": "gross", "toleranz_cent": 5.0, "toleranz_prozent": 0.5, "iban_pruefen": true, "ust_pruefen": true,
+		}})
+	}
+	if id == "rechnung" || id == "kassenbon" {
+		w.Nodes = append(w.Nodes,
+			Node{ID: "duplikat_pruefen", Type: "duplikat_pruefen", Params: map[string]any{"blockieren": "gross", "dateihash": true}},
+			Node{ID: "preis_pruefen", Type: "preis_pruefen", Params: map[string]any{"blockieren": "gross", "warn_prozent": 5.0, "block_prozent": 25.0}},
+		)
+	}
+	w.Nodes = append(w.Nodes, Node{ID: "ablegen", Type: "ablegen", Params: map[string]any{}})
 	e := func(from, to string) { w.Edges = append(w.Edges, Edge{From: from, To: to}) }
 	e("eingang.bild", "segmentieren.bild")
 	e("eingang_kamera.bild", "segmentieren.bild")
@@ -60,6 +74,17 @@ func startGraph(id, name string, kontrast, schwelle float64, mitTyp bool, frage 
 	e("schaerfen.bild", "rueckfrage.bild")
 	e("rueckfrage.felder", "pruefen.felder")
 	e("pruefen.felder", "ablegen.felder")
+	if id == "rechnung" {
+		e("pruefen.felder", "betrag_pruefen.felder")
+		e("betrag_pruefen.ok", "ablegen.hinweise")
+	}
+	if id == "rechnung" || id == "kassenbon" {
+		e("pruefen.felder", "duplikat_pruefen.felder")
+		e("eingang.bild", "duplikat_pruefen.bild")
+		e("duplikat_pruefen.ok", "ablegen.hinweise")
+		e("pruefen.felder", "preis_pruefen.felder")
+		e("preis_pruefen.ok", "ablegen.hinweise")
+	}
 	e("eingang.bild", "ablegen.original")
 	e("schaerfen.bild", "ablegen.bereinigt")
 	e("umrandung.bild", "ablegen.markiert")

@@ -5,7 +5,9 @@ var Order = []string{
 	"eingang", "eingang_kamera", "eingang_ordner",
 	"segmentieren", "entzerren", "bereinigen", "kontrast", "schaerfen", "umrandung_einzeichnen",
 	"text_erkennen", "typ_bestimmen", "felder_auslesen", "rueckfrage",
-	"schema_pruefen", "ablegen", "export_erzeugen",
+	"schema_pruefen",
+	"betrag_pruefen", "duplikat_pruefen", "preis_pruefen", "regel_weiche",
+	"ablegen", "export_erzeugen",
 }
 
 func f(v float64) *float64 { return &v }
@@ -166,15 +168,66 @@ var Specs = map[string]BlockSpec{
 			{Name: "schema", Label: "Dokumententyp des Schemas", Kind: "string", Default: "auto"},
 		},
 	},
+	"betrag_pruefen": {
+		Type: "betrag_pruefen", Label: "Betrag & Bank prüfen", Category: "pruefung",
+		Description: "Prüft Netto, Umsatzsteuer und Brutto mit kaufmännischer Rundung, den Steuersatz, die IBAN-Prüfziffer und das UID-Format. Kleine Abweichungen werden als Hinweis mitgegeben, große halten den Lauf an.",
+		Inputs:      []Port{{Name: "felder", Type: TFelder, Required: true}},
+		Outputs:     []Port{{Name: "ok", Type: TFelder, Label: "Geprüft"}, {Name: "warnung", Type: TFelder, Label: "Warnung"}},
+		Params: []ParamSpec{
+			{Name: "blockieren", Label: "Blockieren", Kind: "enum", Default: "gross", Enum: []string{"gross", "immer", "nie"}},
+			{Name: "toleranz_cent", Label: "Toleranz in Cent", Kind: "number", Default: 5.0, Min: f(0), Max: f(100)},
+			{Name: "toleranz_prozent", Label: "Toleranz in Prozent", Kind: "number", Default: 0.5, Min: f(0), Max: f(10)},
+			{Name: "iban_pruefen", Label: "IBAN prüfen", Kind: "bool", Default: true},
+			{Name: "ust_pruefen", Label: "Steuersatz prüfen", Kind: "bool", Default: true},
+		},
+	},
+	"duplikat_pruefen": {
+		Type: "duplikat_pruefen", Label: "Duplikat prüfen", Category: "pruefung",
+		Description: "Sucht in der Wissensbasis nach derselben Datei, derselben Rechnungsnummer oder demselben Beleg (Lieferant, Datum, Brutto). Treffer halten den Lauf je nach Stufe an.",
+		Inputs: []Port{
+			{Name: "felder", Type: TFelder, Required: true},
+			{Name: "bild", Type: TBild, Required: false},
+		},
+		Outputs: []Port{{Name: "ok", Type: TFelder, Label: "Geprüft"}, {Name: "warnung", Type: TFelder, Label: "Warnung"}},
+		Params: []ParamSpec{
+			{Name: "blockieren", Label: "Blockieren", Kind: "enum", Default: "gross", Enum: []string{"gross", "immer", "nie"}},
+			{Name: "dateihash", Label: "Dateihash vergleichen", Kind: "bool", Default: true},
+		},
+	},
+	"preis_pruefen": {
+		Type: "preis_pruefen", Label: "Preis & Stammdaten prüfen", Category: "pruefung",
+		Description: "Vergleicht IBAN, UID und Brutto mit früheren Belegen desselben Lieferanten. Eine geänderte Bankverbindung oder ein starker Preisanstieg hält den Lauf an.",
+		Inputs:      []Port{{Name: "felder", Type: TFelder, Required: true}},
+		Outputs:     []Port{{Name: "ok", Type: TFelder, Label: "Geprüft"}, {Name: "warnung", Type: TFelder, Label: "Warnung"}},
+		Params: []ParamSpec{
+			{Name: "blockieren", Label: "Blockieren", Kind: "enum", Default: "gross", Enum: []string{"gross", "immer", "nie"}},
+			{Name: "warn_prozent", Label: "Hinweis ab Anstieg in Prozent", Kind: "number", Default: 5.0, Min: f(1), Max: f(100)},
+			{Name: "block_prozent", Label: "Warnung ab Anstieg in Prozent", Kind: "number", Default: 25.0, Min: f(5), Max: f(500)},
+		},
+	},
+	"regel_weiche": {
+		Type: "regel_weiche", Label: "Regel-Weiche", Category: "pruefung",
+		Description: "Prüft eine feste Regel auf einem Feld, zum Beispiel einen Betrag über der Prüfgrenze für das Vier-Augen-Prinzip. Trifft sie zu, hält der Lauf an, bis der Nutzer bestätigt.",
+		Inputs:      []Port{{Name: "felder", Type: TFelder, Required: true}},
+		Outputs:     []Port{{Name: "ok", Type: TFelder, Label: "Geprüft"}, {Name: "warnung", Type: TFelder, Label: "Warnung"}},
+		Params: []ParamSpec{
+			{Name: "feld", Label: "Feld", Kind: "string", Default: "brutto"},
+			{Name: "operator", Label: "Vergleich", Kind: "enum", Default: ">", Enum: []string{">", ">=", "<", "<=", "=", "enthaelt"}},
+			{Name: "wert", Label: "Vergleichswert", Kind: "string", Default: "500"},
+			{Name: "hinweis", Label: "Hinweistext", Kind: "string", Default: "Betrag über Prüfgrenze"},
+			{Name: "blockieren", Label: "Blockieren", Kind: "enum", Default: "immer", Enum: []string{"gross", "immer", "nie"}},
+		},
+	},
 	"ablegen": {
 		Type: "ablegen", Label: "In Wissensbasis ablegen", Category: "ablage",
-		Description: "Legt Original, bereinigtes und markiertes Bild samt Feldern in der Wissensbasis ab, mit dem Workflow als Urheber.",
+		Description: "Legt Original, bereinigtes und markiertes Bild samt Feldern in der Wissensbasis ab, mit dem Workflow als Urheber. Hinweise aus den Prüf-Ästen landen gesammelt unter details._hinweise.",
 		Inputs: []Port{
 			{Name: "felder", Type: TFelder, Required: true},
 			{Name: "original", Type: TBild, Required: true},
 			{Name: "bereinigt", Type: TBild, Required: false},
 			{Name: "markiert", Type: TBild, Required: false},
 			{Name: "text", Type: TText, Required: false},
+			{Name: "hinweise", Type: TFelder, Required: false, Label: "Hinweise"},
 		},
 		Outputs: []Port{{Name: "ablage", Type: TAblage}},
 		Params:  []ParamSpec{},

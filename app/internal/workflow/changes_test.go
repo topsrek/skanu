@@ -36,11 +36,11 @@ func TestSeedAndRead(t *testing.T) {
 		t.Fatalf("workflows: %d %v", st, body)
 	}
 	st, body = e.do("GET", "/api/blocks", nil)
-	if st != 200 || len(body["blocks"].([]any)) != 16 {
+	if st != 200 || len(body["blocks"].([]any)) != 20 {
 		t.Fatalf("blocks: %d %v", st, len(body["blocks"].([]any)))
 	}
 	st, body = e.do("GET", "/api/workflows/rechnung", nil)
-	if st != 200 || body["version"].(float64) != 1 || body["author"] != "system" || len(body["nodes"].([]any)) != 13 {
+	if st != 200 || body["version"].(float64) != 1 || body["author"] != "system" || len(body["nodes"].([]any)) != 16 {
 		t.Fatalf("rechnung: %d %v", st, body)
 	}
 	st, body = e.do("GET", "/api/workflows/rechnung/versions", nil)
@@ -94,7 +94,7 @@ func TestChangeAcceptedWithDiff(t *testing.T) {
 	// alte Fassung bleibt lesbar
 	_, old := e.do("GET", "/api/workflows/rechnung?version=1", nil)
 	_, cur := e.do("GET", "/api/workflows/rechnung", nil)
-	if len(old["nodes"].([]any)) != 13 || len(cur["nodes"].([]any)) != 14 || old["latestVersion"].(float64) != 2 {
+	if len(old["nodes"].([]any)) != 16 || len(cur["nodes"].([]any)) != 17 || old["latestVersion"].(float64) != 2 {
 		t.Fatalf("fassungen: %v / %v", len(old["nodes"].([]any)), len(cur["nodes"].([]any)))
 	}
 
@@ -110,7 +110,7 @@ func TestChangeAcceptedWithDiff(t *testing.T) {
 		t.Fatalf("restore: %d %v", st, body)
 	}
 	_, cur = e.do("GET", "/api/workflows/rechnung", nil)
-	if len(cur["nodes"].([]any)) != 13 || cur["version"].(float64) != 3 {
+	if len(cur["nodes"].([]any)) != 16 || cur["version"].(float64) != 3 {
 		t.Fatalf("nach restore: %v", cur)
 	}
 }

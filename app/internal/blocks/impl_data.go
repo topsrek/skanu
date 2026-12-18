@@ -636,7 +636,7 @@ func runPruefen(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 		return RunOutput{}, fmt.Errorf("Das Schema für %s ist nicht lesbar: %w", docType, err)
 	}
 	out := Fields{Confidence: f.Confidence, DocType: docType, Fields: map[string]Field{}, SchemaVersion: sc.Version,
-		Corrected: f.Corrected, Note: f.Note}
+		Corrected: f.Corrected, Note: f.Note, Warnings: f.Warnings}
 	known := map[string]bool{}
 	for _, sf := range sc.Fields {
 		known[sf.Key] = true
@@ -769,6 +769,10 @@ func runAblegen(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 	if len(f.Unknown) > 0 {
 		details["_unbekannt"] = f.Unknown
 	}
+	hints := collectHinweise(f, in.Inputs["hinweise"])
+	if len(hints) > 0 {
+		details["_hinweise"] = hints
+	}
 	if len(boxes) > 0 {
 		details["_rahmen"] = boxes
 	}
@@ -781,8 +785,15 @@ func runAblegen(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {
 		return RunOutput{}, fmt.Errorf("Felder ließen sich nicht ablegen: %w", err)
 	}
 	stored.FieldsVersion = ver
-	return RunOutput{Outputs: map[string]Value{"ablage": {Type: TAblage, Data: JSON(stored)}}, DocID: docID, DocType: docType,
-		Note: fmt.Sprintf("Dokument %s unter %s abgelegt, %d Bildfassungen, %d Felder.", docID, docType, len(stored.Renditions), len(data))}, nil
+	note := fmt.Sprintf("Dokument %s unter %s abgelegt, %d Bildfassungen, %d Felder.", docID, docType, len(stored.Renditions), len(data))
+	if len(hints) > 0 {
+		texts := make([]string, len(hints))
+		for i, h := range hints {
+			texts[i] = h.Text
+		}
+		note += " Hinweise: " + strings.Join(texts, " ")
+	}
+	return RunOutput{Outputs: map[string]Value{"ablage": {Type: TAblage, Data: JSON(stored)}}, DocID: docID, DocType: docType, Note: note}, nil
 }
 
 func runExport(ctx context.Context, e *Env, in RunInput) (RunOutput, error) {

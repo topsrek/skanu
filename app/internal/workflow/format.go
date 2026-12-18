@@ -416,8 +416,10 @@ func Validate(w Workflow, reg blocks.Registry, org *origin) []Violation {
 			continue
 		}
 		// Mehrere Kanten auf denselben Eingang sind erlaubt (Fan-in).
-		// Eingang, Kamera und Ordner dürfen gemeinsam auf segmentieren.bild zeigen.
-		// Der Lauf nimmt den ersten gelieferten Wert.
+		// Eingang, Kamera und Ordner dürfen gemeinsam auf segmentieren.bild zeigen;
+		// dort nimmt der Lauf den ersten gelieferten Wert.
+		// ablegen.hinweise sammelt die ok-Ausgänge der Prüf-Äste: alle
+		// gelieferten warnings werden zusammengeführt.
 		fed[e.To] = true
 		next[fn] = append(next[fn], tn)
 		indeg[tn]++

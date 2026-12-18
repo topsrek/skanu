@@ -570,25 +570,40 @@ func nodeReady(r *Run, g Workflow, id string, preds map[string][]string) bool {
 	return true
 }
 
-// inputsFor collects the values for a node's inputs: per input the first
-// delivered value in edge order. Skipped passive triggers contribute nothing,
-// so a later edge (the upload) can still fill the port.
+// inputsFor collects the values for a node's inputs. For an ordinary port the
+// first delivered value in edge order wins, so a skipped passive trigger does
+// not block a later edge (the upload). ablegen.hinweise is the fan-in of the
+// check branches: every delivered value is merged and its warnings are kept.
 func inputsFor(r *Run, g Workflow, id string) map[string]blocks.Value {
-	in := map[string]blocks.Value{}
+	grouped := map[string][]blocks.Value{}
+	var order []string
 	for _, ed := range g.Edges {
 		tn, tp, _ := splitPort(ed.To)
 		if tn != id {
 			continue
 		}
-		if _, ok := in[tp]; ok {
+		fn, fp, _ := splitPort(ed.From)
+		src := r.Nodes[fn]
+		if src == nil || src.Status != NFertig {
 			continue
 		}
-		fn, fp, _ := splitPort(ed.From)
-		if src := r.Nodes[fn]; src != nil && src.Status == NFertig {
-			if v, ok := src.Outputs[fp]; ok {
-				in[tp] = v
-			}
+		v, ok := src.Outputs[fp]
+		if !ok {
+			continue
 		}
+		if _, seen := grouped[tp]; !seen {
+			order = append(order, tp)
+		}
+		grouped[tp] = append(grouped[tp], v)
+	}
+	in := map[string]blocks.Value{}
+	for _, tp := range order {
+		vals := grouped[tp]
+		if tp == "hinweise" {
+			in[tp] = blocks.MergeHinweise(vals)
+			continue
+		}
+		in[tp] = vals[0]
 	}
 	return in
 }

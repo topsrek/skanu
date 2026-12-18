@@ -43,7 +43,7 @@ type BlockSpec struct {
 	Type        string      `json:"type"`
 	Label       string      `json:"label"`
 	Description string      `json:"description"`
-	Category    string      `json:"category,omitempty"` // eingang | nachbearbeitung | analyse | mensch | ablage
+	Category    string      `json:"category,omitempty"` // eingang | nachbearbeitung | analyse | pruefung | mensch | ablage
 	Inputs      []Port      `json:"inputs"`
 	Outputs     []Port      `json:"outputs"`
 	Params      []ParamSpec `json:"params"`
@@ -181,6 +181,17 @@ type Fields struct {
 	SchemaVersion int               `json:"schemaVersion,omitempty"`
 	Corrected     []string          `json:"corrected,omitempty"` // keys the user changed in an answer
 	Note          string            `json:"note,omitempty"`
+	Warnings      []FieldWarning    `json:"warnings,omitempty"`
+}
+
+// FieldWarning is one structured hint a check branch attaches to fields.
+// Stored under details._hinweise and kept on the felder value.
+type FieldWarning struct {
+	Kind     string `json:"typ"`
+	Severity string `json:"schwere"` // hinweis | warnung | kritisch
+	Field    string `json:"feld,omitempty"`
+	Text     string `json:"text"`
+	RefDocID string `json:"bezugDocId,omitempty"`
 }
 
 // Outline is the data of a value of type "umriss". Quad is in pixels of the
