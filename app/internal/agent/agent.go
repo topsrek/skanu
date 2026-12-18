@@ -18,7 +18,7 @@ import (
 
 const (
 	defaultMaxSteps = 8
-	defaultTimeout  = 180 * time.Second
+	defaultTimeout  = 420 * time.Second // grok-4.7 denkt je Runde bis ~90 s; vier Werkzeugrunden passen nicht in 180 s
 	maxResultChars  = 24000
 )
 

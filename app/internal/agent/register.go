@@ -23,7 +23,7 @@ type Service struct {
 	mu   sync.Mutex
 	http *http.Client
 
-	// Timeout is the limit for one run. Zero means 180 seconds.
+	// Timeout is the limit for one run. Zero means 420 seconds.
 	Timeout time.Duration
 	// ChatPingInterval is the SSE keepalive interval for /api/chat. Zero means 15 seconds.
 	ChatPingInterval time.Duration
