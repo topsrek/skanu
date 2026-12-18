@@ -1,0 +1,200 @@
+.gestell {
+  display: grid;
+  grid-template-columns: 13.5rem minmax(0, 1fr);
+  height: 100%;
+}
+.leiste {
+  display: flex;
+  flex-direction: column;
+  background: var(--farbe-flaeche-vertieft);
+  border-right: var(--linie-fein) solid var(--farbe-linie);
+  min-height: 0;
+}
+.leiste-marke {
+  display: flex;
+  align-items: center;
+  gap: var(--abstand-3);
+  padding: var(--abstand-5) var(--abstand-4) var(--abstand-4);
+  text-decoration: none;
+  color: var(--farbe-text);
+}
+.leiste-marke img {
+  width: 30px;
+  height: 30px;
+}
+.leiste-marke .wort {
+  font-size: 1.375rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+.leiste-marke .zier {
+  font-size: 0.625rem;
+  color: var(--farbe-text-schwach);
+  letter-spacing: 0.12em;
+  margin-top: 3px;
+}
+.leiste nav {
+  display: flex;
+  flex-direction: column;
+  padding: var(--abstand-2);
+  gap: 1px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+.leiste-gruppe {
+  margin: var(--abstand-4) var(--abstand-2) var(--abstand-1);
+  font-size: var(--schrift-groesse-xs);
+  color: var(--farbe-text-schwach);
+}
+.leiste a.punkt-nav {
+  display: flex;
+  align-items: center;
+  gap: var(--abstand-3);
+  height: 2.125rem;
+  padding: 0 var(--abstand-2);
+  border-radius: var(--radius-2);
+  color: var(--farbe-text-gedaempft);
+  font-size: var(--schrift-groesse-sm);
+  font-weight: var(--schrift-staerke-mittel);
+  text-decoration: none;
+  position: relative;
+}
+.leiste a.punkt-nav svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.leiste a.punkt-nav:hover {
+  color: var(--farbe-text);
+  background: var(--farbe-flaeche);
+}
+.leiste a.punkt-nav.active {
+  color: var(--farbe-text);
+  background: var(--farbe-flaeche-erhoben);
+  box-shadow: inset 0 0 0 1px var(--farbe-linie);
+}
+.leiste a.punkt-nav .zahl {
+  margin-left: auto;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-1);
+  background: var(--farbe-signal);
+  color: var(--farbe-aktion-text);
+  font-family: var(--schrift-daten);
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+.leiste-fuss {
+  padding: var(--abstand-2);
+  border-top: var(--linie-fein) solid var(--farbe-linie);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.leiste-zustand {
+  display: flex;
+  align-items: center;
+  gap: var(--abstand-2);
+  padding: var(--abstand-2);
+  font-size: var(--schrift-groesse-xs);
+  color: var(--farbe-text-schwach);
+}
+.leiste-zustand .punkt.an {
+  color: var(--farbe-erfolg);
+}
+.leiste-zustand .punkt.aus {
+  color: var(--farbe-fehler);
+}
+.leiste-zustand button {
+  margin-left: auto;
+  border: 0;
+  background: none;
+  padding: 2px;
+  color: var(--farbe-text-schwach);
+  cursor: pointer;
+  display: inline-flex;
+}
+.leiste-zustand button:hover {
+  color: var(--farbe-text);
+}
+.leiste-zustand button svg {
+  width: 14px;
+  height: 14px;
+}
+
+.inhalt {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Seite: Kopf fest, Rumpf rollt. Seiten mit eigenen Spalten setzen .seite-rumpf.fest. */
+.seite {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.seite-kopf {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--abstand-4);
+  padding: var(--abstand-5) var(--abstand-6) var(--abstand-4);
+  border-bottom: var(--linie-fein) solid var(--farbe-linie);
+  flex: none;
+}
+.seite-kopf p {
+  margin-top: var(--abstand-1);
+  color: var(--farbe-text-gedaempft);
+  font-size: var(--schrift-groesse-sm);
+  max-width: 70ch;
+}
+.seite-rumpf {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--abstand-6);
+}
+.seite-rumpf.fest {
+  overflow: hidden;
+  padding: 0;
+  display: flex;
+}
+
+@media (max-width: 860px) {
+  .gestell {
+    grid-template-columns: 3.25rem minmax(0, 1fr);
+  }
+  .leiste-marke .wortblock,
+  .leiste a.punkt-nav span.name,
+  .leiste-gruppe,
+  .leiste-zustand span.text {
+    display: none;
+  }
+  .leiste-marke {
+    padding: var(--abstand-3) var(--abstand-2);
+    justify-content: center;
+  }
+  .leiste a.punkt-nav {
+    justify-content: center;
+  }
+  .leiste a.punkt-nav .zahl {
+    position: absolute;
+    top: 0;
+    right: 0;
+  }
+  .seite-kopf,
+  .seite-rumpf {
+    padding-left: var(--abstand-4);
+    padding-right: var(--abstand-4);
+  }
+}

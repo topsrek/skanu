@@ -1,0 +1,526 @@
+/* Grundstil und gemeinsame Bausteine. Alle Werte kommen aus tokens.css (D1). */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  margin: 0;
+  background: var(--farbe-flaeche);
+  color: var(--farbe-text);
+  font-family: var(--schrift-text);
+  font-size: var(--schrift-groesse-basis);
+  line-height: var(--zeilenhoehe-basis);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+h1,
+h2,
+h3,
+h4,
+p {
+  margin: 0;
+}
+h1,
+h2,
+h3 {
+  font-family: var(--schrift-titel);
+  font-weight: var(--schrift-staerke-fett);
+  letter-spacing: var(--laufweite-titel);
+  line-height: var(--zeilenhoehe-eng);
+}
+h1 {
+  font-size: var(--schrift-groesse-xl);
+}
+h2 {
+  font-size: var(--schrift-groesse-lg);
+}
+h3 {
+  font-size: var(--schrift-groesse-md);
+}
+a {
+  color: var(--farbe-signal-text);
+  text-underline-offset: 2px;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+img {
+  display: block;
+  max-width: 100%;
+}
+:focus-visible {
+  outline: none;
+  box-shadow: var(--schatten-fokus);
+  border-radius: var(--radius-1);
+}
+::selection {
+  background: var(--farbe-signal-linie);
+}
+code,
+pre,
+.daten {
+  font-family: var(--schrift-daten);
+  font-size: var(--schrift-groesse-sm);
+}
+pre {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.gedaempft {
+  color: var(--farbe-text-gedaempft);
+}
+.schwach {
+  color: var(--farbe-text-schwach);
+}
+.klein {
+  font-size: var(--schrift-groesse-sm);
+}
+.winzig {
+  font-size: var(--schrift-groesse-xs);
+}
+.rechts {
+  text-align: right;
+}
+.nur-vorleser {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---------- Anordnung ---------- */
+.reihe {
+  display: flex;
+  align-items: center;
+  gap: var(--abstand-2);
+}
+.reihe-weit {
+  display: flex;
+  align-items: center;
+  gap: var(--abstand-4);
+}
+.reihe-zwischen {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--abstand-4);
+}
+.stapel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-4);
+}
+.stapel-eng {
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-2);
+}
+.fuellt {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.umbruch {
+  flex-wrap: wrap;
+}
+.kuerzen {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- Knopf ---------- */
+.knopf {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--abstand-2);
+  height: 2.125rem;
+  padding: 0 var(--abstand-3);
+  border: var(--linie-fein) solid var(--farbe-linie-stark);
+  border-radius: var(--radius-2);
+  background: var(--farbe-flaeche-erhoben);
+  color: var(--farbe-text);
+  font-size: var(--schrift-groesse-sm);
+  font-weight: var(--schrift-staerke-mittel);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background var(--dauer-schnell) var(--kurve-aus), border-color var(--dauer-schnell) var(--kurve-aus);
+}
+.knopf:hover:not(:disabled) {
+  border-color: var(--farbe-text);
+}
+.knopf:active:not(:disabled) {
+  background: var(--farbe-flaeche-vertieft);
+}
+.knopf:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.knopf svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+/* Hauptknopf: höchstens einer je Ansicht (BRAND.md, Regel 1) */
+.knopf-haupt {
+  background: var(--farbe-aktion);
+  border-color: var(--farbe-aktion);
+  color: var(--farbe-aktion-text);
+}
+.knopf-haupt:hover:not(:disabled) {
+  background: var(--farbe-aktion-schwebend);
+  border-color: var(--farbe-aktion-schwebend);
+}
+.knopf-haupt:active:not(:disabled) {
+  background: var(--farbe-aktion-schwebend);
+}
+.knopf-still {
+  border-color: transparent;
+  background: transparent;
+  color: var(--farbe-text-gedaempft);
+}
+.knopf-still:hover:not(:disabled) {
+  border-color: var(--farbe-linie);
+  color: var(--farbe-text);
+}
+.knopf-klein {
+  height: 1.625rem;
+  padding: 0 var(--abstand-2);
+  font-size: var(--schrift-groesse-xs);
+}
+
+/* ---------- Eingaben ---------- */
+.eingabe,
+.auswahl {
+  height: 2.125rem;
+  padding: 0 var(--abstand-2);
+  border: var(--linie-fein) solid var(--farbe-linie-stark);
+  border-radius: var(--radius-1);
+  background: var(--farbe-flaeche-erhoben);
+  font-size: var(--schrift-groesse-sm);
+  min-width: 0;
+}
+textarea.eingabe {
+  height: auto;
+  padding: var(--abstand-2);
+  line-height: var(--zeilenhoehe-basis);
+  resize: vertical;
+}
+.eingabe::placeholder {
+  color: var(--farbe-text-schwach);
+}
+.eingabe:hover,
+.auswahl:hover {
+  border-color: var(--farbe-text);
+}
+.eingabe.daten {
+  font-family: var(--schrift-daten);
+}
+.feldname {
+  display: block;
+  font-size: var(--schrift-groesse-xs);
+  font-weight: var(--schrift-staerke-mittel);
+  color: var(--farbe-text-gedaempft);
+  margin-bottom: var(--abstand-1);
+}
+
+/* ---------- Karte, Fläche ---------- */
+.karte {
+  background: var(--farbe-flaeche-erhoben);
+  border: var(--linie-fein) solid var(--farbe-linie);
+  border-radius: var(--radius-2);
+}
+.karte-innen {
+  padding: var(--abstand-4);
+}
+.karte-kopf {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--abstand-3);
+  padding: var(--abstand-3) var(--abstand-4);
+  border-bottom: var(--linie-fein) solid var(--farbe-linie);
+}
+.trennlinie {
+  border: 0;
+  border-top: var(--linie-fein) solid var(--farbe-linie);
+  margin: 0;
+}
+
+/* ---------- Marke (kleines Schild für Zustand, Typ, Urheber) ---------- */
+.marke {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--abstand-1);
+  height: 1.375rem;
+  padding: 0 var(--abstand-2);
+  border: var(--linie-fein) solid var(--farbe-linie);
+  border-radius: var(--radius-1);
+  background: var(--farbe-flaeche-erhoben);
+  color: var(--farbe-text-gedaempft);
+  font-size: var(--schrift-groesse-xs);
+  font-weight: var(--schrift-staerke-mittel);
+  line-height: 1;
+  white-space: nowrap;
+}
+.marke svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+.marke-daten {
+  font-family: var(--schrift-daten);
+  font-weight: var(--schrift-staerke-normal);
+}
+.marke-erfolg {
+  color: var(--farbe-erfolg);
+  background: var(--farbe-erfolg-flaeche);
+  border-color: transparent;
+}
+.marke-warnung {
+  color: var(--farbe-warnung);
+  background: var(--farbe-warnung-flaeche);
+  border-color: transparent;
+}
+.marke-fehler {
+  color: var(--farbe-fehler);
+  background: var(--farbe-fehler-flaeche);
+  border-color: transparent;
+}
+.marke-signal {
+  color: var(--farbe-signal-text);
+  background: var(--farbe-signal-flaeche);
+  border-color: var(--farbe-signal-linie);
+}
+.marke-laeuft {
+  color: var(--farbe-text);
+  border-color: var(--farbe-text);
+}
+
+/* ---------- Tabelle ---------- */
+.tabelle {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--schrift-groesse-sm);
+}
+.tabelle th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: var(--abstand-2) var(--abstand-3);
+  background: var(--farbe-flaeche-vertieft);
+  border-bottom: var(--linie-fein) solid var(--farbe-linie);
+  color: var(--farbe-text-gedaempft);
+  font-size: var(--schrift-groesse-xs);
+  font-weight: var(--schrift-staerke-mittel);
+  text-align: left;
+  white-space: nowrap;
+}
+.tabelle td {
+  padding: var(--abstand-2) var(--abstand-3);
+  border-bottom: var(--linie-fein) solid var(--farbe-linie);
+  vertical-align: top;
+}
+.tabelle tr:last-child td {
+  border-bottom: 0;
+}
+.tabelle td.daten,
+.tabelle th.rechts,
+.tabelle td.rechts {
+  font-variant-numeric: tabular-nums;
+}
+.tabelle tbody tr.waehlbar {
+  cursor: pointer;
+}
+.tabelle tbody tr.waehlbar:hover td {
+  background: var(--farbe-flaeche-vertieft);
+}
+.tabelle tbody tr.gewaehlt td {
+  background: var(--farbe-flaeche-vertieft);
+  box-shadow: inset 0 0 0 0 transparent;
+}
+.tabelle tbody tr.gewaehlt td:first-child {
+  box-shadow: inset 2px 0 0 var(--farbe-text);
+}
+
+/* ---------- Vorher/Nachher (BRAND.md, Regel 3) ---------- */
+.vorher {
+  background: var(--farbe-vorher-flaeche);
+  color: var(--farbe-vorher-text);
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+.nachher {
+  background: var(--farbe-nachher-flaeche);
+  color: var(--farbe-nachher-text);
+}
+.vorher,
+.nachher {
+  font-family: var(--schrift-daten);
+  font-size: var(--schrift-groesse-sm);
+  padding: 1px var(--abstand-1);
+  border-radius: var(--radius-1);
+  word-break: break-word;
+}
+
+/* ---------- Meldungen ---------- */
+.hinweis {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--abstand-2);
+  padding: var(--abstand-3) var(--abstand-4);
+  border: var(--linie-fein) solid var(--farbe-linie);
+  border-radius: var(--radius-2);
+  background: var(--farbe-flaeche-erhoben);
+  font-size: var(--schrift-groesse-sm);
+}
+.hinweis svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin-top: 2px;
+}
+.hinweis-fehler {
+  border-color: var(--farbe-fehler);
+  background: var(--farbe-fehler-flaeche);
+  color: var(--farbe-fehler);
+}
+.hinweis-erfolg {
+  border-color: var(--farbe-erfolg);
+  background: var(--farbe-erfolg-flaeche);
+  color: var(--farbe-erfolg);
+}
+.leer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--abstand-2);
+  padding: var(--abstand-8) var(--abstand-6);
+  color: var(--farbe-text-gedaempft);
+  font-size: var(--schrift-groesse-sm);
+  max-width: 44ch;
+}
+.leer strong {
+  color: var(--farbe-text);
+  font-size: var(--schrift-groesse-basis);
+  font-weight: var(--schrift-staerke-fett);
+}
+
+/* ---------- Reiter ---------- */
+.reiter {
+  display: flex;
+  gap: var(--abstand-4);
+  border-bottom: var(--linie-fein) solid var(--farbe-linie);
+}
+.reiter button {
+  padding: var(--abstand-2) 0;
+  border: 0;
+  border-bottom: var(--linie-stark) solid transparent;
+  margin-bottom: -1px;
+  background: none;
+  color: var(--farbe-text-gedaempft);
+  font-size: var(--schrift-groesse-sm);
+  font-weight: var(--schrift-staerke-mittel);
+  cursor: pointer;
+}
+.reiter button:hover {
+  color: var(--farbe-text);
+}
+.reiter button[aria-selected="true"] {
+  color: var(--farbe-text);
+  border-bottom-color: var(--farbe-text);
+}
+
+/* ---------- Passermarken: das Erkennungszeichen, Ecken wie die eingezeichnete Umrandung ---------- */
+.passer {
+  position: relative;
+}
+.passer > .passer-ecke {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  background: var(--farbe-umrandung);
+  pointer-events: none;
+}
+.passer > .passer-ecke:nth-of-type(1) {
+  top: -5px;
+  left: -5px;
+}
+.passer > .passer-ecke:nth-of-type(2) {
+  top: -5px;
+  right: -5px;
+}
+.passer > .passer-ecke:nth-of-type(3) {
+  bottom: -5px;
+  right: -5px;
+}
+.passer > .passer-ecke:nth-of-type(4) {
+  bottom: -5px;
+  left: -5px;
+}
+
+/* ---------- Papierraster (Leinwand des Graphen, Bildhintergrund) ---------- */
+.raster {
+  background-color: var(--farbe-flaeche);
+  background-image: linear-gradient(var(--farbe-raster) 1px, transparent 1px),
+    linear-gradient(90deg, var(--farbe-raster) 1px, transparent 1px);
+  background-size: var(--raster-weite) var(--raster-weite);
+}
+
+/* ---------- Laufzeichen ---------- */
+@keyframes puls {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}
+.punkt {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-voll);
+  background: currentColor;
+  flex: none;
+}
+.punkt-laeuft {
+  animation: puls 1.1s ease-in-out infinite;
+}
+@keyframes drehen {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.dreht {
+  animation: drehen 0.9s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .punkt-laeuft,
+  .dreht {
+    animation: none;
+  }
+}
+
+/* Rollbalken schlicht */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--farbe-linie-stark) transparent;
+}

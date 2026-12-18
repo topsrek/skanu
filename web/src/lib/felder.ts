@@ -1,0 +1,64 @@
+// Die Form von Question.fields ist im Vertrag offen. Hier wird jede plausible Form auf eine Liste gebracht.
+export interface FrageFeld {
+  key: string;
+  label?: string;
+  value: string;
+  confidence?: number;
+  datatype?: string;
+  required?: boolean;
+  bbox?: [number, number, number, number];
+}
+
+function einFeld(key: string, v: any): FrageFeld {
+  if (v === null || v === undefined) return { key, value: "" };
+  if (typeof v !== "object") return { key, value: String(v) };
+  return {
+    key: v.key ?? key,
+    label: v.label,
+    value: v.value === null || v.value === undefined ? "" : String(v.value),
+    confidence: typeof v.confidence === "number" ? v.confidence : undefined,
+    datatype: v.datatype,
+    required: v.required,
+    bbox: Array.isArray(v.bbox) ? v.bbox : undefined,
+  };
+}
+
+/**
+ * Angenommen werden: Liste von Schlüsseln, Liste von {key,value,…}, {fields:{…}} (R3 `felder`-Wert),
+ * Abbildung Schlüssel → Wert oder Schlüssel → {value, confidence}.
+ */
+export function frageFelder(roh: unknown): FrageFeld[] {
+  if (!roh) return [];
+  if (typeof roh === "string") {
+    try {
+      return frageFelder(JSON.parse(roh));
+    } catch {
+      return [];
+    }
+  }
+  if (Array.isArray(roh)) return roh.map((v, i) => (typeof v === "string" ? { key: v, value: "" } : einFeld(String(i), v)));
+  if (typeof roh === "object") {
+    const o = roh as Record<string, any>;
+    if (o.fields && typeof o.fields === "object") return frageFelder(o.fields);
+    return Object.entries(o)
+      .filter(([k]) => k !== "confidence" && !k.startsWith("_"))
+      .map(([k, v]) => einFeld(k, v));
+  }
+  return [];
+}
+
+/** Sicherheit eines Feldes aus `details` der Wissensbasis. */
+export function feldSicherheit(details: Record<string, any> | undefined | null, key: string): number | undefined {
+  const d = details?.[key];
+  if (typeof d === "number") return d;
+  if (d && typeof d.confidence === "number") return d.confidence;
+  return undefined;
+}
+
+/** Stufe für die Anzeige: unter 0,6 niedrig, unter 0,8 mittel, sonst hoch. */
+export function sicherheitStufe(wert: number | undefined): "hoch" | "mittel" | "niedrig" | "unbekannt" {
+  if (wert === undefined || !Number.isFinite(wert)) return "unbekannt";
+  if (wert < 0.6) return "niedrig";
+  if (wert < 0.8) return "mittel";
+  return "hoch";
+}

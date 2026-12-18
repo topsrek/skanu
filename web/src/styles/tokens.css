@@ -1,0 +1,220 @@
+/*
+ * skanu · Gestaltungswerte
+ * Papierweiß, Tintenschwarz und eine einzige Signalfarbe (Zinnober).
+ * Zinnober heißt immer: „hier hat sich etwas geändert“ oder „das hat skanu eingezeichnet“.
+ *
+ * Schriften (ohne Netz zur Laufzeit, als npm-Pakete):
+ *   @fontsource-variable/instrument-sans   → import "@fontsource-variable/instrument-sans";
+ *   @fontsource/ibm-plex-mono              → import "@fontsource/ibm-plex-mono/400.css"; …/500.css; …/600.css
+ *
+ * Hell ist Standard. Dunkel folgt dem System oder <html data-theme="dark">;
+ * <html data-theme="light"> erzwingt hell.
+ * Kontraste nach WCAG 2.2 gemessen, Werte stehen in BRAND.md.
+ */
+
+:root {
+  color-scheme: light dark;
+
+  /* ---------- Rohwerte (nicht direkt in Komponenten verwenden) ---------- */
+  --papier-0: #ffffff;
+  --papier-50: #faf8f3;
+  --papier-100: #f1eee7;
+  --papier-200: #ddd9d0;
+  --papier-300: #b5b1a8;
+  --papier-400: #8c8880;
+  --papier-500: #6f6b64;
+  --papier-600: #5e5a52;
+  --papier-700: #35332d;
+  --papier-800: #1f1e1a;
+  --papier-900: #1a1915;
+  --papier-950: #141310;
+  --papier-1000: #0d0c0a;
+
+  --zinnober-50: #ffefea;
+  --zinnober-200: #ffc4b6;
+  --zinnober-300: #ff8669;
+  --zinnober-400: #ff6b4a;
+  --zinnober-500: #e8421c; /* die Markenfarbe, auch für eingezeichnete Umrandungen */
+  --zinnober-600: #bf300a;
+  --zinnober-700: #9c2707;
+  --zinnober-900: #3a1b11;
+
+  /* ---------- Farben nach Bedeutung ---------- */
+  --farbe-flaeche: var(--papier-50);          /* Seitengrund */
+  --farbe-flaeche-erhoben: var(--papier-0);   /* Karten, Tabellen, Eingabefelder */
+  --farbe-flaeche-vertieft: var(--papier-100);/* Seitenleiste, Kopfzeilen, Code */
+  --farbe-flaeche-invers: var(--papier-900);
+  --farbe-ueberlagerung: rgb(26 25 21 / 0.45);
+
+  --farbe-text: var(--papier-900);            /* 16,6:1 auf Fläche */
+  --farbe-text-gedaempft: var(--papier-600);  /* 6,5:1  */
+  --farbe-text-schwach: var(--papier-500);    /* 5,0:1, kleinste erlaubte Stufe für Text */
+  --farbe-text-invers: var(--papier-50);
+
+  --farbe-linie: var(--papier-200);           /* Trennlinien, Kartenrand */
+  --farbe-linie-stark: var(--papier-400);     /* Rand von Eingabefeldern, 3,3:1 */
+
+  --farbe-signal: var(--zinnober-500);        /* Markierungen, Punkte, Rahmen, Fokus (3,8:1) */
+  --farbe-signal-text: var(--zinnober-600);   /* Text und Links in Signalfarbe (5,4:1) */
+  --farbe-signal-flaeche: var(--zinnober-50); /* Hintergrund einer geänderten Zeile */
+  --farbe-signal-linie: var(--zinnober-200);
+  --farbe-aktion: var(--zinnober-600);        /* Hauptknopf, weiße Schrift 5,8:1 */
+  --farbe-aktion-schwebend: var(--zinnober-700);
+  --farbe-aktion-text: #ffffff;
+  --farbe-fokus: var(--zinnober-500);
+
+  /* Eingezeichnete Umrandung auf Dokumentbildern: in beiden Modi derselbe Wert */
+  --farbe-umrandung: #e8421c;
+  --umrandung-staerke: 3px;
+
+  /* Zustände. Nie allein über Farbe: immer mit Zeichen oder Wort. */
+  --farbe-erfolg: #197037;
+  --farbe-erfolg-flaeche: #e6f5e9;
+  --farbe-warnung: #7a5604;
+  --farbe-warnung-flaeche: #fcefd6;
+  --farbe-fehler: #a71f43;
+  --farbe-fehler-flaeche: #fde8eb;
+
+  /* Vorher/Nachher im Änderungsverlauf */
+  --farbe-vorher-flaeche: var(--farbe-flaeche-vertieft);
+  --farbe-vorher-text: var(--farbe-text-gedaempft); /* dazu durchgestrichen */
+  --farbe-nachher-flaeche: var(--farbe-signal-flaeche);
+  --farbe-nachher-text: var(--farbe-text);
+
+  /* Papierraster als Hintergrundmuster (Leinwand des Workflow-Graphen) */
+  --farbe-raster: rgb(26 25 21 / 0.07);
+  --raster-weite: 24px;
+
+  /* ---------- Schrift ---------- */
+  --schrift-text: "Instrument Sans Variable", "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --schrift-titel: var(--schrift-text);
+  --schrift-daten: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --schrift-ziffern: "tnum" 1, "lnum" 1; /* font-feature-settings für Tabellen in der Textschrift */
+
+  --schrift-groesse-xs: 0.75rem;    /* 12 px · Marken, Zeitstempel */
+  --schrift-groesse-sm: 0.8125rem;  /* 13 px · Tabellen, Protokoll */
+  --schrift-groesse-basis: 0.9375rem; /* 15 px · Fließtext der App */
+  --schrift-groesse-md: 1.0625rem;  /* 17 px */
+  --schrift-groesse-lg: 1.25rem;    /* 20 px · Abschnittstitel */
+  --schrift-groesse-xl: 1.625rem;   /* 26 px · Seitentitel */
+  --schrift-groesse-2xl: 2.25rem;   /* 36 px */
+  --schrift-groesse-3xl: 3.25rem;   /* 52 px · nur Startseite */
+
+  --schrift-staerke-normal: 400;
+  --schrift-staerke-mittel: 500;
+  --schrift-staerke-fett: 650;
+
+  --zeilenhoehe-eng: 1.15;
+  --zeilenhoehe-basis: 1.5;
+  --laufweite-titel: -0.015em;
+  --laufweite-marke: 0.06em; /* für kleine Versalzeilen */
+
+  /* ---------- Abstände (4-px-Raster) ---------- */
+  --abstand-0: 0;
+  --abstand-1: 0.25rem;
+  --abstand-2: 0.5rem;
+  --abstand-3: 0.75rem;
+  --abstand-4: 1rem;
+  --abstand-5: 1.25rem;
+  --abstand-6: 1.5rem;
+  --abstand-8: 2rem;
+  --abstand-10: 2.5rem;
+  --abstand-12: 3rem;
+  --abstand-16: 4rem;
+
+  /* ---------- Radien: knapp, wie geschnittenes Papier ---------- */
+  --radius-0: 0;
+  --radius-1: 2px;   /* Marken, Eingabefelder */
+  --radius-2: 4px;   /* Knöpfe, Karten */
+  --radius-3: 8px;   /* Dialoge, Ablagefläche */
+  --radius-voll: 9999px;
+
+  /* ---------- Schatten: flach, Tiefe kommt vor allem aus Linien ---------- */
+  --schatten-1: 0 1px 0 rgb(26 25 21 / 0.04), 0 1px 2px rgb(26 25 21 / 0.06);
+  --schatten-2: 0 2px 4px rgb(26 25 21 / 0.06), 0 6px 16px rgb(26 25 21 / 0.08);
+  --schatten-3: 0 4px 8px rgb(26 25 21 / 0.06), 0 16px 40px rgb(26 25 21 / 0.14);
+  --schatten-fokus: 0 0 0 2px var(--farbe-flaeche), 0 0 0 4px var(--farbe-fokus);
+
+  /* ---------- Linien und Bewegung ---------- */
+  --linie-fein: 1px;
+  --linie-stark: 2px;
+  --dauer-schnell: 100ms;
+  --dauer-normal: 180ms;
+  --dauer-langsam: 320ms;
+  --kurve-aus: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* Dunkel: Werte zweimal, einmal für das System, einmal für die Wahl in der App. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --farbe-flaeche: var(--papier-950);
+    --farbe-flaeche-erhoben: var(--papier-800);
+    --farbe-flaeche-vertieft: var(--papier-1000);
+    --farbe-flaeche-invers: #f2efe8;
+    --farbe-ueberlagerung: rgb(0 0 0 / 0.6);
+    --farbe-text: #f2efe8;
+    --farbe-text-gedaempft: #b5b1a8;
+    --farbe-text-schwach: #918d85;
+    --farbe-text-invers: var(--papier-900);
+    --farbe-linie: var(--papier-700);
+    --farbe-linie-stark: #6e6a62;
+    --farbe-signal: var(--zinnober-400);
+    --farbe-signal-text: var(--zinnober-300);
+    --farbe-signal-flaeche: var(--zinnober-900);
+    --farbe-signal-linie: #6b2a17;
+    --farbe-aktion: var(--zinnober-400);
+    --farbe-aktion-schwebend: var(--zinnober-300);
+    --farbe-aktion-text: var(--papier-900);
+    --farbe-fokus: var(--zinnober-400);
+    --farbe-erfolg: #7fbf8c;
+    --farbe-erfolg-flaeche: #12281a;
+    --farbe-warnung: #ddb872;
+    --farbe-warnung-flaeche: #2e2209;
+    --farbe-fehler: #f58a9a;
+    --farbe-fehler-flaeche: #35121a;
+    --farbe-raster: rgb(242 239 232 / 0.06);
+    --schatten-1: 0 1px 2px rgb(0 0 0 / 0.4);
+    --schatten-2: 0 2px 4px rgb(0 0 0 / 0.35), 0 8px 20px rgb(0 0 0 / 0.4);
+    --schatten-3: 0 4px 8px rgb(0 0 0 / 0.4), 0 20px 48px rgb(0 0 0 / 0.55);
+  }
+}
+
+:root[data-theme="dark"] {
+  --farbe-flaeche: var(--papier-950);
+  --farbe-flaeche-erhoben: var(--papier-800);
+  --farbe-flaeche-vertieft: var(--papier-1000);
+  --farbe-flaeche-invers: #f2efe8;
+  --farbe-ueberlagerung: rgb(0 0 0 / 0.6);
+  --farbe-text: #f2efe8;
+  --farbe-text-gedaempft: #b5b1a8;
+  --farbe-text-schwach: #918d85;
+  --farbe-text-invers: var(--papier-900);
+  --farbe-linie: var(--papier-700);
+  --farbe-linie-stark: #6e6a62;
+  --farbe-signal: var(--zinnober-400);
+  --farbe-signal-text: var(--zinnober-300);
+  --farbe-signal-flaeche: var(--zinnober-900);
+  --farbe-signal-linie: #6b2a17;
+  --farbe-aktion: var(--zinnober-400);
+  --farbe-aktion-schwebend: var(--zinnober-300);
+  --farbe-aktion-text: var(--papier-900);
+  --farbe-fokus: var(--zinnober-400);
+  --farbe-erfolg: #7fbf8c;
+  --farbe-erfolg-flaeche: #12281a;
+  --farbe-warnung: #ddb872;
+  --farbe-warnung-flaeche: #2e2209;
+  --farbe-fehler: #f58a9a;
+  --farbe-fehler-flaeche: #35121a;
+  --farbe-raster: rgb(242 239 232 / 0.06);
+  --schatten-1: 0 1px 2px rgb(0 0 0 / 0.4);
+  --schatten-2: 0 2px 4px rgb(0 0 0 / 0.35), 0 8px 20px rgb(0 0 0 / 0.4);
+  --schatten-3: 0 4px 8px rgb(0 0 0 / 0.4), 0 20px 48px rgb(0 0 0 / 0.55);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dauer-schnell: 0ms;
+    --dauer-normal: 0ms;
+    --dauer-langsam: 0ms;
+  }
+}
