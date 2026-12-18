@@ -22,3 +22,6 @@ Gepflegt vom Koordinator K0. Fragen an einen anderen Thread gehen direkt per `t3
 | B3 | Export `app/internal/export`, unter B0 | `thread:delegated-task:command%3Amcp%3A3541b42a-dbe9-4c83-ad5a-14ab36ad9e0c%3Adelegate-task%3Acb2bcc35-3187-49a2-8622-bb1b5a1f6fa4` | gestartet 13:05 |
 | W1 | Bildverarbeitung (`app/internal/imaging`) und Liquid-Anbindung (`app/internal/vision`), Unter-Thread von W0 | `thread:delegated-task:command%3Amcp%3A775ca7ca-bced-4733-915c-4fab3c51b09f%3Adelegate-task%3A676e4155-5bae-4738-abe4-105471c84841` | gestartet 13:04 |
 | N1 | Gegenprüfung von Plan und Vertrag durch Gemini 4 Neon | delegiert von K0 | gestartet 13:01 |
+| F1 | Frontend: Seite Workflows (Graph, Änderungsverlauf, Vorschläge), `web/src/pages/workflows/` | `mcp:df595a58-6998-4bdc-8e87-e1d83343191f` | gestartet 13:10 von F0 |
+| F2 | Frontend: Wissensbasis, Datenbank, Export, `web/src/pages/{wissensbasis,datenbank,export}/` | `mcp:3d80e885-897a-448c-907d-ece54d473cc0` | gestartet 13:10 von F0 |
+| F3 | Frontend: Protokoll, Agenten, Chat, `web/src/pages/{protokoll,agenten,chat}/` | `mcp:9f6f229f-2437-4373-a4cf-86a245aa5b0a` | gestartet 13:10 von F0 |

@@ -150,3 +150,63 @@ Ohne Liquid-Schlüssel läuft der Notbetrieb aus R6 Abschnitt 7: klassische Ecke
 | `sonstiges` | `titel`, `datum`, `zusammenfassung` |
 
 Pflichtfelder: bei `rechnung` `lieferant`, `datum`, `brutto`; bei `kassenbon` `haendler`, `datum`, `brutto`; sonst keine.
+
+## 8. Klarstellungen nach der Gegenprüfung N1 (13:10)
+
+Gemini 4 Neon hat Plan und Vertrag geprüft (`docs/reviews/N1-vertrag.md`). Daraus gilt ab sofort:
+
+**Vorrang.** Für Endpunkte, Feldnamen, Ereignisse und Chat gelten allein die Abschnitte 3 bis 5 dieses Dokuments. Die deutschen Ereignisnamen und `gespraech_id` aus R5 und `POST /api/runs` aus R3 gelten nicht. Läufe entstehen nur über `POST /api/scans`.
+
+**Typ vor Workflow (W0).** Die Engine hat eine Vorstufe vor jedem Workflow: Bild normalisieren, dann Typ bestimmen (mit Liquid im ersten Bildaufruf zusammen mit Rahmen und Qualität). Erst wenn der Typ feststeht, wird die aktuelle Fassung des passenden Workflows für den Lauf festgenagelt. Ist der Typ nicht sicher oder gibt es keinen Schlüssel, hält die Vorstufe den Lauf mit einer Rückfrage an (`nodeId` = `vorstufe`, `reason` = `typ_unbekannt`), bis `answer.docType` kommt. Bis dahin sind `workflowId` und `version` des Laufs leer. Ein beim Hochladen mitgegebener `docType` überspringt die Frage. Unklare Dokumente landen unter `sonstiges`, nie ohne Typ.
+
+**Wer handelt, bestimmt der Server (B0 und W0).** `author` und `confirmedBy` aus dem Rumpf einer Anfrage werden nicht geglaubt.
+- `core.Deps.InternalSecret` ist ein Zufallswert je Start. Nur Anfragen mit `X-Skanu-Internal: <Wert>` dürfen über `X-Skanu-Actor` einen Urheber setzen und über `X-Skanu-Confirmed-By` eine Bestätigung. Alle anderen Anfragen gelten als `user:peter`.
+- Die Werkzeuge der Agenten hängen beide Kopfzeilen in Go an; das Sprachmodell kann sie nicht beeinflussen. Eine Bestätigung setzt nur `POST /api/proposals/{id}/accept`.
+- Agenten bekommen nur lesende Werkzeuge auf die Wissensbasis. Schemaänderungen führt allein das Annehmen eines Vorschlags aus.
+
+**Risiko (W0).** Hoch und damit für Agenten bestätigungspflichtig sind: `remove_node`, `disconnect`, jede Änderung an `ablegen` und `schema_pruefen`, `restore`, `POST /api/workflows`, das Senken einer Schwelle und das Ändern von `schema`, `provider` oder `modell`. Niedrig bleiben: andere Parameter innerhalb ihrer Grenzen, Einfügen und Verbinden von `rueckfrage`- und `bereinigen`-Knoten.
+
+**Engine (W0).**
+- `answer.action = "verwerfen"` beendet den Lauf mit dem neuen Status `abgebrochen`; es wird nichts abgelegt.
+- Hat ein Eingang mehrere Kanten, gilt der erste gelieferte Wert in der Reihenfolge von `edges`.
+- `POST /api/runs/{id}/answers` nimmt die Antwort nur an, wenn der Knoten noch auf sie wartet (ein atomarer Schritt in der Datenbank), antwortet `202` und setzt den Lauf im Hintergrund fort. Eine zweite Antwort bekommt `409`.
+- `umrandung_einzeichnen` sitzt hinter `felder_auslesen` und hat einen wahlfreien Eingang `felder`. Die Fassung „markiert“ zeigt den Umriss des Dokuments und, wenn vorhanden, die Rahmen der Felder.
+
+**Bilder (F0).** Die Oberfläche baut Bildadressen der Wissensbasis immer selbst aus dem Hash: `/api/kb/blobs/{sha256}`. Das Feld `url` in den Antworten von `kb` wird nicht benutzt. Bilder aus Läufen und Rückfragen (`blob:<sha256>`) kommen von `/api/blobs/{sha256}`.
+
+**Wissensbasis und Protokoll (B0).**
+- `GET /v1/documents?include=fields` liefert die aktuellen Felder samt `details` mit. B0 darf `core.KB` dafür und für Protokoll und Lebenszeichen um Methoden erweitern, aber keine bestehende ändern.
+- `kb` speichert den Urheber als ganze Zeichenkette (`user:peter`, `agent:...`, `workflow:...`), `actor_kind` wird daraus abgeleitet.
+- `before` in `GET /api/log` ist ein UTC-Zeitstempel. `GET /api/log/verify` vergleicht zusätzlich mit dem Kopf-Hash, den die App sich zuletzt gemerkt hat.
+- Korrigiert der Nutzer Felder, sendet B0 das Ereignis `document.corrected` mit `docId`, `docType`, `changed[{field,before,after}]`. W0 zählt daraus die Korrekturen für `/api/runs/stats`.
+- Schema-Kurator: `felder_zusammenlegen` entfällt.
+- Export: `from` und `to` filtern nach dem Feld `datum`, ersatzweise nach dem Anlagedatum.
+
+**Einstellungen und Live-Betrieb (B0).**
+- `PUT /api/settings` übergeht maskierte Werte. Wer eine Basisadresse ändert, muss den zugehörigen Schlüssel neu eingeben; sonst wird der alte Schlüssel gelöscht.
+- `/api/kb/...` reicht nur `GET` durch, dazu die zwei Korrekturwege aus Abschnitt 4.
+- Sind `SKANU_AUTH_USER` und `SKANU_AUTH_PASS` gesetzt, verlangt die App für alles außer `/api/health` eine Anmeldung per Basic Auth. Ein öffentliches Deployment läuft nie ohne.
+
+**Gestrichen oder verschoben.** HEIC entfällt. PDF ist P2: nur die erste Seite und nur, wenn es nach Kontrollpunkt 1 in 20 Minuten steht. Schema-Kurator, Export-Berater und die Rohansicht der Tabellen erst nach 15:45.
+
+## 9. Antwortformen, wie sie gebaut wurden (13:10)
+
+Listen sind immer eingepackt, nie ein nacktes Array.
+
+| Endpunkt | Antwort |
+| --- | --- |
+| `GET /api/blocks` | `{"blocks":[BlockSpec]}`, Ports tragen `required` |
+| `GET /api/workflows` | `{"workflows":[...]}` |
+| `GET /api/workflows/{id}` | Graph flach (`id`, `docType`, `name`, `version`, `nodes`, `edges`), dazu `latestVersion`, `parent`, `author`, `confirmedBy`, `reason`, `createdAt`, `logEntryId` |
+| `GET /api/workflows/{id}/versions` | `{"workflowId","versions":[...]}` |
+| `POST /api/workflows/{id}/changes` mit `dryRun` | `200` mit `diff`, `risk`, `graph` |
+| `GET /api/log` | `{"entries":[...],"nextBefore"?}`, IDs `a_<n>` (App) und `k_<n>` (Wissensbasis) |
+| `GET /api/log/verify` | Werte der Wissensbasis oben, dazu `app:{ok,entries,head}`; auch das Protokoll der App ist per Hash verkettet |
+| `GET /api/settings` | `{"settings":{...},"sources":{...},"status":{"liquid","llm","kb"}}`; `PUT` nimmt flach `{"llmApiKey":"..."}`, ein leerer Wert löscht |
+| `GET /api/kb/documents` | `{"documents":[...],"total"}`, jedes Dokument mit `renditions` und aktuellen `fields` |
+| `GET /api/kb/types` · `GET /api/kb/search` | `{"types":[...]}` · `{"hits":[...]}` |
+| `GET /api/export/templates` | `{"templates":[...]}` |
+
+Der Baustein `ablegen` hat die Eingänge `felder`, `original`, `bereinigt`, `markiert`, `text`. Die Bildarten der Wissensbasis heißen `original`, `cleaned`, `annotated`. Das Ereignis nach einer Korrektur durch den Nutzer heißt `document.corrected`.
+
+Modelle, am 18.12. um 13:09 an den Schnittstellen nachgesehen: xAI führt `grok-4.3`, `grok-4.5`, `grok-4.6`, `grok-4.7`; Vorgabe für die App-Agenten ist `grok-4.7`. Liquid `d1.2-ultra` antwortet wie in R6 beschrieben. Bei einem deutschen Datum kam `"date": null` mit `"text": "11.12.2026"` zurück: Das Datum deshalb aus `text` lesen. Eine echte Anfrage samt Antwort liegt in `app/testdata/liquid/`.

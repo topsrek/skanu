@@ -8,7 +8,7 @@ Stand 18.12.2026, 12:55. Aus Erfahrung geschrieben, nichts davon heute gebaut od
 | --- | --- | --- |
 | Datenbank | **SQLite über `modernc.org/sqlite`** (Treibername `sqlite`), eine Datei `/data/kb.db`, WAL | Reines Go, baut mit `CGO_ENABLED=0` unter Windows, FTS5 und JSON-Funktionen sind einkompiliert. Kein zweiter Container, das Volume ist die ganze Wissensbasis. |
 | Verworfen | Postgres, DuckDB, bbolt/Badger | Postgres braucht einen eigenen Server (lokal ohne Docker nicht da). DuckDB in Go braucht CGO. bbolt/Badger haben weder SQL noch Volltext. |
-| Bilder | **Dateisystem nach Inhalts-Hash**: `/data/blobs/<ab>/<sha256>`, in der DB nur Hash, Größe, MIME | DB bleibt klein und schnell zu sichern, gleiche Datei wird nur einmal abgelegt, der Hash belegt Unverändertheit. Schreiben: Temp-Datei im selben Verzeichnis, dann `os.Rename`. |
+| Bilder | **Dateisystem mit lesbaren Namen, Originale und Bearbeitetes in getrennten Ordnern** (Abschnitt 1a); in der DB Pfad, SHA-256, Größe, MIME | Vorgabe von Peter: Geht die Datenbank verloren, liegen die Rohdaten trotzdem auffindbar da. Der Hash bleibt als Beleg der Unverändertheit, er ist nur nicht mehr der Dateiname. |
 | Felder | **JSON-Spalte je Feldfassung** (`{"schluessel":"text"}`), Schema getrennt und versioniert | Neue Typen und Felder brauchen kein `ALTER TABLE`. Jede Fassung ist ein vollständiger Schnappschuss, Vorher/Nachher fällt ohne Zusatzarbeit ab. Abfragen über `json_extract`/`json_each`. |
 | Protokoll | Tabelle `audit_log`, per SHA-256 verkettet, `UPDATE`/`DELETE` per Trigger gesperrt | siehe Abschnitt 3 |
 | MCP | **`github.com/modelcontextprotocol/go-sdk`** (offiziell, seit 2025 stabil), Streamable HTTP unter `/mcp` | Typisierte Werkzeuge über `mcp.AddTool`, Schema aus Go-Structs. `mark3labs/mcp-go` nur als Ausweichlösung, falls das SDK klemmt. |
@@ -26,6 +26,23 @@ db, _ := sql.Open("sqlite", dsn) // import _ "modernc.org/sqlite"
 ```
 
 `_txlock=immediate` sorgt dafür, dass Schreibtransaktionen nacheinander laufen. Das braucht die Hash-Kette.
+
+## 1a. Ablage der Dateien
+
+```
+/data/kb.db
+/data/originale/2026-12/20261218-134107_IMG_2291_doc9f2c41d0_v1.jpg
+/data/bearbeitet/2026-12/20261218-134107_IMG_2291_doc9f2c41d0_bereinigt_v1.png
+/data/bearbeitet/2026-12/20261218-134107_IMG_2291_doc9f2c41d0_markiert_v1.png
+/data/bearbeitet/2026-12/20261218-134107_IMG_2291_doc9f2c41d0_felder_v2.json
+```
+
+- **Name:** Anlagezeit des Dokuments (UTC), bereinigter Ursprungsname, die ersten 8 Hex-Zeichen der Dokument-ID, Art, Fassung. Alle Dateien eines Dokuments stehen dadurch in beiden Ordnern nebeneinander und sind ohne Datenbank zuzuordnen.
+- **Ursprungsname bereinigen:** Endung abtrennen, nur `[A-Za-z0-9_-]` behalten, alles andere zu `_`, höchstens 40 Zeichen, leer wird zu `datei`. Die Endung kommt aus dem erkannten MIME-Typ, nie aus dem hochgeladenen Namen. Damit ist auch kein Pfadwechsel (`..`) möglich.
+- **`originale/` wird nur einmal beschrieben:** Temp-Datei im selben Ordner, `os.Rename`, danach Rechte `0444`. Kein Code-Pfad überschreibt oder löscht dort. Eine neue Fassung desselben Originals bekommt `_v2`.
+- **`bearbeitet/` ist aus den Originalen wiederherstellbar** und hält alles Abgeleitete: bereinigte und markierte Bilder und je Feldfassung eine JSON-Datei mit Typ, Schemafassung, Feldern und erkanntem Text. Die JSON-Datei ist eine Kopie der Zeile in `field_versions`, geschrieben nach dem Commit; maßgeblich bleibt die Datenbank.
+- Die beiden Ordner lassen sich später als zwei Volumes einhängen (Originale getrennt gesichert). Heute ein Volume.
+- Gleiche Datei zweimal hochgeladen ergibt zwei Dateien. Der Hash in der DB zeigt die Dublette an, zusammengelegt wird nicht.
 
 ## 2. Schema (vollständig)
 
@@ -61,18 +78,14 @@ CREATE TABLE documents (
 );
 CREATE INDEX idx_documents_type ON documents(type_id, created_at DESC);
 
-CREATE TABLE blobs (
-  sha256      TEXT PRIMARY KEY,                -- hex, zugleich Dateiname
-  size        INTEGER NOT NULL,
-  mime        TEXT NOT NULL,
-  created_at  TEXT NOT NULL
-);
-
 CREATE TABLE renditions (                      -- Bildfassungen, je Art eigene Zählung
   doc_id      TEXT NOT NULL REFERENCES documents(id),
   kind        TEXT NOT NULL CHECK (kind IN ('original','cleaned','annotated')),
   version     INTEGER NOT NULL,
-  sha256      TEXT NOT NULL REFERENCES blobs(sha256),
+  path        TEXT NOT NULL UNIQUE,            -- relativ zu /data, z. B. 'originale/2026-12/…_v1.jpg'
+  sha256      TEXT NOT NULL,                   -- hex, Beleg der Unverändertheit
+  size        INTEGER NOT NULL,
+  mime        TEXT NOT NULL,
   width       INTEGER,
   height      INTEGER,
   meta        TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(meta)), -- z. B. Eckpunkte, Rahmen, Baustein
@@ -80,6 +93,7 @@ CREATE TABLE renditions (                      -- Bildfassungen, je Art eigene Z
   created_at  TEXT NOT NULL,
   PRIMARY KEY (doc_id, kind, version)
 );
+CREATE INDEX idx_renditions_sha ON renditions(sha256);
 
 CREATE TABLE field_versions (                  -- je Änderung ein vollständiger Schnappschuss
   doc_id          TEXT NOT NULL REFERENCES documents(id),
@@ -200,7 +214,7 @@ Die Signaturen vor dem Bau gegen die README des SDK prüfen.
 | `get_schema` | `type`, `version?` | Feldliste |
 | `get_audit_log` | `entity_id?`, `limit?` | Protokolleinträge |
 
-Kein Werkzeug schreibt. Bilder gibt MCP heute nicht aus, nur die Blob-Adressen.
+Kein Werkzeug schreibt. Bilder gibt MCP heute nicht aus, nur Pfad und Adresse der Fassungen.
 
 ## 6. REST-API
 
@@ -215,7 +229,8 @@ Kein Werkzeug schreibt. Bilder gibt MCP heute nicht aus, nur die Blob-Adressen.
 | W | `PATCH /v1/documents/{id}` | Titel oder Typ setzen |
 | W | `POST /v1/documents/{id}/renditions/{kind}` | Bild als Rohdaten im Rumpf, `Content-Type` = MIME, `X-Skanu-Meta` = JSON; legt nächste Fassung an |
 | R | `GET /v1/documents/{id}/renditions/{kind}?version=` | Bilddaten, ohne `version` die neueste |
-| R | `GET /v1/blobs/{sha256}` | Bilddaten nach Hash, `Cache-Control: immutable` |
+| R | `GET /v1/documents/{id}/renditions/{kind}/{version}` | Bilddaten einer festen Fassung, `Cache-Control: immutable`. Der Dateipfad geht nie als Parameter ein, er wird aus der DB gelesen. |
+| R | `GET /v1/verify/files` | prüft jede Datei gegen ihren SHA-256, meldet fehlende und veränderte |
 | W | `PUT /v1/documents/{id}/fields` | `{"schema_version":2,"data":{...},"details":{...},"ocr_text":"..."}`, legt nächste Feldfassung an |
 | R | `GET /v1/documents/{id}/fields?version=` | eine Feldfassung |
 | R | `GET /v1/types` · `GET /v1/types/{id}/schema?version=` | Typen und Schema |
@@ -236,12 +251,15 @@ Beispiel `GET /v1/documents/doc_9f2c41d07ab35e18`:
   "updated_at": "2026-12-18T13:41:19.004Z",
   "renditions": {
     "original":  [{"version": 1, "sha256": "3b1f…e9", "mime": "image/jpeg", "size": 2481920, "width": 4032, "height": 3024,
-                   "url": "/v1/blobs/3b1f…e9", "created_by": "peter", "created_at": "2026-12-18T13:41:07.512Z", "meta": {}}],
+                   "path": "originale/2026-12/20261218-134107_IMG_2291_doc9f2c41d0_v1.jpg",
+                   "url": "/v1/documents/doc_9f2c41d07ab35e18/renditions/original/1", "created_by": "peter", "created_at": "2026-12-18T13:41:07.512Z", "meta": {}}],
     "cleaned":   [{"version": 1, "sha256": "a07c…41", "mime": "image/png", "size": 913220, "width": 2480, "height": 3508,
-                   "url": "/v1/blobs/a07c…41", "created_by": "workflow:rechnung@3", "created_at": "2026-12-18T13:41:12.240Z",
+                   "path": "bearbeitet/2026-12/20261218-134107_IMG_2291_doc9f2c41d0_bereinigt_v1.png",
+                   "url": "/v1/documents/doc_9f2c41d07ab35e18/renditions/cleaned/1", "created_by": "workflow:rechnung@3", "created_at": "2026-12-18T13:41:12.240Z",
                    "meta": {"corners": [[212,140],[3790,188],[3745,2901],[180,2866]], "node": "entzerren"}}],
     "annotated": [{"version": 1, "sha256": "c55d…0a", "mime": "image/png", "size": 951004, "width": 2480, "height": 3508,
-                   "url": "/v1/blobs/c55d…0a", "created_by": "workflow:rechnung@3", "created_at": "2026-12-18T13:41:15.870Z", "meta": {}}]
+                   "path": "bearbeitet/2026-12/20261218-134107_IMG_2291_doc9f2c41d0_markiert_v1.png",
+                   "url": "/v1/documents/doc_9f2c41d07ab35e18/renditions/annotated/1", "created_by": "workflow:rechnung@3", "created_at": "2026-12-18T13:41:15.870Z", "meta": {}}]
   },
   "fields": {
     "version": 2, "schema_version": 2, "created_by": "peter", "created_at": "2026-12-18T13:41:19.004Z",
@@ -265,4 +283,4 @@ FROM search_idx WHERE search_idx MATCH ?1 ORDER BY rank LIMIT ?2;
 
 Die Nutzereingabe nie roh an `MATCH` geben: in Wörter teilen, `"` verdoppeln, jedes Wort als `"wort"*`, mit Leerzeichen verbinden (UND). `remove_diacritics` findet „Buro“ für „Büro“. Zusammengesetzte Wörter findet nur die Präfixsuche.
 
-Heute nicht: Vektoren und Einbettungen, Wortstammbildung, Löschen von Dokumenten und Aufräumen verwaister Blobs, Token je Agent, Signatur des Protokolls, Sicherung und Wiederherstellung (später `VACUUM INTO` plus Kopie von `blobs/`), mehrere Nutzer.
+Heute nicht: Vektoren und Einbettungen, Wortstammbildung, Löschen von Dokumenten und Aufräumen verwaister Dateien, Token je Agent, Signatur des Protokolls, Sicherung und Wiederherstellung (später `VACUUM INTO` plus Kopie von `originale/` und `bearbeitet/`), mehrere Nutzer.
